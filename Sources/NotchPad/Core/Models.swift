@@ -153,6 +153,16 @@ enum UnifiedDoneItem: Identifiable, Equatable {
     var day: Date {
         Calendar.current.startOfDay(for: date)
     }
+
+    /// Obsidian task dates are already logical diary days; only shift Reminder timestamps.
+    func logicalDay(using boundary: DayBoundary, calendar: Calendar = .current) -> Date {
+        switch self {
+        case .obsidian(let task):
+            return calendar.startOfDay(for: task.day)
+        case .reminder(let item, _, _):
+            return boundary.logicalDay(for: item.completed ?? item.created, calendar: calendar)
+        }
+    }
 }
 
 @MainActor
@@ -161,7 +171,7 @@ protocol TodoBackend: AnyObject {
     func start(onChange: @escaping () -> Void) async -> SourceState
     func ensureLists(_ lists: [(name: String, color: Color)])
     func items(list: String, doneSince: Date) async -> [TodoItem]
-    func add(_ title: String, list: String, priority: TaskPriority?) async -> TodoItem?
+    func add(_ title: String, list: String, priority: TaskPriority?, completed: Bool) async -> TodoItem?
     func setDone(id: String, _ done: Bool) async
     func setPriority(id: String, _ priority: TaskPriority?) async
     func rename(id: String, title: String) async
@@ -180,7 +190,7 @@ protocol JotBackend: AnyObject {
 @MainActor
 protocol ObsidianBackend: AnyObject {
     func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError>
-    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError>
+    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
     func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
     func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError>
     func updateTitle(task: ObsidianTask, newTitle: String) async -> Result<ObsidianTask, ObsidianWriteError>
@@ -192,4 +202,14 @@ protocol ObsidianBackend: AnyObject {
 @MainActor
 protocol GitHubBackend: AnyObject {
     func fetch(repos: [String], ghPath: String?) async -> Result<GitHubFetchResult, BackendError>
+}
+
+@MainActor
+protocol CalendarBackend: AnyObject {
+    var authorized: Bool { get }
+    func start(onChange: @escaping () -> Void) async -> SourceState
+    func availableCalendars() -> [CalendarSourceInfo]
+    func fetchEvents(calendarSelectors: [String], start: Date, end: Date) async -> [CalendarEvent]
+    func addEvent(_ draft: CalendarEventDraft, calendarID: String?) async -> Result<CalendarEvent, BackendError>
+    func openEvent(_ event: CalendarEvent)
 }

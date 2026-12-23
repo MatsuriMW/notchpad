@@ -28,7 +28,7 @@ final class ObsidianState: ObservableObject {
 
     private let backend: ObsidianBackend
     private var previousKeywords: [String: String] = [:]
-    private var lastLoad = Date.distantPast
+    private var gate = RefreshGate(minInterval: 1.5)
     private var suppressDaysChangedCallback = false
 
     var openTasks: [ObsidianTask] {
@@ -38,18 +38,18 @@ final class ObsidianState: ObservableObject {
     init(backend: ObsidianBackend, initialDays: Int, presets: [Int]) {
         self.backend = backend
         let saved = UserDefaults.standard.integer(forKey: "diaryDays")
-        diaryDays = presets.contains(saved) ? saved : initialDays
+        diaryDays = DayRangePolicy.diary.resolveInitial(saved: saved, configured: initialDays)
     }
 
     func alignDays(presets: [Int], defaultDays: Int) {
-        if !presets.contains(diaryDays) {
-            diaryDays = presets.contains(defaultDays) ? defaultDays : (presets.first ?? 1)
+        if !DayRangePolicy.diary.allowedRange.contains(diaryDays) {
+            setDiaryDaysSilently(presets.contains(defaultDays) ? defaultDays : (presets.first ?? 1))
         }
     }
 
     func setDiaryDaysSilently(_ days: Int) {
         suppressDaysChangedCallback = true
-        diaryDays = days
+        diaryDays = DayRangePolicy.diary.clamp(days)
         suppressDaysChangedCallback = false
     }
 
@@ -59,8 +59,8 @@ final class ObsidianState: ObservableObject {
             state = .idle
             return
         }
-        guard force || Date().timeIntervalSince(lastLoad) > 1.5 else { return }
-        lastLoad = Date()
+        guard gate.shouldRefresh(force: force) else { return }
+        gate.recordLoaded()
         let days = max(diaryDays, 1)
         Task {
             switch await backend.loadTasks(spec: spec, days: days) {
@@ -120,12 +120,12 @@ final class ObsidianState: ObservableObject {
         }
     }
 
-    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, onSuccess: (() -> Void)? = nil) {
+    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, keyword: String = "TODO", onSuccess: (() -> Void)? = nil) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let spec else { return }
         writeNotice = nil
         Task {
-            switch await backend.appendTask(spec: spec, title: trimmed, priority: priority) {
+            switch await backend.appendTask(spec: spec, title: trimmed, priority: priority, keyword: keyword) {
             case .success(let created):
                 withAnimation(.snappy) {
                     tasks.insert(created, at: 0)

@@ -1,6 +1,9 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 // MARK: - 外形：从刘海里长出来的黑色面板
 
@@ -93,6 +96,7 @@ struct PanelContent: View {
                     let i = min(model.tabIndex, max(0, model.visibleTabs.count - 1))
                     switch tab.type {
                     case .todo: TodoTabView(model: model, spec: tab, index: i)
+                    case .calendar: CalendarTabView(model: model, calendar: model.calendar, spec: tab, index: i)
                     case .github: GitHubTabView(model: model, github: model.github, spec: tab, index: i)
                     case .pipeline: PipelineView(model: model, reminders: model.reminders, spec: tab, index: i)
                     case .sections: SectionsView(model: model, spec: tab, index: i)
@@ -115,28 +119,35 @@ struct TabBar: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        HStack(spacing: 12) {
-            ForEach(Array(model.visibleTabs.enumerated()), id: \.offset) { i, tab in
-                let on = !model.showingSettings && model.tabIndex == i
-                Button {
-                    model.showingSettings = false
-                    model.tabIndex = i
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(tab.title)
-                            .font(.system(size: 12, weight: on ? .semibold : .regular))
-                            .foregroundStyle(on ? model.accent(i) : Theme.dim)
-                            .lineLimit(1)
-                            .fixedSize()
-                        if tab.type == .github {
-                            GitHubBadgeDot(github: model.github)
+        let tabs = model.visibleTabs
+        let compact = tabs.count >= 5
+        ScrollView(.horizontal) {
+            HStack(spacing: compact ? 8.5 : 12) {
+                ForEach(Array(tabs.enumerated()), id: \.offset) { i, tab in
+                    let on = !model.showingSettings && model.tabIndex == i
+                    Button {
+                        model.showingSettings = false
+                        model.tabIndex = i
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Text(tab.title)
+                                .font(.system(size: compact ? 11.5 : 12, weight: on ? .semibold : .regular))
+                                .foregroundStyle(on ? model.accent(i) : Theme.dim)
+                                .lineLimit(1)
+                                .fixedSize()
+                            if tab.type == .github {
+                                GitHubBadgeDot(github: model.github)
+                            } else if tab.type == .calendar {
+                                CalendarBadgeDot(calendar: model.calendar)
+                            }
                         }
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
+        .scrollIndicators(.never)
     }
 }
 
@@ -153,15 +164,44 @@ private struct GitHubBadgeDot: View {
     }
 }
 
+/// 独立观察 CalendarState：正在进行或 15 分钟内有日程时显示状态点。
+private struct CalendarBadgeDot: View {
+    @ObservedObject var calendar: CalendarState
+
+    var body: some View {
+        let summary = calendar.summary()
+        if summary.needsAttentionDot {
+            Circle()
+                .fill(summary.ongoing != nil ? Theme.green : Theme.violet)
+                .frame(width: 5, height: 5)
+        }
+    }
+}
+
 struct HeaderRight: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(Fmt.today.string(from: Date()))
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Theme.dim)
-                .lineLimit(1)
+        let now = Date()
+        let boundary = model.diaryDayBoundary
+        let logicalToday = boundary.logicalDay(for: now)
+        let showDiaryBadge = boundary.isCustom && !Calendar.current.isDate(logicalToday, inSameDayAs: now)
+
+        HStack(spacing: showDiaryBadge ? 7 : 10) {
+            if showDiaryBadge {
+                Text(L.s("日记 \(Fmt.shortMonthDay.string(from: logicalToday))",
+                         "Diary \(Fmt.shortMonthDay.string(from: logicalToday))"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.cyan)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(Theme.cyan.opacity(0.14)))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .help(L.s("当前处于 \(boundary.formatted) 日切线之前，日记与 Done 仍归入上一天",
+                              "Before \(boundary.formatted) cutoff — Diary and Done still belong to the previous day"))
+            }
             Button {
                 model.endEdit(save: true)
                 model.showingSettings.toggle()

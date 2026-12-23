@@ -19,6 +19,7 @@ final class AppModel: ObservableObject {
             switch tab.type {
             case .jots: notes.refresh(folder: tab.folderName)
             case .github: github.refreshIfStale(spec: githubTabSpec)
+            case .calendar: calendar.refresh()
             case .todo, .done: obsidian.refresh(spec: config.obsidian)
             default: break
             }
@@ -30,7 +31,9 @@ final class AppModel: ObservableObject {
     var commandReturnHandler: (id: UUID, action: () -> Void)?
     @Published var pinned: [Int: PinnedState] = [:]
 
+    let eventKitHub = EventKitHub()
     let reminders: RemindersState
+    let calendar: CalendarState
     let obsidian: ObsidianState
     let github: GitHubState
     let notes: NotesState
@@ -52,12 +55,30 @@ final class AppModel: ObservableObject {
         return tabs[min(tabIndex, max(0, tabs.count - 1))]
     }
 
+    var diaryDayBoundary: DayBoundary {
+        config.diaryDayBoundary
+    }
+
     var dayPresets: [Int] {
         config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
     }
 
     var githubTabSpec: TabSpec? {
         visibleTabs.first { $0.type == .github }
+    }
+
+    var calendarTabSpec: TabSpec? {
+        visibleTabs.first { $0.type == .calendar }
+    }
+
+    var calendarRawTabIndex: Int? {
+        config.tabs.firstIndex { $0.type == .calendar }
+    }
+
+    var primaryReminderListName: String? {
+        visibleTabs.first(where: { $0.type == .todo })?.primaryTodoListName
+            ?? visibleTabs.first(where: { $0.type == .sections })?.sections?.first?.listName
+            ?? config.tabs.first(where: { $0.type == .todo })?.primaryTodoListName
     }
 
     var hasActiveInlineEdit: Bool {
@@ -78,7 +99,13 @@ final class AppModel: ObservableObject {
         configDate = resolvedPreset == nil ? ConfigStore.modificationDate() : nil
         tabIndex = min(UserDefaults.standard.integer(forKey: "tab"), max(0, loaded.config.visibleTabs.count - 1))
 
-        reminders = RemindersState(backend: demo ? DemoTodos() : RemindersStore())
+        reminders = RemindersState(backend: demo ? DemoTodos() : RemindersStore(hub: eventKitHub))
+        let calTab = loaded.config.tabs.first { $0.type == .calendar }
+        calendar = CalendarState(
+            backend: demo ? DemoCalendar() : CalendarStore(hub: eventKitHub),
+            initialDays: calTab?.resolvedCalendarDays ?? 1,
+            presets: calTab?.resolvedCalendarDayPresets ?? [1, 3, 7]
+        )
         notes = NotesState(backend: demo ? DemoJots() : NotesStore())
         let defaultDays = loaded.config.obsidian?.resolvedDays ?? 1
         let presets = loaded.config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
@@ -87,6 +114,11 @@ final class AppModel: ObservableObject {
         github = GitHubState(backend: demo ? DemoGitHub() : GitHubStore(), demo: demo, initialRepos: initialRepos)
         pins = PinState(demo: demo)
 
+        github.isPanelExpanded = { [weak self] in self?.expanded ?? false }
+        calendar.specProvider = { [weak self] in self?.calendarTabSpec }
+        calendar.onRangeDaysChanged = { [weak self] in
+            self?.calendar.refresh(force: true)
+        }
         reminders.planProvider = { [weak self] in self?.listPlan ?? [] }
         reminders.onMakeKey = { [weak self] in self?.makeKey() }
         reminders.onEditingChanged = { [weak self] _ in self?.syncEditingFlag() }
@@ -144,21 +176,52 @@ final class AppModel: ObservableObject {
         obsidian.refresh(spec: config.obsidian, force: true)
         github.startPolling(spec: githubTabSpec, demo: demo)
         Task { await reminders.connect() }
+        if config.tabs.contains(where: { $0.type == .calendar }) {
+            Task { await calendar.connect() }
+        }
     }
 
     func didExpand() {
         reloadConfigIfChanged()
-        loadPinned()
+        let ekChanged = eventKitHub.setPanelExpanded(true)
+        if ekChanged {
+            reminders.markDirty()
+            calendar.markDirty()
+        }
+        if tab.type == .todo || tab.type == .sections {
+            loadPinned()
+        }
         reminders.didExpand()
-        obsidian.refresh(spec: config.obsidian)
-        github.refreshIfStale(spec: githubTabSpec, maxAge: 60)
-        if tab.type == .jots { notes.refresh(folder: tab.folderName) }
+        if calendarTabSpec != nil {
+            if ekChanged {
+                calendar.refresh(force: true)
+            } else {
+                calendar.didExpand()
+            }
+        }
+        switch tab.type {
+        case .todo, .done:
+            obsidian.refresh(spec: config.obsidian)
+        case .github:
+            github.refreshIfStale(spec: githubTabSpec, maxAge: 60)
+        case .jots:
+            notes.refresh(folder: tab.folderName)
+        default:
+            break
+        }
+    }
+
+    func didCollapse() {
+        eventKitHub.setPanelExpanded(false)
     }
 
     func refreshAll() {
         reloadConfigIfChanged(force: true)
         loadPinned()
         Task { await reminders.reload() }
+        if calendarTabSpec != nil {
+            calendar.refresh(force: true)
+        }
         obsidian.refresh(spec: config.obsidian, force: true)
         github.refresh(spec: githubTabSpec, force: true)
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
@@ -224,12 +287,75 @@ final class AppModel: ObservableObject {
 
     func setObsidianDefaultDays(_ days: Int) {
         guard var obs = config.obsidian else { return }
-        let clamped = max(1, days)
+        let clamped = DayRangePolicy.diary.clamp(days)
         obs.days = clamped
         var updated = config
         updated.obsidian = obs
         obsidian.setDiaryDaysSilently(clamped)
         persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func setObsidianDayStart(_ boundary: DayBoundary) {
+        guard var obs = config.obsidian else { return }
+        obs.dayStart = boundary.isCustom ? boundary.formatted : nil
+        var updated = config
+        updated.obsidian = obs
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func toggleTrackedCalendar(_ cal: CalendarSourceInfo) {
+        guard let rawIdx = calendarRawTabIndex else { return }
+        var updated = config
+        let titleTrimmed = cal.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasDuplicateTitle = calendar.availableCalendars.filter {
+            $0.title.trimmingCharacters(in: .whitespacesAndNewlines) == titleTrimmed
+        }.count > 1
+        let preferredSelector = hasDuplicateTitle ? cal.id : titleTrimmed
+
+        var current = updated.tabs[rawIdx].calendars ?? []
+        let matchedIndices = current.indices.filter { idx in
+            let sel = current[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+            return sel == cal.id || (!hasDuplicateTitle && sel == titleTrimmed)
+        }
+        if !matchedIndices.isEmpty {
+            for idx in matchedIndices.reversed() {
+                current.remove(at: idx)
+            }
+        } else {
+            current.append(preferredSelector)
+        }
+        updated.tabs[rawIdx].calendars = current
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func setCalendarDefaultDays(_ days: Int) {
+        guard let rawIdx = calendarRawTabIndex else { return }
+        let clamped = DayRangePolicy.calendar.clamp(days)
+        var updated = config
+        updated.tabs[rawIdx].days = clamped
+        calendar.setRangeDaysSilently(clamped)
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func addCalendarTab() {
+        guard calendarRawTabIndex == nil, config.tabs.count < 8 else { return }
+        var updated = config
+        let defaultName = calendar.availableCalendars.first(where: { $0.title == "日历" })?.title
+            ?? calendar.availableCalendars.first(where: { !$0.isSubscribed })?.title
+            ?? L.s("日历", "Calendar")
+        let newTab = TabSpec(
+            type: .calendar,
+            title: L.s("日程", "Calendar"),
+            color: "#B399FF",
+            calendars: [defaultName],
+            dayPresets: DayRangePolicy.calendar.defaultPresets,
+            days: 1
+        )
+        let insertIdx = min(1, updated.tabs.count)
+        updated.tabs.insert(newTab, at: insertIdx)
+        let selectedRaw = activeRawTabIndex().map { $0 >= insertIdx ? $0 + 1 : $0 }
+        persistConfigUpdate(updated, preserveRawTabIndex: selectedRaw)
+        Task { await calendar.connect() }
     }
 
     private func activeRawTabIndex() -> Int? {
@@ -302,6 +428,7 @@ final class AppModel: ObservableObject {
         let oldPanel = config.panel
         let oldObsidian = config.obsidian
         let oldGitHub = githubTabSpec
+        let oldCalendar = calendarTabSpec
         let oldVisibleTabs = visibleTabs
         config = loaded.config
         configNotice = loaded.notice
@@ -312,23 +439,36 @@ final class AppModel: ObservableObject {
             tabIndex = 0
         }
         obsidian.alignDays(presets: dayPresets, defaultDays: config.obsidian?.resolvedDays ?? 1)
+        if let calSpec = calendarTabSpec {
+            calendar.alignDays(presets: calSpec.resolvedCalendarDayPresets, defaultDays: calSpec.resolvedCalendarDays)
+        }
         reminders.configChanged()
         if oldVisibleTabs != newVisible { pinned = [:] }
         loadPinned()
         if config.obsidian != oldObsidian { obsidian.refresh(spec: config.obsidian, force: true) }
         if githubTabSpec != oldGitHub { github.startPolling(spec: githubTabSpec, demo: demo) }
+        if calendarTabSpec != oldCalendar {
+            if calendarTabSpec != nil {
+                if calendar.state == .ready {
+                    calendar.refresh(force: true)
+                } else {
+                    Task { await calendar.connect() }
+                }
+            }
+        }
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
         if config.panel != oldPanel { panelChanged() }
     }
 
     var listPlan: [(name: String, color: Color, doneSince: Date)] {
         let cal = Calendar.current
+        let boundary = diaryDayBoundary
         let today = cal.startOfDay(for: Date())
         let monthStart = cal.dateInterval(of: .month, for: Date())?.start ?? today
         let tabs = visibleTabs
         let hasDoneTab = tabs.contains { $0.type == .done }
         let maxDoneDays = max(obsidian.diaryDays, dayPresets.max() ?? 7)
-        let doneTabSince = cal.date(byAdding: .day, value: -(maxDoneDays - 1), to: today) ?? today
+        let doneTabSince = boundary.lookbackInterval(days: maxDoneDays).realStart
         let pipelineSince = min(monthStart, cal.date(byAdding: .day, value: -30, to: today) ?? today, hasDoneTab ? doneTabSince : today)
         let sectionSince = hasDoneTab ? min(today, doneTabSince) : today
 
@@ -356,6 +496,9 @@ final class AppModel: ObservableObject {
                     add(listName, c, sectionSince)
                 }
             }
+            if tab.type == .done, let listName = tab.list?.trimmingCharacters(in: .whitespacesAndNewlines), !listName.isEmpty {
+                add(listName, accent(i), sectionSince)
+            }
         }
         return plan
     }
@@ -364,11 +507,11 @@ final class AppModel: ObservableObject {
 
     func unifiedDoneItems(days: Int) -> [UnifiedDoneItem] {
         let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        let cutoff = cal.date(byAdding: .day, value: -(max(1, days) - 1), to: today) ?? today
+        let boundary = diaryDayBoundary
+        let bounds = boundary.lookbackInterval(days: days, calendar: cal)
 
         var out: [UnifiedDoneItem] = []
-        for task in obsidian.tasks where task.isDone && task.day >= cutoff {
+        for task in obsidian.tasks where task.isDone && cal.startOfDay(for: task.day) >= bounds.oldestLogicalDay {
             out.append(.obsidian(task))
         }
 
@@ -379,7 +522,7 @@ final class AppModel: ObservableObject {
                 for stage in tab.stages ?? [] {
                     for item in reminders.items(stage.listName) where item.done {
                         let d = item.completed ?? item.created
-                        guard d >= cutoff, seenIDs.insert(item.id).inserted else { continue }
+                        guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
                         out.append(.reminder(item, sourceLabel: stage.title, color: c))
                     }
                 }
@@ -389,7 +532,7 @@ final class AppModel: ObservableObject {
                     let c = sectionColor(tab, j)
                     for item in reminders.items(s.listName) where item.done {
                         let d = item.completed ?? item.created
-                        guard d >= cutoff, seenIDs.insert(item.id).inserted else { continue }
+                        guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
                         out.append(.reminder(item, sourceLabel: s.title, color: c))
                     }
                 }
@@ -399,9 +542,17 @@ final class AppModel: ObservableObject {
                 for listName in tab.todoListNames {
                     for item in reminders.items(listName) where item.done {
                         let d = item.completed ?? item.created
-                        guard d >= cutoff, seenIDs.insert(item.id).inserted else { continue }
+                        guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
                         out.append(.reminder(item, sourceLabel: L.s("提醒", "Reminder"), color: c))
                     }
+                }
+            }
+            if tab.type == .done, let listName = tab.list?.trimmingCharacters(in: .whitespacesAndNewlines), !listName.isEmpty {
+                let c = accent(i)
+                for item in reminders.items(listName) where item.done {
+                    let d = item.completed ?? item.created
+                    guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
+                    out.append(.reminder(item, sourceLabel: L.s("提醒", "Reminder"), color: c))
                 }
             }
         }

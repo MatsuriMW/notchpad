@@ -20,14 +20,33 @@ struct TodoTabView: View {
                 PinnedCard(model: model, spec: pinned, state: model.pinned[index])
             }
             if hasObsidian || spec.primaryTodoListName != nil {
-                TodoQuickInput(
+                QuickCaptureBar(
                     model: model,
-                    obsidian: model.obsidian,
-                    reminders: model.reminders,
-                    targetList: spec.primaryTodoListName,
-                    placeholder: spec.placeholder,
-                    accent: accent,
-                    hasObsidian: hasObsidian
+                    placeholder: resolvedPlaceholder(hasObsidian: hasObsidian, targetList: spec.primaryTodoListName),
+                    dotColor: hasObsidian ? Theme.cyan : accent,
+                    showPriority: true,
+                    primaryPillLabel: hasObsidian ? L.s("⏎ 日记", "⏎ Diary") : L.s("⏎ 提醒", "⏎ Rem"),
+                    primaryPillColor: hasObsidian ? Theme.cyan : Theme.pink,
+                    secondaryPillLabel: (hasObsidian && spec.primaryTodoListName != nil) ? L.s("⌘⏎ 提醒", "⌘⏎ Rem") : nil,
+                    secondaryPillColor: Theme.pink,
+                    onPrimarySubmit: { text, priority, showFeedback in
+                        if hasObsidian {
+                            model.obsidian.append(text, priority: priority, spec: model.config.obsidian) {
+                                showFeedback(L.s("已记入今日日记", "Saved to today's diary"), Theme.cyan)
+                            }
+                        } else if let targetList = spec.primaryTodoListName {
+                            model.reminders.add(text, list: targetList, priority: priority)
+                            showFeedback(L.s("已记入提醒事项", "Saved to Reminders"), Theme.pink)
+                        }
+                    },
+                    onSecondarySubmit: spec.primaryTodoListName != nil ? { text, priority, showFeedback in
+                        guard let targetList = spec.primaryTodoListName else {
+                            showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
+                            return
+                        }
+                        model.reminders.add(text, list: targetList, priority: priority)
+                        showFeedback(L.s("已记入提醒事项", "Saved to Reminders"), Theme.pink)
+                    } : nil
                 )
             }
             UnifiedTodoList(
@@ -41,28 +60,9 @@ struct TodoTabView: View {
             )
         }
     }
-}
 
-private struct TodoQuickInput: View {
-    let model: AppModel
-    @ObservedObject var obsidian: ObsidianState
-    @ObservedObject var reminders: RemindersState
-    let targetList: String?
-    let placeholder: String?
-    let accent: Color
-    let hasObsidian: Bool
-
-    @State private var draft = ""
-    @State private var draftPriority: TaskPriority?
-    @State private var feedback: (text: String, color: Color)?
-    @State private var feedbackTask: Task<Void, Never>?
-
-    private var hasDraft: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private var resolvedPlaceholder: String {
-        if let placeholder { return placeholder }
+    private func resolvedPlaceholder(hasObsidian: Bool, targetList: String?) -> String {
+        if let placeholder = spec.placeholder { return placeholder }
         if hasObsidian && targetList != nil {
             return L.s("写一条待办 · ⏎ 记入日记 · ⌘⏎ 提醒事项", "New to-do · ⏎ Diary · ⌘⏎ Reminders")
         }
@@ -70,129 +70,6 @@ private struct TodoQuickInput: View {
             return L.s("写一条待办到今日日记，回车保存", "Add to today's diary — press Return")
         }
         return L.s("写一条待办到提醒事项，回车保存", "Add a reminder — press Return")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            InputShell {
-                Circle()
-                    .fill(draftPriority.map(priorityColor) ?? (hasObsidian ? Theme.cyan : accent))
-                    .frame(width: 7, height: 7)
-                    .frame(width: 14)
-
-                CaptureField(
-                    model: model,
-                    placeholder: resolvedPlaceholder,
-                    text: $draft,
-                    onCommandSubmit: submitToReminders
-                ) {
-                    if hasObsidian {
-                        submitToDiary()
-                    } else {
-                        submitToReminders()
-                    }
-                }
-
-                if hasDraft {
-                    HStack(spacing: 4) {
-                        if hasObsidian {
-                            targetPill(label: L.s("⏎ 日记", "⏎ Diary"), color: Theme.cyan, action: submitToDiary)
-                        }
-                        if targetList != nil {
-                            targetPill(label: hasObsidian ? L.s("⌘⏎ 提醒", "⌘⏎ Rem") : L.s("⏎ 提醒", "⏎ Rem"), color: Theme.pink, action: submitToReminders)
-                        }
-                    }
-                }
-
-                HStack(spacing: 3) {
-                    ForEach(TaskPriority.allCases, id: \.self) { p in
-                        let on = draftPriority == p
-                        let c = priorityColor(p)
-                        Button { draftPriority = on ? nil : p } label: {
-                            Text(p.label)
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundStyle(on ? Color.black : c.opacity(0.85))
-                                .frame(width: 19, height: 18)
-                                .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(on ? c : c.opacity(0.14)))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(on
-                            ? L.s("取消优先级 \(p.label)", "Clear priority \(p.label)")
-                            : L.s("设为优先级 \(p.label)", "Set priority \(p.label)"))
-                    }
-                }
-            }
-
-            if let feedback {
-                HStack(spacing: 4) {
-                    Circle().fill(feedback.color).frame(width: 4.5, height: 4.5)
-                    Text(feedback.text)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(feedback.color.opacity(0.9))
-                }
-                .padding(.horizontal, 10)
-                .transition(.opacity)
-            }
-        }
-        .onDisappear {
-            feedbackTask?.cancel()
-            feedbackTask = nil
-        }
-    }
-
-    private func targetPill(label: String, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(color)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(Capsule().fill(color.opacity(0.14)))
-                .overlay(Capsule().strokeBorder(color.opacity(0.32), lineWidth: 0.7))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func submitToDiary() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let priority = draftPriority
-        draft = ""
-        draftPriority = nil
-        obsidian.append(text, priority: priority, spec: model.config.obsidian) {
-            showFeedback(L.s("已记入今日日记", "Saved to today's diary"), color: Theme.cyan)
-        }
-    }
-
-    private func submitToReminders() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        guard let targetList else {
-            showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), color: Theme.amber)
-            return
-        }
-        let priority = draftPriority
-        draft = ""
-        draftPriority = nil
-        reminders.add(text, list: targetList, priority: priority)
-        showFeedback(L.s("已记入提醒事项", "Saved to Reminders"), color: Theme.pink)
-    }
-
-    private func showFeedback(_ text: String, color: Color) {
-        feedbackTask?.cancel()
-        withAnimation(.easeOut(duration: 0.14)) {
-            feedback = (text: text, color: color)
-        }
-        feedbackTask = Task {
-            try? await Task.sleep(for: .milliseconds(1400))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) {
-                feedback = nil
-            }
-        }
     }
 }
 
@@ -249,7 +126,14 @@ private struct UnifiedTodoList: View {
                 }
                 Spacer()
                 if hasObsidian {
-                    DayRangePicker(presets: model.dayPresets, selection: $obsidian.diaryDays, accent: Theme.cyan)
+                    DayRangePicker(
+                        presets: model.dayPresets,
+                        selection: $obsidian.diaryDays,
+                        accent: Theme.cyan,
+                        model: model,
+                        allowCustom: true,
+                        customRange: DayRangePolicy.diary.allowedRange
+                    )
                 }
                 Button {
                     obsidian.refresh(spec: model.config.obsidian, force: true)
@@ -267,11 +151,7 @@ private struct UnifiedTodoList: View {
             .padding(.horizontal, 6)
 
             if let err = obsidian.writeNotice {
-                Text(err)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.amber)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
+                InlineNoticeBanner(text: err)
             }
 
             if showReminderInlineError {
@@ -461,7 +341,7 @@ private struct UnifiedTodoRow: View {
     private var sourceLabel: String {
         switch entry {
         case .obsidian(let t):
-            return showObsidianDay ? "\(L.s("日记", "Diary")) · \(Fmt.dayLabel(t.day))" : L.s("日记", "Diary")
+            return showObsidianDay ? "\(L.s("日记", "Diary")) · \(Fmt.dayLabel(t.day, boundary: model.diaryDayBoundary))" : L.s("日记", "Diary")
         case .reminder:
             return L.s("提醒", "Reminder")
         }

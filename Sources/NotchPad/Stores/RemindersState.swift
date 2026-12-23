@@ -21,11 +21,15 @@ final class RemindersState: ObservableObject {
     var planProvider: () -> [(name: String, color: Color, doneSince: Date)] = { [] }
 
     private let backend: TodoBackend
-    private var lastLoad = Date.distantPast
+    private var gate = RefreshGate(minInterval: 15)
     private var reloadTask: Task<Void, Never>?
 
     init(backend: TodoBackend) {
         self.backend = backend
+    }
+
+    func markDirty() {
+        gate.markDirty()
     }
 
     func connect() async {
@@ -40,7 +44,7 @@ final class RemindersState: ObservableObject {
     func didExpand() {
         if state == .denied, backend.authorized {
             Task { await connect() }
-        } else if Date().timeIntervalSince(lastLoad) > 5 {
+        } else if gate.shouldRefresh() {
             Task { await reload() }
         }
     }
@@ -63,7 +67,7 @@ final class RemindersState: ObservableObject {
 
     func reload() async {
         guard state == .ready else { return }
-        lastLoad = Date()
+        gate.recordLoaded()
         let plan = planProvider()
         var result: [String: [TodoItem]] = [:]
         for entry in plan {
@@ -83,12 +87,18 @@ final class RemindersState: ObservableObject {
         return (Array(done.prefix(10)), done.filter { ($0.completed ?? .distantPast) >= monthStart }.count)
     }
 
-    func add(_ title: String, list: String, priority: TaskPriority? = nil) {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil, completed: Bool = false) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         Task {
-            guard let item = await backend.add(t, list: list, priority: priority) else { return }
-            withAnimation(.snappy) { lists[list, default: []].insert(item, at: 0) }
+            guard let item = await backend.add(t, list: list, priority: priority, completed: completed) else { return }
+            withAnimation(.snappy) {
+                if completed {
+                    lists[list] = sorted((lists[list] ?? []) + [item])
+                } else {
+                    lists[list, default: []].insert(item, at: 0)
+                }
+            }
         }
     }
 

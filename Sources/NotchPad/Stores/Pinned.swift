@@ -27,9 +27,7 @@ struct PinnedList: Equatable {
     /// 标题里的月份不是这个月了，提醒一下该更新 / the heading's month has passed
     var isStale: Bool {
         guard let month else { return false }
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM"
-        return month != f.string(from: Date())
+        return month != Fmt.yearMonth.string(from: Date())
     }
 }
 

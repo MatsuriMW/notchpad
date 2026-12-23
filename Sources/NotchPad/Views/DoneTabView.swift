@@ -14,16 +14,63 @@ struct DoneTabView: View {
 
     var body: some View {
         let accent = model.accent(index)
+        let boundary = model.diaryDayBoundary
+        let hasObsidian = model.config.obsidian != nil
+        let targetReminderList = spec.list ?? model.primaryReminderListName
         let doneItems = model.unifiedDoneItems(days: obsidian.diaryDays)
         let obsCount = doneItems.filter { if case .obsidian = $0 { return true }; return false }.count
         let remCount = doneItems.count - obsCount
-        let groups = Dictionary(grouping: doneItems, by: \.day).sorted { $0.key > $1.key }
+        let groups = Dictionary(grouping: doneItems, by: { $0.logicalDay(using: boundary) }).sorted { $0.key > $1.key }
 
         VStack(spacing: 8) {
+            if hasObsidian || targetReminderList != nil {
+                QuickCaptureBar(
+                    model: model,
+                    placeholder: resolvedPlaceholder(hasObsidian: hasObsidian, targetList: targetReminderList),
+                    dotColor: hasObsidian ? accent : Theme.pink,
+                    showPriority: false,
+                    primaryPillLabel: hasObsidian ? L.s("⏎ DONE 日记", "⏎ Diary DONE") : L.s("⏎ 提醒已完成", "⏎ Rem Done"),
+                    primaryPillColor: hasObsidian ? Theme.cyan : Theme.pink,
+                    secondaryPillLabel: (hasObsidian && targetReminderList != nil) ? L.s("⌘⏎ 提醒", "⌘⏎ Rem") : nil,
+                    secondaryPillColor: Theme.pink,
+                    onPrimarySubmit: { text, _, showFeedback in
+                        if hasObsidian {
+                            obsidian.append(text, priority: nil, spec: model.config.obsidian, keyword: "DONE") {
+                                showFeedback(L.s("已记入今日日记 DONE", "Saved as DONE in diary"), Theme.cyan)
+                            }
+                        } else if let list = targetReminderList {
+                            reminders.add(text, list: list, completed: true)
+                            showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.pink)
+                        }
+                    },
+                    onSecondarySubmit: targetReminderList != nil ? { text, _, showFeedback in
+                        guard let list = targetReminderList else {
+                            showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
+                            return
+                        }
+                        reminders.add(text, list: list, completed: true)
+                        showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.pink)
+                    } : nil
+                )
+            }
+
+            if let err = obsidian.writeNotice {
+                InlineNoticeBanner(text: err)
+            }
+
             HStack(spacing: 8) {
-                DayRangePicker(presets: model.dayPresets, selection: $obsidian.diaryDays, accent: accent)
+                DayRangePicker(
+                    presets: model.dayPresets,
+                    selection: $obsidian.diaryDays,
+                    accent: accent,
+                    model: model,
+                    allowCustom: true,
+                    customRange: DayRangePolicy.diary.allowedRange
+                )
                 Spacer()
-                Text(L.s("Obsidian \(obsCount) · 提醒事项 \(remCount)", "Obsidian \(obsCount) · Reminders \(remCount)"))
+                Text(hasObsidian
+                     ? L.s("Obsidian \(obsCount) · 提醒事项 \(remCount)", "Obsidian \(obsCount) · Reminders \(remCount)")
+                     : L.s("已完成 \(remCount) 条", "\(remCount) completed"))
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.dim)
@@ -31,13 +78,16 @@ struct DoneTabView: View {
             .padding(.horizontal, 4)
 
             if doneItems.isEmpty {
-                Hint(text: L.s("最近 \(obsidian.diaryDays) 天还没有已完成的非 AI 任务。",
-                               "No completed manual tasks in the last \(obsidian.diaryDays) day(s)."))
+                Hint(text: hasObsidian
+                     ? L.s("最近 \(obsidian.diaryDays) 天还没有已完成的非 AI 任务。",
+                           "No completed manual tasks in the last \(obsidian.diaryDays) day(s).")
+                     : L.s("最近 \(obsidian.diaryDays) 天还没有已完成的提醒事项。",
+                           "No completed reminders in the last \(obsidian.diaryDays) day(s)."))
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.key) { day, items in
-                            Text(Fmt.dayLabel(day))
+                            Text(Fmt.dayLabel(day, boundary: boundary))
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(Theme.faint)
                                 .padding(.horizontal, 10)
@@ -53,6 +103,17 @@ struct DoneTabView: View {
                 .scrollIndicators(.never)
             }
         }
+    }
+
+    private func resolvedPlaceholder(hasObsidian: Bool, targetList: String?) -> String {
+        if let placeholder = spec.placeholder { return placeholder }
+        if hasObsidian && targetList != nil {
+            return L.s("补记一条完成 · ⏎ 记入日记 DONE · ⌘⏎ 提醒事项", "Log a done item · ⏎ Diary DONE · ⌘⏎ Reminders")
+        }
+        if hasObsidian {
+            return L.s("补记一条完成到今日日记 DONE，回车保存", "Log DONE to today's diary — press Return")
+        }
+        return L.s("补记一条已完成提醒事项，回车保存", "Log a completed reminder — press Return")
     }
 
     @ViewBuilder

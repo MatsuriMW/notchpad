@@ -12,9 +12,15 @@ import NotchPadCore
 /// iPhone sees and checks the same items. Lists the config needs are created automatically.
 @MainActor
 final class RemindersStore: TodoBackend {
-    private let store = EKEventStore()
+    private let hub: EventKitHub
     private var calendarIDs: [String: String] = [:]
-    private var observer: NSObjectProtocol?
+    private var subscriptionID: UUID?
+
+    private var store: EKEventStore { hub.store }
+
+    init(hub: EventKitHub) {
+        self.hub = hub
+    }
 
     var authorized: Bool {
         EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
@@ -27,12 +33,8 @@ final class RemindersStore: TodoBackend {
             return .failed(error.localizedDescription)
         }
         store.refreshSourcesIfNecessary()
-        if observer == nil {
-            observer = NotificationCenter.default.addObserver(
-                forName: .EKEventStoreChanged, object: store, queue: .main
-            ) { _ in
-                MainActor.assumeIsolated { onChange() }
-            }
+        if subscriptionID == nil {
+            subscriptionID = hub.subscribe(onChange)
         }
         return .ready
     }
@@ -50,18 +52,24 @@ final class RemindersStore: TodoBackend {
         return a + b
     }
 
-    func add(_ title: String, list: String, priority: TaskPriority? = nil) async -> TodoItem? {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil, completed: Bool = false) async -> TodoItem? {
         guard let cal = calendar(named: list) else { return nil }
         let r = EKReminder(eventStore: store)
         r.title = title
         r.calendar = cal
         r.priority = priority?.eventKitPriority ?? 0
+        let now = Date()
+        if completed {
+            r.isCompleted = true
+            r.completionDate = now
+        }
         do { try store.save(r, commit: true) } catch {
             NSLog("NotchPad: save reminder failed \(error)")
             return nil
         }
-        return TodoItem(id: r.calendarItemIdentifier, title: title, done: false,
-                        created: r.creationDate ?? Date(), completed: nil, list: list, priority: priority)
+        return TodoItem(id: r.calendarItemIdentifier, title: title, done: completed,
+                        created: r.creationDate ?? now, completed: completed ? (r.completionDate ?? now) : nil,
+                        list: list, priority: priority)
     }
 
     func setDone(id: String, _ done: Bool) async {

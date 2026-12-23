@@ -110,11 +110,16 @@ struct WikiLinkText: View {
 
 struct SourceGate<Content: View>: View {
     enum Pane {
-        case reminders, automation
+        case reminders, calendars, automation
         var url: URL {
-            URL(string: self == .reminders
-                ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders"
-                : "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
+            switch self {
+            case .reminders:
+                return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders")!
+            case .calendars:
+                return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!
+            case .automation:
+                return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
+            }
         }
     }
 
@@ -208,30 +213,6 @@ struct SectionHeader: View {
                 .help(L.s("点一下，上面的输入框就加到这一段", "Click to make the input add to this section"))
         } else {
             label
-        }
-    }
-}
-
-struct DayRangePicker: View {
-    let presets: [Int]
-    @Binding var selection: Int
-    let accent: Color
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(presets, id: \.self) { days in
-                let on = selection == days
-                Button { selection = days } label: {
-                    Text(days == 1 ? L.s("今天", "Today") : L.s("\(days)天", "\(days)d"))
-                        .font(.system(size: 10.5, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? Color.black : Theme.dim)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(on ? accent : Theme.field))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
         }
     }
 }

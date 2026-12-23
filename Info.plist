@@ -37,6 +37,10 @@
     <string>Your lists are stored in Apple Reminders so they sync to your iPhone.</string>
     <key>NSRemindersUsageDescription</key>
     <string>Your lists are stored in Apple Reminders so they sync to your iPhone.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>NotchPad reads and adds events in selected Apple Calendar categories for your vertical schedule timeline.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>NotchPad reads and adds events in selected Apple Calendar categories for your vertical schedule timeline.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Jots are saved as notes in the Notes app, so NotchPad needs to control Notes.</string>
     <key>NSDocumentsFolderUsageDescription</key>

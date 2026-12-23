@@ -86,8 +86,9 @@ final class DemoTodos: TodoBackend {
     func ensureLists(_ lists: [(name: String, color: Color)]) {}
     func items(list: String, doneSince: Date) async -> [TodoItem] { data[list] ?? [] }
 
-    func add(_ title: String, list: String, priority: TaskPriority? = nil) async -> TodoItem? {
-        let item = TodoItem(id: UUID().uuidString, title: title, done: false, created: Date(), completed: nil, list: list, priority: priority)
+    func add(_ title: String, list: String, priority: TaskPriority? = nil, completed: Bool = false) async -> TodoItem? {
+        let now = Date()
+        let item = TodoItem(id: UUID().uuidString, title: title, done: completed, created: now, completed: completed ? now : nil, list: list, priority: priority)
         data[list, default: []].insert(item, at: 0)
         return item
     }
@@ -153,7 +154,7 @@ final class DemoJots: JotBackend {
 final class DemoObsidian: ObsidianBackend {
     private var tasks: [ObsidianTask] = {
         let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
+        let today = DayBoundary(hour: 7).logicalDay(for: Date(), calendar: cal)
         let yesterday = cal.date(byAdding: .day, value: -1, to: today) ?? today
         let twoDaysAgo = cal.date(byAdding: .day, value: -2, to: today) ?? today
         let key: (Date) -> String = { d in
@@ -169,6 +170,11 @@ final class DemoObsidian: ObsidianBackend {
                          rawTitle: L.s("优化 [[刘海记]] 的编辑体验与 [[outline sidebar|Outline Sidebar]] 双链展示", "Polish [[NotchPad]] editing and [[outline sidebar|Outline Sidebar]] links"),
                          childLineCount: 2,
                          timePrefix: nil, rawLine: "- TODO [#A] ..."),
+            ObsidianTask(id: "/demo/2026_12_23.md:14", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
+                         lineIndex: 14, keyword: "DONE", isCheckbox: false, isDone: true,
+                         title: L.s("规划 12.31~1.1 行程安排", "Plan New Year trip"),
+                         rawTitle: L.s("规划 12.31~1.1 行程安排", "Plan New Year trip"),
+                         timePrefix: nil, rawLine: "- DONE 规划 12.31~1.1 行程安排"),
             ObsidianTask(id: "/demo/2026_12_22.md:40", filePath: "/demo/2026_12_22.md", fileName: "2026_12_22.md", day: yesterday, dayKey: key(yesterday),
                          lineIndex: 40, keyword: "DONE", isCheckbox: false, isDone: true,
                          title: L.s("整理 2026 做的项目的总结", "Summarize 2026 projects"),
@@ -183,16 +189,17 @@ final class DemoObsidian: ObsidianBackend {
     }()
 
     func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError> {
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        let cutoff = cal.date(byAdding: .day, value: -(max(1, days) - 1), to: today) ?? today
-        return .success(tasks.filter { $0.day >= cutoff })
+        let bounds = spec.resolvedDayBoundary.lookbackInterval(days: days)
+        return .success(tasks.filter { $0.day >= bounds.oldestLogicalDay })
     }
 
-    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {
+    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .failure(.writeFailed("待办内容不能为空")) }
-        let today = Calendar.current.startOfDay(for: Date())
+        let normalizedKw = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let kw = normalizedKw.isEmpty ? "TODO" : normalizedKw
+        let isDone = ObsidianKeywordConfig.default.doneSet.contains(kw)
+        let today = spec.resolvedDayBoundary.logicalDay(for: Date())
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
         let nextLine = (tasks.map(\.lineIndex).max() ?? 0) + 1
         let prefix = priority.map { " \($0.logseqToken)" } ?? ""
@@ -203,15 +210,15 @@ final class DemoObsidian: ObsidianBackend {
             day: today,
             dayKey: f.string(from: today),
             lineIndex: nextLine,
-            keyword: "TODO",
+            keyword: kw,
             isCheckbox: false,
-            isDone: false,
+            isDone: isDone,
             priority: priority,
             title: ObsidianTaskParser.cleanDisplayTitle(trimmed),
             rawTitle: ObsidianTaskParser.cleanEditableTitle(trimmed),
             childLineCount: 0,
             timePrefix: nil,
-            rawLine: "- TODO\(prefix) \(trimmed)"
+            rawLine: "- \(kw)\(prefix) \(trimmed)"
         )
         tasks.insert(created, at: 0)
         return .success(created)
@@ -316,4 +323,148 @@ final class DemoGitHub: GitHubBackend {
         ]
         return .success(GitHubFetchResult(items: items, viewerLogin: "MatsuriMW", partialWarnings: []))
     }
+}
+
+@MainActor
+final class DemoCalendar: CalendarBackend {
+    private let calendars: [CalendarSourceInfo] = [
+        CalendarSourceInfo(id: "cal-main", title: L.s("日历", "Calendar"), accountTitle: "iCloud", colorHex: "#3B82F6"),
+        CalendarSourceInfo(id: "cal-work", title: L.s("工作", "Work"), accountTitle: "iCloud", colorHex: "#E879F9"),
+        CalendarSourceInfo(id: "cal-personal", title: L.s("个人", "Personal"), accountTitle: "iCloud", colorHex: "#38BDF8"),
+        CalendarSourceInfo(id: "cal-family", title: L.s("家庭", "Family"), accountTitle: "iCloud", colorHex: "#4ADE80"),
+        CalendarSourceInfo(id: "cal-holiday", title: L.s("中国大陆节假日", "China Holidays"), accountTitle: L.s("订阅", "Subscribed"), colorHex: "#FB923C", isSubscribed: true, isWritable: false),
+    ]
+
+    private var events: [CalendarEvent] = {
+        let cal = Calendar.current
+        let now = Date()
+        let today = cal.startOfDay(for: now)
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today
+        let dayAfter = cal.date(byAdding: .day, value: 2, to: today) ?? today
+
+        func at(_ day: Date, _ h: Int, _ m: Int) -> Date {
+            cal.date(bySettingHour: h, minute: m, second: 0, of: day) ?? day
+        }
+
+        // Ensure timeline looks vivid regardless of demo run hour
+        let currentHour = cal.component(.hour, from: now)
+        let isLateNight = currentHour < 7
+
+        let primaryDay = today
+        let e1Start = isLateNight ? at(primaryDay, 0, 15) : at(primaryDay, 9, 30)
+        let e1End = isLateNight ? at(primaryDay, 0, 45) : at(primaryDay, 10, 15)
+
+        let e2Start = now.addingTimeInterval(-12 * 60)
+        let e2End = now.addingTimeInterval(33 * 60)
+
+        let e3Start = isLateNight ? at(primaryDay, 10, 0) : at(primaryDay, 14, 0)
+        let e3End = isLateNight ? at(primaryDay, 11, 30) : at(primaryDay, 15, 0)
+
+        let e4Start = isLateNight ? at(primaryDay, 10, 45) : at(primaryDay, 14, 30)
+        let e4End = isLateNight ? at(primaryDay, 11, 15) : at(primaryDay, 15, 30)
+
+        let e5Start = isLateNight ? at(primaryDay, 15, 0) : at(primaryDay, 19, 0)
+        let e5End = isLateNight ? at(primaryDay, 16, 30) : at(primaryDay, 20, 30)
+
+        return [
+            CalendarEvent(
+                id: "demo-all-day", eventIdentifier: "demo-all-day",
+                title: L.s("年度总结材料准备", "Year-end summary prep"),
+                startDate: primaryDay, endDate: tomorrow, isAllDay: true,
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6"
+            ),
+            CalendarEvent(
+                id: "demo-1", eventIdentifier: "demo-1",
+                title: L.s("晨间计划与邮箱清理", "Morning plan & inbox zero"),
+                startDate: e1Start, endDate: e1End, isAllDay: false,
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                location: L.s("书房", "Home office")
+            ),
+            CalendarEvent(
+                id: "demo-2", eventIdentifier: "demo-2",
+                title: L.s("深度专注：刘海记时间轴改造", "Deep focus: NotchPad timeline"),
+                startDate: e2Start, endDate: e2End, isAllDay: false,
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                urlString: "https://meet.google.com/abc-defg-hij",
+                notesPreview: L.s("收口 EventKitHub 与纵向时间轴 UI", "Unify EventKitHub and vertical timeline UI")
+            ),
+            CalendarEvent(
+                id: "demo-3", eventIdentifier: "demo-3",
+                title: L.s("录制 Outline Sidebar 介绍视频", "Record Outline Sidebar intro video"),
+                startDate: e3Start, endDate: e3End, isAllDay: false,
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                location: L.s("录制间", "Studio")
+            ),
+            CalendarEvent(
+                id: "demo-4", eventIdentifier: "demo-4",
+                title: L.s("与剪辑同步封面方案", "Sync cover drafts with editor"),
+                startDate: e4Start, endDate: e4End, isAllDay: false,
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6"
+            ),
+            CalendarEvent(
+                id: "demo-5", eventIdentifier: "demo-5",
+                title: L.s("健身房力量训练", "Gym strength session"),
+                startDate: e5Start, endDate: e5End, isAllDay: false,
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                location: "Pure Fitness"
+            ),
+            CalendarEvent(
+                id: "demo-tmr-1", eventIdentifier: "demo-tmr-1",
+                title: L.s("周会：产品路线图评审", "Weekly product roadmap review"),
+                startDate: at(tomorrow, 10, 0), endDate: at(tomorrow, 11, 0), isAllDay: false,
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                urlString: "https://meeting.tencent.com/dm/demo"
+            ),
+            CalendarEvent(
+                id: "demo-day2-1", eventIdentifier: "demo-day2-1",
+                title: L.s("整理 12.31~1.1 行程", "Finalize New Year trip"),
+                startDate: at(dayAfter, 14, 0), endDate: at(dayAfter, 15, 30), isAllDay: false,
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6"
+            ),
+            CalendarEvent(
+                id: "demo-work-1", eventIdentifier: "demo-work-1",
+                title: L.s("季度 OKR 对齐会", "Quarterly OKR alignment"),
+                startDate: at(primaryDay, 16, 0), endDate: at(primaryDay, 17, 0), isAllDay: false,
+                calendarID: "cal-work", calendarTitle: L.s("工作", "Work"), calendarColorHex: "#E879F9"
+            ),
+        ]
+    }()
+
+    var authorized: Bool { true }
+    func start(onChange: @escaping () -> Void) async -> SourceState { .ready }
+    func availableCalendars() -> [CalendarSourceInfo] { calendars }
+
+    func fetchEvents(calendarSelectors: [String], start: Date, end: Date) async -> [CalendarEvent] {
+        let matchedIDs = Set(CalendarTimelineBuilder.filterCalendars(calendars, selectedSelectors: calendarSelectors).map(\.id))
+        guard !matchedIDs.isEmpty else { return [] }
+        return events.filter { ev in
+            matchedIDs.contains(ev.calendarID) && ev.startDate < end && ev.endDate > start
+        }
+    }
+
+    func addEvent(_ draft: CalendarEventDraft, calendarID: String?) async -> Result<CalendarEvent, BackendError> {
+        let target = calendars.first { $0.id == calendarID } ?? calendars.first(where: \.isWritable)
+        guard let target else {
+            return .failure(BackendError(message: L.s("没有可写的日历分类", "No writable calendar")))
+        }
+        guard target.isWritable else {
+            return .failure(BackendError(message: L.s("「\(target.title)」是只读日历，无法添加事件", "“\(target.title)” is read-only")))
+        }
+        let id = "demo-new-\(UUID().uuidString)"
+        let created = CalendarEvent(
+            id: id,
+            eventIdentifier: id,
+            title: draft.title,
+            startDate: draft.startDate,
+            endDate: draft.endDate,
+            isAllDay: draft.isAllDay,
+            calendarID: target.id,
+            calendarTitle: target.title,
+            calendarColorHex: target.colorHex
+        )
+        events.append(created)
+        return .success(created)
+    }
+
+    func openEvent(_ event: CalendarEvent) {}
 }

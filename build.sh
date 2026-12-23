@@ -61,6 +61,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/NotchPad "$APP/Contents/MacOS/NotchPad"
 cp Info.plist "$APP/Contents/Info.plist"
 cp -R Resources/. "$APP/Contents/Resources/"
+cp LICENSE "$APP/Contents/Resources/LICENSE"
 # 本机自签（没有苹果开发者证书）/ ad-hoc signature (no Apple Developer ID)
 codesign --force --sign - "$APP"
 echo "✓ $APP"

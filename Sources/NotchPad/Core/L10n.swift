@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 /// 界面语言：先看配置文件里的 "language"，没写就跟系统（系统首选语言是中文就用中文，否则英文）。
 /// UI language: the config's "language" if set, otherwise the system's (Chinese if the first
@@ -17,14 +20,20 @@ enum L {
 enum Fmt {
     private static let locale = Locale(identifier: L.zh ? "zh_CN" : "en_US")
 
-    static let today = formatter(L.zh ? "M月d日 EEE" : "EEE, MMM d")
     static let time = formatter("HH:mm")
+    static let shortMonthDay = formatter(L.zh ? "M/d" : "MMM d")
+    static let yearMonth: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM"
+        return f
+    }()
     private static let day = formatter(L.zh ? "M月d日 EEE" : "EEE, MMM d")
 
-    static func dayLabel(_ d: Date) -> String {
-        let cal = Calendar.current
-        if cal.isDateInToday(d) { return L.s("今天", "Today") }
-        if cal.isDateInYesterday(d) { return L.s("昨天", "Yesterday") }
+    static func dayLabel(_ d: Date, boundary: DayBoundary = .midnight, now: Date = Date()) -> String {
+        if boundary.isLogicalToday(d, relativeTo: now) { return L.s("今天", "Today") }
+        if boundary.isLogicalYesterday(d, relativeTo: now) { return L.s("昨天", "Yesterday") }
+        if !boundary.isCustom && Calendar.current.isDateInTomorrow(d) { return L.s("明天", "Tomorrow") }
         return day.string(from: d)
     }
 

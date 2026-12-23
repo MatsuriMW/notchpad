@@ -1,5 +1,8 @@
 import AppKit
 import Foundation
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 /// 配置文件：~/Library/Application Support/NotchPad/config.json
 /// 刘海里有几个 tab、每个 tab 是哪种积木、对应提醒事项的哪个列表 / 备忘录的哪个文件夹，都写在这里。
@@ -11,6 +14,10 @@ struct AppConfig: Codable, Equatable {
     var panel: PanelSpec?
     /// Obsidian 日记任务抓取配置
     var obsidian: ObsidianSpec?
+
+    var diaryDayBoundary: DayBoundary {
+        obsidian?.resolvedDayBoundary ?? .midnight
+    }
 
     var visibleTabs: [TabSpec] {
         let active = tabs.filter(\.isEnabled)
@@ -41,14 +48,17 @@ struct ObsidianSpec: Codable, Equatable {
     var doneKeywords: [String]?
     /// 是否自动合并 .obsidian/plugins/logseq-style-tasks/data.json 里的关键词（默认 true）
     var readLogseqTasksConfig: Bool?
+    /// 自定义日记日切时间（如 "07:00"）；省略或 "00:00" 表示自然日
+    var dayStart: String?
 
     var resolvedVaultPath: String { NSString(string: vault).expandingTildeInPath }
     var resolvedDiaryFolder: String { diaryFolder ?? "日记" }
     var resolvedDateFormat: String { dateFormat ?? "YYYY_MM_DD" }
-    var resolvedDays: Int { max(1, days ?? 1) }
-    var resolvedDayPresets: [Int] {
-        let presets = (dayPresets ?? [1, 3, 7]).filter { $0 >= 1 }
-        return presets.isEmpty ? [1, 3, 7] : Array(Set(presets)).sorted()
+    var resolvedDays: Int { DayRangePolicy.diary.clamp(days ?? 1) }
+    var resolvedDayPresets: [Int] { DayRangePolicy.diary.normalizePresets(dayPresets) }
+    var resolvedDayBoundary: DayBoundary {
+        guard let dayStart else { return .midnight }
+        return DayBoundary(timeString: dayStart) ?? .midnight
     }
 }
 
@@ -56,6 +66,8 @@ struct TabSpec: Codable, Equatable {
     enum Kind: String, Codable {
         /// 统一待办：Obsidian 最近 N 天日记的非 AI 任务 + Apple 提醒事项分段
         case todo
+        /// macOS 日历分类追踪与纵向时间轴（按自然日）
+        case calendar
         /// GitHub 追踪仓库的 PR & Issue
         case github
         /// 流水线：几段按顺序往下走，最后是「完成」
@@ -79,21 +91,38 @@ struct TabSpec: Codable, Equatable {
     var showDone: Bool?
     /// sections / todo
     var sections: [ListSpec]?
-    /// todo 单列表对应的提醒事项列表名
+    /// todo / done 单列表对应的提醒事项列表名
     var list: String?
     var pinned: PinnedSpec?
+    /// calendar
+    var calendars: [String]?
+    var dayPresets: [Int]?
     /// github
     var repos: [String]?
     var ghPath: String?
     var refreshInterval: Int?
     var hideBots: Bool?
-    /// done
+    /// done / calendar
     var days: Int?
     /// jots
     var folder: String?
 
     var isEnabled: Bool { enabled ?? true }
     var folderName: String { folder ?? title }
+
+    var resolvedCalendarDays: Int { DayRangePolicy.calendar.clamp(days ?? 1) }
+    var resolvedCalendarDayPresets: [Int] { DayRangePolicy.calendar.normalizePresets(dayPresets) }
+    var resolvedCalendarSelectors: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for raw in calendars ?? [] {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, seen.insert(trimmed).inserted {
+                out.append(trimmed)
+            }
+        }
+        return out
+    }
 
     var todoListNames: [String] {
         var seen = Set<String>()
@@ -328,6 +357,14 @@ enum ConfigStore {
                 pinned: PinnedSpec(title: L.s("本月重点", "This Month"), file: "goals.md", heading: L.s("本月重点", "This Month"))
             ),
             TabSpec(
+                type: .calendar,
+                title: L.s("日程", "Calendar"),
+                color: "#B399FF",
+                calendars: [L.s("日历", "Calendar")],
+                dayPresets: [1, 3, 7, 30],
+                days: 1
+            ),
+            TabSpec(
                 type: .github,
                 title: "PR & Issue",
                 color: "#4DD9FF",
@@ -360,7 +397,7 @@ enum ConfigStore {
                 days: 3
             ),
         ],
-        obsidian: ObsidianSpec(vault: "~/Documents/DemoVault", diaryFolder: "日记", dateFormat: "YYYY_MM_DD", days: 1, dayPresets: [1, 3, 7])
+        obsidian: ObsidianSpec(vault: "~/Documents/DemoVault", diaryFolder: "日记", dateFormat: "YYYY_MM_DD", days: 1, dayPresets: [1, 3, 7], dayStart: "07:00")
     )
 
     private static let builtIn = AppConfig(tabs: [
