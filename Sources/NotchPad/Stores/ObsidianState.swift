@@ -15,7 +15,9 @@ final class ObsidianState: ObservableObject {
         didSet {
             guard diaryDays != oldValue else { return }
             UserDefaults.standard.set(diaryDays, forKey: "diaryDays")
-            onDaysChanged()
+            if !suppressDaysChangedCallback {
+                onDaysChanged()
+            }
         }
     }
 
@@ -27,6 +29,7 @@ final class ObsidianState: ObservableObject {
     private let backend: ObsidianBackend
     private var previousKeywords: [String: String] = [:]
     private var lastLoad = Date.distantPast
+    private var suppressDaysChangedCallback = false
 
     var openTasks: [ObsidianTask] {
         tasks.filter { !$0.isDone }
@@ -42,6 +45,12 @@ final class ObsidianState: ObservableObject {
         if !presets.contains(diaryDays) {
             diaryDays = presets.contains(defaultDays) ? defaultDays : (presets.first ?? 1)
         }
+    }
+
+    func setDiaryDaysSilently(_ days: Int) {
+        suppressDaysChangedCallback = true
+        diaryDays = days
+        suppressDaysChangedCallback = false
     }
 
     func refresh(spec: ObsidianSpec?, force: Bool = false) {

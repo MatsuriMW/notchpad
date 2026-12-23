@@ -699,7 +699,7 @@ public enum ObsidianTaskParser {
     /// Preserves contiguous trailing HTML comments (e.g. `<!-- ... -->`) and Obsidian block IDs (`^id`).
     private static func extractTrailingMetadata(from content: String) -> String {
         guard let range = content.range(
-            of: #"(?:[ \t]+(?:<!--.*?-->|\^[A-Za-z0-9_-]+))+[ \t]*$"#,
+            of: #"(?:[ \t]+(?:<!--(?:[^-]|-(?!->))*-->|\^[A-Za-z0-9_-]+))+[ \t]*$"#,
             options: .regularExpression
         ) else {
             return ""
@@ -709,15 +709,17 @@ public enum ObsidianTaskParser {
 
     public static func cleanEditableTitle(_ raw: String) -> String {
         var s = raw
-        // Strip HTML comments (e.g. <!-- ... -->)
-        s = s.replacingOccurrences(of: #"<!--.*?-->"#, with: "", options: .regularExpression)
-        // Strip trailing Obsidian block ID (e.g. ^agy-host-chat-2b67y4008u)
-        s = s.replacingOccurrences(of: #"\s+\^[A-Za-z0-9_-]+\s*$"#, with: "", options: .regularExpression)
+        let trailing = extractTrailingMetadata(from: s)
+        if !trailing.isEmpty, s.hasSuffix(trailing) {
+            s.removeLast(trailing.count)
+        }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public static func cleanDisplayTitle(_ raw: String) -> String {
         var s = cleanEditableTitle(raw)
+        // Strip any remaining inline HTML comments for compact display text
+        s = s.replacingOccurrences(of: #"<!--.*?-->"#, with: "", options: .regularExpression)
         // Convert [[target|alias]] -> alias
         s = s.replacingOccurrences(of: #"\[\[[^\]|]+\|([^\]]+)\]\]"#, with: "$1", options: .regularExpression)
         // Convert [[target]] -> target

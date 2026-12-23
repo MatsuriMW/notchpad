@@ -269,6 +269,27 @@ final class ObsidianTaskParserTests: XCTestCase {
         guard case .failure(.lineChanged) = dupRes else {
             return XCTFail("Expected .lineChanged on duplicate")
         }
+
+        // Non-trailing inline HTML comment stays preserved in rawTitle and across updateTitle
+        let inlineCommentDoc = "- TODO 整理方案 <!-- meta:v1 --> 补充细节 <!-- tail --> ^blk-2\n"
+        let parsedInline = ObsidianTaskParser.parse(
+            text: inlineCommentDoc,
+            filePath: "/vault/日记/2026_12_23.md",
+            day: sampleDay,
+            dayKey: "2026-12-23"
+        )
+        XCTAssertEqual(parsedInline.count, 1)
+        XCTAssertEqual(parsedInline[0].rawTitle, "整理方案 <!-- meta:v1 --> 补充细节")
+        XCTAssertEqual(parsedInline[0].title, "整理方案  补充细节")
+        guard case .success(let inlineUpdated) = ObsidianTaskParser.updateTitle(
+            in: inlineCommentDoc,
+            lineIndex: 0,
+            expectedRawLine: parsedInline[0].rawLine,
+            newTitle: parsedInline[0].rawTitle + "（已更新）"
+        ) else {
+            return XCTFail("Expected inline comment updateTitle success")
+        }
+        XCTAssertEqual(inlineUpdated.updatedLine, "- TODO 整理方案 <!-- meta:v1 --> 补充细节（已更新） <!-- tail --> ^blk-2")
     }
 
     func testDeleteLineWithAndWithoutChildren() {

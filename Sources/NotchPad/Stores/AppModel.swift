@@ -228,7 +228,7 @@ final class AppModel: ObservableObject {
         obs.days = clamped
         var updated = config
         updated.obsidian = obs
-        obsidian.diaryDays = clamped
+        obsidian.setDiaryDaysSilently(clamped)
         persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
     }
 

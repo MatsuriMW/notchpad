@@ -195,13 +195,19 @@ final class RightClickArea: NSView {
 
     static func unregister(_ view: RightClickArea) {
         areas.remove(view)
+        if areas.allObjects.isEmpty, let existing = monitor {
+            NSEvent.removeMonitor(existing)
+            monitor = nil
+        }
     }
 
     private static func installMonitorIfNeeded() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
             MainActor.assumeIsolated {
-                guard let window = event.window else { return event }
+                let isRightClick = event.type == .rightMouseDown
+                    || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+                guard isRightClick, let window = event.window else { return event }
                 let pointInWindow = event.locationInWindow
                 for area in areas.allObjects {
                     guard area.window === window, !area.isHiddenOrHasHiddenAncestor else { continue }
