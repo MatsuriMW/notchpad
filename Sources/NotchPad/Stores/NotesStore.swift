@@ -1,14 +1,10 @@
 import Foundation
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 /// 速记存在「备忘录 › iCloud › 配置里写的文件夹」里，一个想法一条笔记。
-/// 备忘录没有开放给第三方的接口，只能通过系统自带的 osascript（JavaScript 版）去控制备忘录 app。
-/// 只做新建、读取、打开、删除（删除 = 移到「最近删除」），从不改写已有笔记，
-/// 所以手机上那条笔记里加了图片、清单也不会被冲掉。
-///
-/// Jots are stored as one note per thought in a Notes folder (iCloud account). Notes has no
-/// public API, so this drives the Notes app through the built-in osascript (JavaScript).
-/// It only creates, reads, opens and deletes (= moves to Recently Deleted) — it never rewrites
-/// an existing note, so images or checklists you add on iPhone are safe.
+/// 走 ShellRunner 调用 osascript（并发读双管道 + 超时保护）。
 @MainActor
 final class NotesStore: JotBackend {
     func list(folder: String) async -> Result<[Jot], BackendError> {
@@ -70,7 +66,6 @@ final class NotesStore: JotBackend {
 
     // MARK: -
 
-    /// 找 iCloud 账户下的那个文件夹，没有就建一个 / find (or create) the folder in the iCloud account
     nonisolated private static let helpers = """
     function account(Notes) {
       try { const a = Notes.accounts.byName('iCloud'); a.id(); return a; }
@@ -85,34 +80,26 @@ final class NotesStore: JotBackend {
     }
     """
 
-    /// 在后台线程跑 osascript，用户输入的文字走参数传进去，不拼进脚本
-    /// Runs osascript off the main thread; user text is passed as arguments, never spliced into the script
     nonisolated private static func run(_ body: String, _ args: [String]) async -> Result<String, BackendError> {
-        await withCheckedContinuation { cont in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                p.arguments = ["-l", "JavaScript", "-e", helpers + "\n" + body] + args
-                let out = Pipe(), err = Pipe()
-                p.standardOutput = out
-                p.standardError = err
-                do { try p.run() } catch {
-                    cont.resume(returning: .failure(BackendError(message: error.localizedDescription)))
-                    return
-                }
-                let o = out.fileHandleForReading.readDataToEndOfFile()
-                let e = err.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-
-                let stdout = String(decoding: o, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                let stderr = String(decoding: e, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                if p.terminationStatus == 0 {
-                    cont.resume(returning: .success(stdout))
-                } else {
-                    let denied = stderr.contains("-1743") || stderr.contains("-10004")
-                    cont.resume(returning: .failure(BackendError(message: stderr, denied: denied)))
-                }
+        let result = await ShellRunner.run(
+            executable: "/usr/bin/osascript",
+            arguments: ["-l", "JavaScript", "-e", helpers + "\n" + body] + args,
+            timeout: 15
+        )
+        switch result {
+        case .success(let res):
+            if res.exitCode == 0 {
+                return .success(res.stdoutString)
             }
+            let stderr = res.stderrString
+            let denied = stderr.contains("-1743") || stderr.contains("-10004")
+            return .failure(BackendError(message: stderr, denied: denied))
+        case .failure(.timedOut):
+            return .failure(BackendError(message: L.s("备忘录响应超时", "Notes request timed out")))
+        case .failure(.cancelled):
+            return .failure(BackendError(message: L.s("备忘录操作已取消", "Notes request cancelled")))
+        case .failure(.launchFailed(let msg)):
+            return .failure(BackendError(message: msg))
         }
     }
 
@@ -126,7 +113,6 @@ final class NotesStore: JotBackend {
         }.joined()
     }
 
-    /// 去掉首尾空白和多余空行
     private static func clean(_ text: String) -> String {
         text.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
