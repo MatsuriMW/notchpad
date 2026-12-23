@@ -1,5 +1,8 @@
 import Foundation
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 /// `--demo`：只在内存里的示例数据，不碰提醒事项和备忘录（截图、试用时用）
 /// In-memory sample data for `--demo`; never touches Reminders or Notes.
@@ -134,4 +137,47 @@ final class DemoJots: JotBackend {
     func open(id: String) async {}
 
     func delete(id: String) async { jots.removeAll { $0.id == id } }
+}
+
+@MainActor
+final class DemoObsidian: ObsidianBackend {
+    private var tasks: [ObsidianTask] = {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let yesterday = cal.date(byAdding: .day, value: -1, to: today) ?? today
+        let twoDaysAgo = cal.date(byAdding: .day, value: -2, to: today) ?? today
+        let key: (Date) -> String = { d in
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: d)
+        }
+        return [
+            ObsidianTask(id: "/demo/2026_12_23.md:12", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
+                         lineIndex: 12, keyword: "TODO", isCheckbox: false, isDone: false,
+                         title: L.s("洗澡", "Take a shower"), timePrefix: nil, rawLine: "- TODO 洗澡"),
+            ObsidianTask(id: "/demo/2026_12_23.md:13", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
+                         lineIndex: 13, keyword: "TODO", isCheckbox: false, isDone: false,
+                         title: L.s("录一个视频介绍 outline sidebar 口播稿子", "Record video introducing outline sidebar"), timePrefix: nil, rawLine: "- TODO ..."),
+            ObsidianTask(id: "/demo/2026_12_22.md:40", filePath: "/demo/2026_12_22.md", fileName: "2026_12_22.md", day: yesterday, dayKey: key(yesterday),
+                         lineIndex: 40, keyword: "DONE", isCheckbox: false, isDone: true,
+                         title: L.s("整理 2026 做的项目的总结", "Summarize 2026 projects"), timePrefix: nil, rawLine: "- DONE ..."),
+            ObsidianTask(id: "/demo/2026_12_21.md:424", filePath: "/demo/2026_12_21.md", fileName: "2026_12_21.md", day: twoDaysAgo, dayKey: key(twoDaysAgo),
+                         lineIndex: 424, keyword: "TOREVIEW", isCheckbox: false, isDone: false,
+                         title: L.s("把 outline journal 的内置对话和 decision box 做进来", "Integrate inline chat and decision box"), timePrefix: nil, rawLine: "- TOREVIEW ..."),
+        ]
+    }()
+
+    func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError> {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let cutoff = cal.date(byAdding: .day, value: -(max(1, days) - 1), to: today) ?? today
+        return .success(tasks.filter { $0.day >= cutoff })
+    }
+
+    func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        tasks[i].isDone.toggle()
+        tasks[i].keyword = tasks[i].isDone ? "DONE" : restoreKeyword.uppercased()
+        return .success(tasks[i])
+    }
+
+    func open(filePath: String) {}
 }

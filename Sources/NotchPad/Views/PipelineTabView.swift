@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - 流水线
+// MARK: - 流水线（Ideas）
 
 struct PipelineView: View {
     let model: AppModel
@@ -12,6 +12,7 @@ struct PipelineView: View {
 
     private var stages: [ListSpec] { spec.stages ?? [] }
     private var doneTitle: String { spec.doneTitle ?? L.s("完成", "Done") }
+    private var showDone: Bool { spec.showDone ?? true }
 
     var body: some View {
         let accent = model.accent(index)
@@ -38,8 +39,10 @@ struct PipelineView: View {
                                     stageRows(i, stage, accent)
                                 }
                             }
-                            DropSection(accent: accent, drop: { reminders.dropDone() }) {
-                                doneRows(accent)
+                            if showDone {
+                                DropSection(accent: accent, drop: { reminders.dropDone() }) {
+                                    doneRows(accent)
+                                }
                             }
                         }
                     }

@@ -89,8 +89,10 @@ struct PanelContent: View {
                 let tab = model.tab
                 let i = min(model.tabIndex, model.config.tabs.count - 1)
                 switch tab.type {
+                case .todo: TodoTabView(model: model, spec: tab, index: i)
                 case .pipeline: PipelineView(model: model, reminders: model.reminders, spec: tab, index: i)
                 case .sections: SectionsView(model: model, spec: tab, index: i)
+                case .done: DoneTabView(model: model, obsidian: model.obsidian, reminders: model.reminders, spec: tab, index: i)
                 case .jots: JotsView(model: model, notes: model.notes, spec: tab, index: i)
                 }
             }

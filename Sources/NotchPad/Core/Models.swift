@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 struct TodoItem: Identifiable, Equatable {
     let id: String
@@ -38,6 +41,37 @@ struct BackendError: Error {
 struct PinnedState: Equatable {
     var list: PinnedList?
     var error: String?
+}
+
+/// Done Tab 里的统一已完成条目（Obsidian 非 AI DONE 或 Apple 提醒事项已完成）
+enum UnifiedDoneItem: Identifiable, Equatable {
+    case obsidian(ObsidianTask)
+    case reminder(TodoItem, sourceLabel: String, color: Color)
+
+    var id: String {
+        switch self {
+        case .obsidian(let t): return "obs:\(t.id)"
+        case .reminder(let r, _, _): return "rem:\(r.id)"
+        }
+    }
+
+    var date: Date {
+        switch self {
+        case .obsidian(let t): return t.day
+        case .reminder(let r, _, _): return r.completed ?? r.created
+        }
+    }
+
+    var day: Date {
+        Calendar.current.startOfDay(for: date)
+    }
+}
+
+@MainActor
+protocol ObsidianBackend: AnyObject {
+    func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError>
+    func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
+    func open(filePath: String)
 }
 
 @MainActor
