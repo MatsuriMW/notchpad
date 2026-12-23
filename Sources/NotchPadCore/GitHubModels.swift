@@ -1,5 +1,79 @@
 import Foundation
 
+public enum GitHubTrackScope: String, Codable, Equatable, Sendable {
+    case repos
+    case account
+}
+
+public struct GitHubTrackConfig: Equatable, Codable, Sendable {
+    public let scope: GitHubTrackScope
+    public let repos: [String]
+    public let excludeRepos: [String]
+    public let includeForks: Bool
+
+    public init(
+        scope: GitHubTrackScope = .repos,
+        repos: [String] = [],
+        excludeRepos: [String] = [],
+        includeForks: Bool = true
+    ) {
+        self.scope = scope
+        self.repos = repos
+        self.excludeRepos = excludeRepos
+        self.includeForks = includeForks
+    }
+
+    public var validRepoRefs: [GitHubRepoRef] {
+        var seen = Set<String>()
+        var out: [GitHubRepoRef] = []
+        for raw in repos {
+            guard let ref = GitHubRepoRef(fullName: raw) else { continue }
+            if seen.insert(ref.fullName.lowercased()).inserted {
+                out.append(ref)
+            }
+        }
+        return out
+    }
+
+    public var excludedRepoKeys: Set<String> {
+        Set(excludeRepos.compactMap(GitHubRepoRef.init(fullName:)).map { $0.fullName.lowercased() })
+    }
+
+    public var activeExtraRepoRefs: [GitHubRepoRef] {
+        let excluded = excludedRepoKeys
+        return validRepoRefs.filter { !excluded.contains($0.fullName.lowercased()) }
+    }
+
+    public var isEmpty: Bool {
+        scope == .repos && activeExtraRepoRefs.isEmpty
+    }
+}
+
+public struct GitHubAccountPage: Equatable, Sendable {
+    public let viewerLogin: String
+    public let items: [GitHubItem]
+    public let trackedRepoNames: [String]
+    public let hasNextPage: Bool
+    public let endCursor: String?
+    public let partialWarnings: [String]
+
+    public init(
+        viewerLogin: String,
+        items: [GitHubItem],
+        trackedRepoNames: [String],
+        hasNextPage: Bool,
+        endCursor: String?,
+        partialWarnings: [String]
+    ) {
+        self.viewerLogin = viewerLogin
+        self.items = items
+        self.trackedRepoNames = trackedRepoNames
+        self.hasNextPage = hasNextPage
+        self.endCursor = endCursor
+        self.partialWarnings = partialWarnings
+    }
+}
+
 public struct GitHubRepoRef: Equatable, Hashable, Sendable {
     public let owner: String
     public let name: String
@@ -178,6 +252,15 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
         repo.split(separator: "/").last.map(String.init) ?? repo
     }
 
+    public func displayRepo(viewerLogin: String) -> String {
+        let parts = repo.split(separator: "/", maxSplits: 1)
+        guard parts.count == 2 else { return repo }
+        if !viewerLogin.isEmpty && parts[0].lowercased() == viewerLogin.lowercased() {
+            return String(parts[1])
+        }
+        return repo
+    }
+
     public var isExternalHumanPR: Bool {
         kind == .pr && isExternal && !isBot
     }
@@ -222,11 +305,21 @@ public struct GitHubFetchResult: Equatable, Codable, Sendable {
     public let items: [GitHubItem]
     public let viewerLogin: String
     public let partialWarnings: [String]
+    public let trackedRepoCount: Int?
+    public let scope: GitHubTrackScope?
 
-    public init(items: [GitHubItem], viewerLogin: String, partialWarnings: [String]) {
+    public init(
+        items: [GitHubItem],
+        viewerLogin: String,
+        partialWarnings: [String],
+        trackedRepoCount: Int? = nil,
+        scope: GitHubTrackScope? = nil
+    ) {
         self.items = items
         self.viewerLogin = viewerLogin
         self.partialWarnings = partialWarnings
+        self.trackedRepoCount = trackedRepoCount
+        self.scope = scope
     }
 }
 
@@ -237,14 +330,7 @@ public enum GitHubGraphQLError: Error, Equatable, Sendable {
 }
 
 public enum GitHubGraphQL {
-    public static func buildQuery(repos: [GitHubRepoRef]) -> String {
-        var fields: [String] = ["viewer { login }"]
-        for (i, repo) in repos.enumerated() {
-            let owner = escapeGQL(repo.owner)
-            let name = escapeGQL(repo.name)
-            fields.append("""
-              r\(i): repository(owner: "\(owner)", name: "\(name)") {
-                nameWithOwner
+    private static let repoSelectionBody = """
                 pullRequests(states: [OPEN], first: 15, orderBy: {field: UPDATED_AT, direction: DESC}) {
                   nodes {
                     number
@@ -286,6 +372,62 @@ public enum GitHubGraphQL {
                     labels(first: 5) { nodes { name } }
                   }
                 }
+    """
+
+    public static func buildQuery(repos: [GitHubRepoRef]) -> String {
+        var fields: [String] = ["viewer { login }"]
+        for (i, repo) in repos.enumerated() {
+            let owner = escapeGQL(repo.owner)
+            let name = escapeGQL(repo.name)
+            fields.append("""
+              r\(i): repository(owner: "\(owner)", name: "\(name)") {
+                nameWithOwner
+            \(repoSelectionBody)
+              }
+            """)
+        }
+        return "query {\n" + fields.joined(separator: "\n") + "\n}"
+    }
+
+    public static func buildAccountPageQuery(
+        extraRepos: [GitHubRepoRef] = [],
+        includeForks: Bool = true,
+        after cursor: String? = nil,
+        pageSize: Int = 50
+    ) -> String {
+        let clampedSize = min(max(pageSize, 1), 100)
+        var repoArgs: [String] = ["first: \(clampedSize)"]
+        if let cursor, !cursor.isEmpty {
+            repoArgs.append("after: \"\(escapeGQL(cursor))\"")
+        }
+        repoArgs.append("affiliations: [OWNER]")
+        repoArgs.append("isArchived: false")
+        if !includeForks {
+            repoArgs.append("isFork: false")
+        }
+        repoArgs.append("orderBy: {field: UPDATED_AT, direction: DESC}")
+
+        var fields: [String] = ["""
+          viewer {
+            login
+            repositories(\(repoArgs.joined(separator: ", "))) {
+              totalCount
+              pageInfo { hasNextPage endCursor }
+              nodes {
+                nameWithOwner
+                isFork
+        \(repoSelectionBody)
+              }
+            }
+          }
+        """]
+        for (i, repo) in extraRepos.enumerated() {
+            let owner = escapeGQL(repo.owner)
+            let name = escapeGQL(repo.name)
+            fields.append("""
+              r\(i): repository(owner: "\(owner)", name: "\(name)") {
+                nameWithOwner
+            \(repoSelectionBody)
               }
             """)
         }
@@ -297,6 +439,20 @@ public enum GitHubGraphQL {
         let allowed = Set(repos.compactMap(GitHubRepoRef.init(fullName:)).map { $0.fullName.lowercased() })
         guard !allowed.isEmpty else { return [] }
         return items.filter { allowed.contains($0.repo.lowercased()) }
+    }
+
+    /// Filter cached or fetched items against the active tracking configuration.
+    public static func filterItems(_ items: [GitHubItem], config: GitHubTrackConfig) -> [GitHubItem] {
+        switch config.scope {
+        case .repos:
+            let allowed = Set(config.activeExtraRepoRefs.map { $0.fullName.lowercased() })
+            guard !allowed.isEmpty else { return [] }
+            return items.filter { allowed.contains($0.repo.lowercased()) }
+        case .account:
+            let excluded = config.excludedRepoKeys
+            guard !excluded.isEmpty else { return items }
+            return items.filter { !excluded.contains($0.repo.lowercased()) }
+        }
     }
 
     /// Group non-empty repositories with attention groups first, then latest update desc, then configured order.
@@ -344,29 +500,141 @@ public enum GitHubGraphQL {
         for (i, repo) in repos.enumerated() {
             guard let repoObj = payload["r\(i)"] as? [String: Any] else { continue }
             let fullName = repoObj["nameWithOwner"] as? String ?? repo.fullName
+            items.append(contentsOf: parseRepoItems(repoObj, repo: fullName, viewerLower: viewerLower))
+        }
 
-            if let prs = (repoObj["pullRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
-                for node in prs {
-                    guard let item = parseNode(node, repo: fullName, kind: .pr, viewerLower: viewerLower) else { continue }
-                    items.append(item)
-                }
-            }
-            if let issues = (repoObj["issues"] as? [String: Any])?["nodes"] as? [[String: Any]] {
-                for node in issues {
-                    guard let item = parseNode(node, repo: fullName, kind: .issue, viewerLower: viewerLower) else { continue }
-                    items.append(item)
-                }
+        return .success(GitHubFetchResult(
+            items: sortItems(items),
+            viewerLogin: viewerLogin,
+            partialWarnings: warnings,
+            trackedRepoCount: repos.count,
+            scope: .repos
+        ))
+    }
+
+    public static func decodeAccountPage(
+        _ data: Data,
+        extraRepos: [GitHubRepoRef] = [],
+        includeForks: Bool = true,
+        excludeRepos: Set<String> = []
+    ) -> Result<GitHubAccountPage, GitHubGraphQLError> {
+        guard !data.isEmpty else { return .failure(.emptyResponse) }
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return .failure(.invalidJSON("非 JSON 响应"))
+        }
+
+        let warnings: [String] = (root["errors"] as? [[String: Any]] ?? []).compactMap { err in
+            err["message"] as? String
+        }
+
+        guard let payload = root["data"] as? [String: Any] else {
+            if !warnings.isEmpty { return .failure(.apiErrors(warnings)) }
+            return .failure(.invalidJSON("缺少 data 字段"))
+        }
+
+        let viewerObj = payload["viewer"] as? [String: Any]
+        let viewerLogin = viewerObj?["login"] as? String ?? ""
+        let viewerLower = viewerLogin.lowercased()
+        let reposObj = viewerObj?["repositories"] as? [String: Any]
+        let pageInfo = reposObj?["pageInfo"] as? [String: Any]
+        let hasNextPage = pageInfo?["hasNextPage"] as? Bool ?? false
+        let rawCursor = pageInfo?["endCursor"] as? String
+        let endCursor = (rawCursor?.isEmpty == false) ? rawCursor : nil
+
+        var trackedRepoNames: [String] = []
+        var items: [GitHubItem] = []
+
+        if let repoNodes = reposObj?["nodes"] as? [[String: Any]] {
+            for repoObj in repoNodes {
+                guard let fullName = repoObj["nameWithOwner"] as? String else { continue }
+                let isFork = repoObj["isFork"] as? Bool ?? false
+                if !includeForks && isFork { continue }
+                if excludeRepos.contains(fullName.lowercased()) { continue }
+                trackedRepoNames.append(fullName)
+                items.append(contentsOf: parseRepoItems(repoObj, repo: fullName, viewerLower: viewerLower))
             }
         }
 
+        for (i, repo) in extraRepos.enumerated() {
+            guard let repoObj = payload["r\(i)"] as? [String: Any] else { continue }
+            let fullName = repoObj["nameWithOwner"] as? String ?? repo.fullName
+            if excludeRepos.contains(fullName.lowercased()) { continue }
+            trackedRepoNames.append(fullName)
+            items.append(contentsOf: parseRepoItems(repoObj, repo: fullName, viewerLower: viewerLower))
+        }
+
+        return .success(GitHubAccountPage(
+            viewerLogin: viewerLogin,
+            items: items,
+            trackedRepoNames: trackedRepoNames,
+            hasNextPage: hasNextPage,
+            endCursor: endCursor,
+            partialWarnings: warnings
+        ))
+    }
+
+    public static func mergeAccountPages(_ pages: [GitHubAccountPage], truncated: Bool = false) -> GitHubFetchResult {
+        var viewerLogin = ""
+        var seenItemIDs = Set<String>()
+        var items: [GitHubItem] = []
+        var seenRepos = Set<String>()
+        var uniqueRepos: [String] = []
+        var warnings: [String] = []
+
+        for page in pages {
+            if viewerLogin.isEmpty && !page.viewerLogin.isEmpty {
+                viewerLogin = page.viewerLogin
+            }
+            for repo in page.trackedRepoNames {
+                if seenRepos.insert(repo.lowercased()).inserted {
+                    uniqueRepos.append(repo)
+                }
+            }
+            for item in page.items {
+                if seenItemIDs.insert(item.id.lowercased()).inserted {
+                    items.append(item)
+                }
+            }
+            warnings.append(contentsOf: page.partialWarnings)
+        }
+
+        if truncated {
+            warnings.append("Truncated at maximum page limit")
+        }
+
+        return GitHubFetchResult(
+            items: sortItems(items),
+            viewerLogin: viewerLogin,
+            partialWarnings: warnings,
+            trackedRepoCount: uniqueRepos.count,
+            scope: .account
+        )
+    }
+
+    private static func parseRepoItems(_ repoObj: [String: Any], repo fullName: String, viewerLower: String) -> [GitHubItem] {
+        var items: [GitHubItem] = []
+        if let prs = (repoObj["pullRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
+            for node in prs {
+                guard let item = parseNode(node, repo: fullName, kind: .pr, viewerLower: viewerLower) else { continue }
+                items.append(item)
+            }
+        }
+        if let issues = (repoObj["issues"] as? [String: Any])?["nodes"] as? [[String: Any]] {
+            for node in issues {
+                guard let item = parseNode(node, repo: fullName, kind: .issue, viewerLower: viewerLower) else { continue }
+                items.append(item)
+            }
+        }
+        return items
+    }
+
+    private static func sortItems(_ items: [GitHubItem]) -> [GitHubItem] {
         // External human PRs pinned first, then other attention items, then everything else by updatedAt descending
-        items.sort { lhs, rhs in
+        items.sorted { lhs, rhs in
             if lhs.isExternalHumanPR != rhs.isExternalHumanPR { return lhs.isExternalHumanPR }
             if lhs.needsAttention != rhs.needsAttention { return lhs.needsAttention }
             return lhs.updatedAt > rhs.updatedAt
         }
-
-        return .success(GitHubFetchResult(items: items, viewerLogin: viewerLogin, partialWarnings: warnings))
     }
 
     private static func parseNode(

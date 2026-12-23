@@ -201,7 +201,7 @@ protocol ObsidianBackend: AnyObject {
 
 @MainActor
 protocol GitHubBackend: AnyObject {
-    func fetch(repos: [String], ghPath: String?) async -> Result<GitHubFetchResult, BackendError>
+    func fetch(config: GitHubTrackConfig, ghPath: String?) async -> Result<GitHubFetchResult, BackendError>
 }
 
 @MainActor

@@ -261,7 +261,7 @@ final class DemoObsidian: ObsidianBackend {
 
 @MainActor
 final class DemoGitHub: GitHubBackend {
-    func fetch(repos: [String], ghPath: String?) async -> Result<GitHubFetchResult, BackendError> {
+    func fetch(config: GitHubTrackConfig, ghPath: String?) async -> Result<GitHubFetchResult, BackendError> {
         let now = Date()
         let items = [
             GitHubItem(
@@ -321,7 +321,14 @@ final class DemoGitHub: GitHubBackend {
                 labels: ["enhancement"]
             ),
         ]
-        return .success(GitHubFetchResult(items: items, viewerLogin: "MatsuriMW", partialWarnings: []))
+        let filtered = GitHubGraphQL.filterItems(items, config: config)
+        return .success(GitHubFetchResult(
+            items: filtered,
+            viewerLogin: "MatsuriMW",
+            partialWarnings: [],
+            trackedRepoCount: config.scope == .account ? 42 : config.activeExtraRepoRefs.count,
+            scope: config.scope
+        ))
     }
 }
 

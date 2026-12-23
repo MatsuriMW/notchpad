@@ -76,11 +76,14 @@ Tracks selected macOS Calendar categories on a **natural-day (`00:00–24:00`)**
 
 ## GitHub PR & Issue `github`
 
-Reuses your local signed-in `gh` CLI to fetch open PRs and issues across configured repos in one batched GraphQL query. Snapshots are cached at `~/Library/Caches/NotchPad/github-snapshot.json` for instant startup.
+Reuses your local signed-in `gh` CLI to fetch open PRs and issues across configured repos or all active repositories in your account via batched GraphQL queries. Snapshots are cached at `~/Library/Caches/NotchPad/github-snapshot.json` for instant startup.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `repos` | none | List of repos to track, formatted as `["owner/repo", ...]` |
+| `scope` | `"repos"` | Tracking mode: `"repos"` tracks only the repos listed in `repos`; `"account"` tracks all non-archived repositories owned (`OWNER`) by the signed-in `gh` user and picks up newly created repos automatically |
+| `repos` | none | List of repos formatted as `["owner/repo", ...]`. In `"repos"` mode this is the tracked list; in `"account"` mode these are extra external repos appended alongside your account |
+| `includeForks` | `true` | Whether to include forked repos in `"account"` mode (also toggleable in Settings) |
+| `excludeRepos` | none | Exclusion list formatted as `["owner/repo", ...]` (case-insensitive), applied to both account and extra repos |
 | `ghPath` | auto-detected | Optional explicit path to the `gh` executable |
 | `refreshInterval` | `300` | Background refresh interval in seconds (minimum `60`) |
 | `hideBots` | `false` | Whether to hide bot-authored PRs/issues by default |

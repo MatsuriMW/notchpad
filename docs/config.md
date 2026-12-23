@@ -76,11 +76,14 @@
 
 ## GitHub 追踪 `github`
 
-复用本机已登录的 `gh` CLI，通过单次合并 GraphQL 查询获取配置仓库的开放 PR 与 Issue，并缓存磁盘快照（`~/Library/Caches/NotchPad/github-snapshot.json`）实现启动秒显。
+复用本机已登录的 `gh` CLI，通过 GraphQL 批量获取指定仓库或整个账号下活跃仓库的开放 PR 与 Issue，并缓存磁盘快照（`~/Library/Caches/NotchPad/github-snapshot.json`）实现启动秒显。
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
-| `repos` | 无 | 要追踪的仓库数组，格式为 `["owner/repo", ...]` |
+| `scope` | `"repos"` | 追踪模式：`"repos"` 仅追踪 `repos` 中列出的仓库；`"account"` 自动追踪当前 `gh` 登录账号名下（`OWNER`）所有未归档仓库，新建仓库会自动纳入 |
+| `repos` | 无 | 仓库数组，格式为 `["owner/repo", ...]`。在 `"repos"` 模式下为追踪列表；在 `"account"` 模式下作为额外追加的外部仓库 |
+| `includeForks` | `true` | `"account"` 模式下是否包含 Fork 仓库（也可在内置设置面板切换） |
+| `excludeRepos` | 无 | 排除列表，格式为 `["owner/repo", ...]`（不区分大小写），同时作用于账号仓库和额外仓库 |
 | `ghPath` | 自动查找 | 可选。手动指定 `gh` 可执行文件路径 |
 | `refreshInterval` | `300` | 后台静默刷新间隔（秒），最低 `60` 秒 |
 | `hideBots` | `false` | 启动时是否默认隐藏 Bot 账号发起的 PR/Issue |
