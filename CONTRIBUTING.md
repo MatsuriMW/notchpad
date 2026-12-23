@@ -47,7 +47,7 @@ build/NotchPad.app/Contents/MacOS/NotchPad --demo --preset personal --lang zh --
 
 ## Pull Request Workflow
 
-- Open small, focused PRs against `main`. Use `gh pr create --draft` while local verification is pending, then `gh pr ready` once green.
+- Open single-topic, structurally complete PRs against `main` (for larger iterations or UX/visual refactors, finish the cohesive design, remove superseded paths, and verify on one feature branch rather than splitting half-finished work for a smaller diff). Use `gh pr create --draft` while local verification is pending, then `gh pr ready` once green.
 - Fill out the PR template with the change summary and exact verification commands run.
 - Address review feedback with follow-up commits on the same branch (briefly explain any non-blocking suggestion you choose not to take).
 - Never push directly to `main` or merge without passing CI.
