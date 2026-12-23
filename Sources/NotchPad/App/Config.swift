@@ -54,11 +54,8 @@ struct ObsidianSpec: Codable, Equatable {
     var resolvedVaultPath: String { NSString(string: vault).expandingTildeInPath }
     var resolvedDiaryFolder: String { diaryFolder ?? "日记" }
     var resolvedDateFormat: String { dateFormat ?? "YYYY_MM_DD" }
-    var resolvedDays: Int { max(1, days ?? 1) }
-    var resolvedDayPresets: [Int] {
-        let presets = (dayPresets ?? [1, 3, 7]).filter { $0 >= 1 }
-        return presets.isEmpty ? [1, 3, 7] : Array(Set(presets)).sorted()
-    }
+    var resolvedDays: Int { DayRangePolicy.diary.clamp(days ?? 1) }
+    var resolvedDayPresets: [Int] { DayRangePolicy.diary.normalizePresets(dayPresets) }
     var resolvedDayBoundary: DayBoundary {
         guard let dayStart else { return .midnight }
         return DayBoundary(timeString: dayStart) ?? .midnight
@@ -113,11 +110,8 @@ struct TabSpec: Codable, Equatable {
     var isEnabled: Bool { enabled ?? true }
     var folderName: String { folder ?? title }
 
-    var resolvedCalendarDays: Int { max(1, days ?? 1) }
-    var resolvedCalendarDayPresets: [Int] {
-        let presets = (dayPresets ?? [1, 3, 7]).filter { $0 >= 1 }
-        return presets.isEmpty ? [1, 3, 7] : Array(Set(presets)).sorted()
-    }
+    var resolvedCalendarDays: Int { DayRangePolicy.calendar.clamp(days ?? 1) }
+    var resolvedCalendarDayPresets: [Int] { DayRangePolicy.calendar.normalizePresets(dayPresets) }
     var resolvedCalendarSelectors: [String] {
         var seen = Set<String>()
         var out: [String] = []
@@ -367,7 +361,7 @@ enum ConfigStore {
                 title: L.s("日程", "Calendar"),
                 color: "#B399FF",
                 calendars: [L.s("日历", "Calendar")],
-                dayPresets: [1, 3, 7],
+                dayPresets: [1, 3, 7, 30],
                 days: 1
             ),
             TabSpec(

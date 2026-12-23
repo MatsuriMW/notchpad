@@ -255,4 +255,33 @@ final class CalendarTimelineTests: XCTestCase {
         XCTAssertNil(CalendarQuickParser.parse("14:30", now: now, calendar: cal))
         XCTAssertNil(CalendarQuickParser.parse("明天 全天", now: now, calendar: cal))
     }
+
+    func testBuildSupports30DayAndCustomRangesWithMultiDayBucketingAndClamping() {
+        let cal = shanghaiCalendar
+        let now = makeDate(2026, 12, 24, 9, 0, calendar: cal)
+        let events = [
+            makeEvent(id: "today", title: "今天会议", start: makeDate(2026, 12, 24, 10, 0, calendar: cal), end: makeDate(2026, 12, 24, 11, 0, calendar: cal)),
+            makeEvent(id: "span", title: "跨三天行程", start: makeDate(2026, 12, 31, 0, 0, calendar: cal), end: makeDate(2027, 1, 3, 0, 0, calendar: cal), allDay: true),
+            makeEvent(id: "far", title: "60天后复查", start: makeDate(2027, 2, 22, 14, 0, calendar: cal), end: makeDate(2027, 2, 22, 15, 0, calendar: cal)),
+        ]
+
+        let month = CalendarTimelineBuilder.build(events: events, days: 30, now: now, calendar: cal)
+        XCTAssertEqual(month.count, 30)
+        XCTAssertEqual(month[0].totalEventCount, 1)
+        // Dec 31 = offset 7, Jan 1 = offset 8, Jan 2 = offset 9 (Jan 3 excluded since endDate == Jan 3 00:00)
+        XCTAssertEqual(month[7].allDayEvents.map(\.id), ["span"])
+        XCTAssertEqual(month[8].allDayEvents.map(\.id), ["span"])
+        XCTAssertEqual(month[9].allDayEvents.map(\.id), ["span"])
+        XCTAssertTrue(month[10].allDayEvents.isEmpty)
+
+        let custom90 = CalendarTimelineBuilder.build(events: events, days: 90, now: now, calendar: cal)
+        XCTAssertEqual(custom90.count, 90)
+        XCTAssertEqual(custom90.first(where: { $0.dayKey == "2027-02-22" })?.timedEventCount, 1)
+
+        // Clamped to maxDays (365)
+        let clamped = CalendarTimelineBuilder.build(events: events, days: 999, now: now, calendar: cal)
+        XCTAssertEqual(clamped.count, CalendarTimelineBuilder.maxDays)
+        let clampedRange = CalendarTimelineBuilder.dateRange(days: 999, referenceDate: now, calendar: cal)
+        XCTAssertEqual(cal.dateComponents([.day], from: clampedRange.start, to: clampedRange.end).day, CalendarTimelineBuilder.maxDays)
+    }
 }

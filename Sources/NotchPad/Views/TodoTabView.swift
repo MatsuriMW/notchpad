@@ -126,7 +126,14 @@ private struct UnifiedTodoList: View {
                 }
                 Spacer()
                 if hasObsidian {
-                    DayRangePicker(presets: model.dayPresets, selection: $obsidian.diaryDays, accent: Theme.cyan)
+                    DayRangePicker(
+                        presets: model.dayPresets,
+                        selection: $obsidian.diaryDays,
+                        accent: Theme.cyan,
+                        model: model,
+                        allowCustom: true,
+                        customRange: DayRangePolicy.diary.allowedRange
+                    )
                 }
                 Button {
                     obsidian.refresh(spec: model.config.obsidian, force: true)
@@ -144,11 +151,7 @@ private struct UnifiedTodoList: View {
             .padding(.horizontal, 6)
 
             if let err = obsidian.writeNotice {
-                Text(err)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.amber)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
+                InlineNoticeBanner(text: err)
             }
 
             if showReminderInlineError {

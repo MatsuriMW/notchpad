@@ -19,7 +19,7 @@ final class AppModel: ObservableObject {
             switch tab.type {
             case .jots: notes.refresh(folder: tab.folderName)
             case .github: github.refreshIfStale(spec: githubTabSpec)
-            case .calendar: calendar.refresh(spec: calendarTabSpec)
+            case .calendar: calendar.refresh()
             case .todo, .done: obsidian.refresh(spec: config.obsidian)
             default: break
             }
@@ -115,9 +115,9 @@ final class AppModel: ObservableObject {
         pins = PinState(demo: demo)
 
         github.isPanelExpanded = { [weak self] in self?.expanded ?? false }
+        calendar.specProvider = { [weak self] in self?.calendarTabSpec }
         calendar.onRangeDaysChanged = { [weak self] in
-            guard let self else { return }
-            self.calendar.refresh(spec: self.calendarTabSpec, force: true)
+            self?.calendar.refresh(force: true)
         }
         reminders.planProvider = { [weak self] in self?.listPlan ?? [] }
         reminders.onMakeKey = { [weak self] in self?.makeKey() }
@@ -177,10 +177,7 @@ final class AppModel: ObservableObject {
         github.startPolling(spec: githubTabSpec, demo: demo)
         Task { await reminders.connect() }
         if config.tabs.contains(where: { $0.type == .calendar }) {
-            Task { [weak self] in
-                guard let self else { return }
-                await self.calendar.attachChangeObserver { [weak self] in self?.calendarTabSpec }
-            }
+            Task { await calendar.connect() }
         }
     }
 
@@ -195,8 +192,12 @@ final class AppModel: ObservableObject {
             loadPinned()
         }
         reminders.didExpand()
-        if let calSpec = calendarTabSpec {
-            calendar.refresh(spec: calSpec, force: ekChanged)
+        if calendarTabSpec != nil {
+            if ekChanged {
+                calendar.refresh(force: true)
+            } else {
+                calendar.didExpand()
+            }
         }
         switch tab.type {
         case .todo, .done:
@@ -205,13 +206,6 @@ final class AppModel: ObservableObject {
             github.refreshIfStale(spec: githubTabSpec, maxAge: 60)
         case .jots:
             notes.refresh(folder: tab.folderName)
-        case .calendar:
-            if calendar.state == .idle || calendar.state == .denied {
-                Task { [weak self] in
-                    guard let self else { return }
-                    await self.calendar.attachChangeObserver { [weak self] in self?.calendarTabSpec }
-                }
-            }
         default:
             break
         }
@@ -225,8 +219,8 @@ final class AppModel: ObservableObject {
         reloadConfigIfChanged(force: true)
         loadPinned()
         Task { await reminders.reload() }
-        if let calSpec = calendarTabSpec {
-            calendar.refresh(spec: calSpec, force: true)
+        if calendarTabSpec != nil {
+            calendar.refresh(force: true)
         }
         obsidian.refresh(spec: config.obsidian, force: true)
         github.refresh(spec: githubTabSpec, force: true)
@@ -293,7 +287,7 @@ final class AppModel: ObservableObject {
 
     func setObsidianDefaultDays(_ days: Int) {
         guard var obs = config.obsidian else { return }
-        let clamped = max(1, days)
+        let clamped = DayRangePolicy.diary.clamp(days)
         obs.days = clamped
         var updated = config
         updated.obsidian = obs
@@ -336,7 +330,7 @@ final class AppModel: ObservableObject {
 
     func setCalendarDefaultDays(_ days: Int) {
         guard let rawIdx = calendarRawTabIndex else { return }
-        let clamped = max(1, days)
+        let clamped = DayRangePolicy.calendar.clamp(days)
         var updated = config
         updated.tabs[rawIdx].days = clamped
         calendar.setRangeDaysSilently(clamped)
@@ -354,17 +348,14 @@ final class AppModel: ObservableObject {
             title: L.s("日程", "Calendar"),
             color: "#B399FF",
             calendars: [defaultName],
-            dayPresets: [1, 3, 7],
+            dayPresets: DayRangePolicy.calendar.defaultPresets,
             days: 1
         )
         let insertIdx = min(1, updated.tabs.count)
         updated.tabs.insert(newTab, at: insertIdx)
         let selectedRaw = activeRawTabIndex().map { $0 >= insertIdx ? $0 + 1 : $0 }
         persistConfigUpdate(updated, preserveRawTabIndex: selectedRaw)
-        Task { [weak self] in
-            guard let self else { return }
-            await self.calendar.attachChangeObserver { [weak self] in self?.calendarTabSpec }
-        }
+        Task { await calendar.connect() }
     }
 
     private func activeRawTabIndex() -> Int? {
@@ -457,14 +448,11 @@ final class AppModel: ObservableObject {
         if config.obsidian != oldObsidian { obsidian.refresh(spec: config.obsidian, force: true) }
         if githubTabSpec != oldGitHub { github.startPolling(spec: githubTabSpec, demo: demo) }
         if calendarTabSpec != oldCalendar {
-            if let calSpec = calendarTabSpec {
+            if calendarTabSpec != nil {
                 if calendar.state == .ready {
-                    calendar.refresh(spec: calSpec, force: true)
+                    calendar.refresh(force: true)
                 } else {
-                    Task { [weak self] in
-                        guard let self else { return }
-                        await self.calendar.attachChangeObserver { [weak self] in self?.calendarTabSpec }
-                    }
+                    Task { await calendar.connect() }
                 }
             }
         }

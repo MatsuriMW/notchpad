@@ -217,30 +217,6 @@ struct SectionHeader: View {
     }
 }
 
-struct DayRangePicker: View {
-    let presets: [Int]
-    @Binding var selection: Int
-    let accent: Color
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(presets, id: \.self) { days in
-                let on = selection == days
-                Button { selection = days } label: {
-                    Text(days == 1 ? L.s("今天", "Today") : L.s("\(days)天", "\(days)d"))
-                        .font(.system(size: 10.5, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? Color.black : Theme.dim)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(on ? accent : Theme.field))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-
 struct ObsidianTaskRow: View {
     let task: ObsidianTask
     let accent: Color

@@ -20,7 +20,6 @@ enum L {
 enum Fmt {
     private static let locale = Locale(identifier: L.zh ? "zh_CN" : "en_US")
 
-    static let today = formatter(L.zh ? "M月d日 EEE" : "EEE, MMM d")
     static let time = formatter("HH:mm")
     static let shortMonthDay = formatter(L.zh ? "M/d" : "MMM d")
     static let yearMonth: DateFormatter = {

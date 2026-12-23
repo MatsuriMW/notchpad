@@ -22,11 +22,11 @@ final class CalendarState: ObservableObject {
         }
     }
 
+    var specProvider: () -> TabSpec? = { nil }
     var onRangeDaysChanged: () -> Void = {}
 
     private let backend: CalendarBackend
-    private var lastLoad = Date.distantPast
-    private var dirty = false
+    private var gate = RefreshGate(minInterval: 15)
     private var reloadTask: Task<Void, Never>?
     private var suppressRangeChangedCallback = false
     private var connecting = false
@@ -34,30 +34,30 @@ final class CalendarState: ObservableObject {
     init(backend: CalendarBackend, initialDays: Int, presets: [Int]) {
         self.backend = backend
         let saved = UserDefaults.standard.integer(forKey: "calendarRangeDays")
-        rangeDays = presets.contains(saved) ? saved : initialDays
+        rangeDays = DayRangePolicy.calendar.resolveInitial(saved: saved, configured: initialDays)
     }
 
     func alignDays(presets: [Int], defaultDays: Int) {
-        if !presets.contains(rangeDays) {
+        if !DayRangePolicy.calendar.allowedRange.contains(rangeDays) {
             setRangeDaysSilently(presets.contains(defaultDays) ? defaultDays : (presets.first ?? 1))
         }
     }
 
     func setRangeDaysSilently(_ days: Int) {
         suppressRangeChangedCallback = true
-        rangeDays = max(1, days)
+        rangeDays = DayRangePolicy.calendar.clamp(days)
         suppressRangeChangedCallback = false
     }
 
     func markDirty() {
-        dirty = true
+        gate.markDirty()
     }
 
-    func connectIfNeeded(spec: TabSpec?) async {
-        if state == .ready {
+    func connect() async {
+        guard state != .ready else {
             refreshCalendarsList()
-            if dirty || events.isEmpty {
-                await reload(spec: spec, force: true)
+            if gate.shouldRefresh() {
+                await reload(force: true)
             }
             return
         }
@@ -67,42 +67,32 @@ final class CalendarState: ObservableObject {
         }
         connecting = true
         defer { connecting = false }
-        let next = await backend.start { [weak self] in
-            self?.scheduleReload(specProvider: { nil })
-        }
-        state = next
-        if state == .ready {
-            refreshCalendarsList()
-            await reload(spec: spec, force: true)
-        }
-    }
-
-    func attachChangeObserver(specProvider: @escaping () -> TabSpec?) async {
-        guard state != .ready, !connecting else {
-            if state == .ready {
-                refreshCalendarsList()
-                await reload(spec: specProvider(), force: true)
-            }
-            return
-        }
-        connecting = true
-        defer { connecting = false }
         state = await backend.start { [weak self] in
-            self?.scheduleReload(specProvider: specProvider)
+            self?.scheduleReload()
         }
         if state == .ready {
             refreshCalendarsList()
-            await reload(spec: specProvider(), force: true)
+            await reload(force: true)
         }
     }
 
-    func scheduleReload(specProvider: @escaping () -> TabSpec?) {
+    func didExpand() {
+        if state == .denied, backend.authorized {
+            Task { await connect() }
+        } else if state == .idle, specProvider() != nil {
+            Task { await connect() }
+        } else if gate.shouldRefresh() {
+            Task { await reload() }
+        }
+    }
+
+    func scheduleReload() {
         reloadTask?.cancel()
         reloadTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, let self else { return }
             self.refreshCalendarsList()
-            await self.reload(spec: specProvider(), force: true)
+            await self.reload(force: true)
         }
     }
 
@@ -114,22 +104,19 @@ final class CalendarState: ObservableObject {
         }
     }
 
-    func refresh(spec: TabSpec?, force: Bool = false) {
-        guard let spec else { return }
+    func refresh(force: Bool = false) {
         if state == .denied && backend.authorized {
-            Task { await attachChangeObserver { spec } }
+            Task { await connect() }
             return
         }
-        guard state == .ready else { return }
-        guard force || dirty || Date().timeIntervalSince(lastLoad) > 15 else { return }
-        Task { await reload(spec: spec, force: force) }
+        guard state == .ready, gate.shouldRefresh(force: force) else { return }
+        Task { await reload(force: force) }
     }
 
-    func reload(spec: TabSpec?, force: Bool = false) async {
-        guard state == .ready, let spec else { return }
-        guard force || dirty || Date().timeIntervalSince(lastLoad) > 15 else { return }
-        dirty = false
-        lastLoad = Date()
+    func reload(force: Bool = false) async {
+        guard state == .ready, let spec = specProvider() else { return }
+        guard gate.shouldRefresh(force: force) else { return }
+        gate.recordLoaded()
         refreshCalendarsList()
 
         let selectors = spec.resolvedCalendarSelectors
@@ -166,7 +153,6 @@ final class CalendarState: ObservableObject {
     func addEvent(
         _ draft: CalendarEventDraft,
         calendarID: String?,
-        spec: TabSpec?,
         onSuccess: ((CalendarEvent) -> Void)? = nil
     ) {
         writeNotice = nil
@@ -185,7 +171,7 @@ final class CalendarState: ObservableObject {
                         events = next
                     }
                 }
-                refresh(spec: spec, force: true)
+                refresh(force: true)
                 onSuccess?(created)
             case .failure(let err):
                 writeNotice = err.message

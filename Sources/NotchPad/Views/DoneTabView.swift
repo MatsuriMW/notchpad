@@ -55,15 +55,18 @@ struct DoneTabView: View {
             }
 
             if let err = obsidian.writeNotice {
-                Text(err)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.amber)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
+                InlineNoticeBanner(text: err)
             }
 
             HStack(spacing: 8) {
-                DayRangePicker(presets: model.dayPresets, selection: $obsidian.diaryDays, accent: accent)
+                DayRangePicker(
+                    presets: model.dayPresets,
+                    selection: $obsidian.diaryDays,
+                    accent: accent,
+                    model: model,
+                    allowCustom: true,
+                    customRange: DayRangePolicy.diary.allowedRange
+                )
                 Spacer()
                 Text(L.s("Obsidian \(obsCount) · 提醒事项 \(remCount)", "Obsidian \(obsCount) · Reminders \(remCount)"))
                     .font(.system(size: 11, weight: .medium))

@@ -19,8 +19,7 @@ struct QuickCaptureBar: View {
 
     @State private var draft = ""
     @State private var draftPriority: TaskPriority?
-    @State private var feedback: (text: String, color: Color)?
-    @State private var feedbackTask: Task<Void, Never>?
+    @StateObject private var feedback = CaptureFeedbackState()
 
     private var hasDraft: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -76,20 +75,7 @@ struct QuickCaptureBar: View {
                 }
             }
 
-            if let feedback {
-                HStack(spacing: 4) {
-                    Circle().fill(feedback.color).frame(width: 4.5, height: 4.5)
-                    Text(feedback.text)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(feedback.color.opacity(0.9))
-                }
-                .padding(.horizontal, 10)
-                .transition(.opacity)
-            }
-        }
-        .onDisappear {
-            feedbackTask?.cancel()
-            feedbackTask = nil
+            CaptureFeedbackRow(state: feedback)
         }
     }
 
@@ -113,7 +99,9 @@ struct QuickCaptureBar: View {
         let priority = showPriority ? draftPriority : nil
         draft = ""
         draftPriority = nil
-        onPrimarySubmit(text, priority, showFeedback)
+        onPrimarySubmit(text, priority) { msg, color in
+            feedback.show(msg, color: color)
+        }
     }
 
     private func triggerSecondary() {
@@ -123,20 +111,8 @@ struct QuickCaptureBar: View {
         let priority = showPriority ? draftPriority : nil
         draft = ""
         draftPriority = nil
-        onSecondarySubmit(text, priority, showFeedback)
-    }
-
-    private func showFeedback(_ text: String, color: Color) {
-        feedbackTask?.cancel()
-        withAnimation(.easeOut(duration: 0.14)) {
-            feedback = (text: text, color: color)
-        }
-        feedbackTask = Task {
-            try? await Task.sleep(for: .milliseconds(1400))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) {
-                feedback = nil
-            }
+        onSecondarySubmit(text, priority) { msg, color in
+            feedback.show(msg, color: color)
         }
     }
 }

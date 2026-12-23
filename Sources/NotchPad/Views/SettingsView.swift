@@ -51,7 +51,7 @@ struct SettingsView: View {
         }
         .onAppear {
             if model.calendarRawTabIndex != nil && calendar.state == .idle {
-                Task { await calendar.attachChangeObserver { [weak model] in model?.calendarTabSpec } }
+                Task { await calendar.connect() }
             }
         }
     }
@@ -160,21 +160,17 @@ struct SettingsView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.text.opacity(0.9))
                         Spacer()
-                        HStack(spacing: 4) {
-                            ForEach(obs.resolvedDayPresets, id: \.self) { days in
-                                let on = obs.resolvedDays == days
-                                Button { model.setObsidianDefaultDays(days) } label: {
-                                    Text(days == 1 ? L.s("今天", "Today") : L.s("\(days)天", "\(days)d"))
-                                        .font(.system(size: 10.5, weight: on ? .semibold : .regular))
-                                        .foregroundStyle(on ? Color.black : Theme.dim)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2.5)
-                                        .background(Capsule().fill(on ? Theme.cyan : Theme.field))
-                                        .contentShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+                        DayRangePicker(
+                            presets: obs.resolvedDayPresets,
+                            selection: Binding(
+                                get: { obs.resolvedDays },
+                                set: { model.setObsidianDefaultDays($0) }
+                            ),
+                            accent: Theme.cyan,
+                            model: model,
+                            allowCustom: true,
+                            customRange: DayRangePolicy.diary.allowedRange
+                        )
                     }
 
                     Divider().overlay(Theme.hairline)
@@ -262,21 +258,17 @@ struct SettingsView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.text.opacity(0.9))
                         Spacer()
-                        HStack(spacing: 4) {
-                            ForEach(calTab.resolvedCalendarDayPresets, id: \.self) { days in
-                                let on = calTab.resolvedCalendarDays == days
-                                Button { model.setCalendarDefaultDays(days) } label: {
-                                    Text(days == 1 ? L.s("今天", "Today") : L.s("\(days)天", "\(days)d"))
-                                        .font(.system(size: 10.5, weight: on ? .semibold : .regular))
-                                        .foregroundStyle(on ? Color.black : Theme.dim)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2.5)
-                                        .background(Capsule().fill(on ? Theme.violet : Theme.field))
-                                        .contentShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+                        DayRangePicker(
+                            presets: calTab.resolvedCalendarDayPresets,
+                            selection: Binding(
+                                get: { calTab.resolvedCalendarDays },
+                                set: { model.setCalendarDefaultDays($0) }
+                            ),
+                            accent: Theme.violet,
+                            model: model,
+                            allowCustom: true,
+                            customRange: DayRangePolicy.calendar.allowedRange
+                        )
                     }
 
                     Divider().overlay(Theme.hairline)
@@ -306,7 +298,7 @@ struct SettingsView: View {
                                 .foregroundStyle(Theme.faint)
                             Spacer()
                             Button(L.s("授权并加载", "Authorize")) {
-                                Task { await calendar.attachChangeObserver { [weak model] in model?.calendarTabSpec } }
+                                Task { await calendar.connect() }
                             }
                             .buttonStyle(.plain)
                             .font(.system(size: 11, weight: .semibold))

@@ -202,11 +202,6 @@ struct HeaderRight: View {
                     .help(L.s("当前处于 \(boundary.formatted) 日切线之前，日记与 Done 仍归入上一天",
                               "Before \(boundary.formatted) cutoff — Diary and Done still belong to the previous day"))
             }
-            Text(Fmt.today.string(from: now))
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Theme.dim)
-                .lineLimit(1)
-                .fixedSize()
             Button {
                 model.endEdit(save: true)
                 model.showingSettings.toggle()

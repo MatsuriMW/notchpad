@@ -21,8 +21,7 @@ final class RemindersState: ObservableObject {
     var planProvider: () -> [(name: String, color: Color, doneSince: Date)] = { [] }
 
     private let backend: TodoBackend
-    private var lastLoad = Date.distantPast
-    private var dirty = false
+    private var gate = RefreshGate(minInterval: 15)
     private var reloadTask: Task<Void, Never>?
 
     init(backend: TodoBackend) {
@@ -30,7 +29,7 @@ final class RemindersState: ObservableObject {
     }
 
     func markDirty() {
-        dirty = true
+        gate.markDirty()
     }
 
     func connect() async {
@@ -45,7 +44,7 @@ final class RemindersState: ObservableObject {
     func didExpand() {
         if state == .denied, backend.authorized {
             Task { await connect() }
-        } else if dirty || Date().timeIntervalSince(lastLoad) > 15 {
+        } else if gate.shouldRefresh() {
             Task { await reload() }
         }
     }
@@ -68,8 +67,7 @@ final class RemindersState: ObservableObject {
 
     func reload() async {
         guard state == .ready else { return }
-        dirty = false
-        lastLoad = Date()
+        gate.recordLoaded()
         let plan = planProvider()
         var result: [String: [TodoItem]] = [:]
         for entry in plan {
