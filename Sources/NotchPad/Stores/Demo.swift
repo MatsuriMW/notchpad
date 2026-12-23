@@ -4,12 +4,10 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// `--demo`：只在内存里的示例数据，不碰提醒事项和备忘录（截图、试用时用）
-/// In-memory sample data for `--demo`; never touches Reminders or Notes.
+/// `--demo`：只在内存里的示例数据，不碰提醒事项、备忘录、Obsidian 和 GitHub。
 enum DemoData {
-    /// 列表名 → 示例条目（标题, 几分钟前建的, 是否做完）
     static let todos: [String: [(String, Double, Bool)]] = [
-        // 创作者（中文）
+        // 创作者 / 个人（中文）
         "选题": [("为什么我开始用纸质笔记本", 30, false), ("一个人做内容，怎么安排一周", 300, false),
                 ("新手剪辑最容易踩的三个坑", 1500, false), ("我的桌面整理前后对比", 4000, true)],
         "待拍": [("读完《原子习惯》的五个改变", 800, false), ("周末城市散步 vlog", 2400, false)],
@@ -37,7 +35,6 @@ enum DemoData {
         "To Do": [("Buy coffee beans", 30, false), ("Call mom", 120, false), ("Pay the utility bill", 300, true)],
     ]
 
-    /// 示例随手记：（内容, 哪天, 几点几分）；0 = 今天，-1 = 昨天
     static let jots: [(String, Int, Int, Int)] = L.zh
         ? [("地铁上看到的广告文案，可以拆成一期", 0, 9, 12), ("选题不是想出来的，是记下来的。后面可以展开讲讲", 0, 8, 5),
            ("睡前别刷手机", -1, 22, 40), ("朋友说的「先完成再完美」，适合做开头", -1, 14, 5)]
@@ -180,4 +177,42 @@ final class DemoObsidian: ObsidianBackend {
     }
 
     func open(filePath: String) {}
+}
+
+@MainActor
+final class DemoGitHub: GitHubBackend {
+    func fetch(repos: [String], ghPath: String?) async -> Result<GitHubFetchResult, BackendError> {
+        let now = Date()
+        let items = [
+            GitHubItem(
+                id: "ext-1", repo: "MatsuriMW/roam-backlinks", kind: .pr, number: 3,
+                title: "Keep scroll position after closing an inline backlink editor",
+                url: "https://github.com/MatsuriMW/roam-backlinks", author: "jasonjckn",
+                isExternal: true, isBot: false, isDraft: false, ciState: .success,
+                commentCount: 2, createdAt: now.addingTimeInterval(-3600 * 6), updatedAt: now.addingTimeInterval(-1800)
+            ),
+            GitHubItem(
+                id: "own-1", repo: "MatsuriMW/goblin-translator", kind: .pr, number: 1,
+                title: "refactor: 哥布林语翻译器 Shift Left 下沉重构与评测门禁升级",
+                url: "https://github.com/MatsuriMW/goblin-translator/pull/1", author: "MatsuriMW",
+                isExternal: false, isBot: false, isDraft: false, ciState: .success,
+                commentCount: 1, createdAt: now.addingTimeInterval(-900), updatedAt: now.addingTimeInterval(-600)
+            ),
+            GitHubItem(
+                id: "bot-1", repo: "MatsuriMW/thread-studio", kind: .pr, number: 14,
+                title: "build(deps-dev): bump vitest from 5.1.2 to 5.1.3",
+                url: "https://github.com/MatsuriMW/thread-studio", author: "dependabot",
+                isExternal: true, isBot: true, isDraft: false, ciState: .pending,
+                commentCount: 0, createdAt: now.addingTimeInterval(-3600 * 12), updatedAt: now.addingTimeInterval(-3600 * 4)
+            ),
+            GitHubItem(
+                id: "iss-1", repo: "Jianing1117/notchpad", kind: .issue, number: 2,
+                title: "Support custom panel width for 4+ tabs on notched MacBooks",
+                url: "https://github.com/Jianing1117/notchpad", author: "reviewer",
+                isExternal: true, isBot: false, isDraft: false, ciState: .neutral,
+                commentCount: 4, createdAt: now.addingTimeInterval(-86400 * 2), updatedAt: now.addingTimeInterval(-3600 * 10)
+            ),
+        ]
+        return .success(GitHubFetchResult(items: items, viewerLogin: "MatsuriMW", partialWarnings: []))
+    }
 }

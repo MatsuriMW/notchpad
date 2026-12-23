@@ -68,13 +68,6 @@ enum UnifiedDoneItem: Identifiable, Equatable {
 }
 
 @MainActor
-protocol ObsidianBackend: AnyObject {
-    func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError>
-    func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
-    func open(filePath: String)
-}
-
-@MainActor
 protocol TodoBackend: AnyObject {
     var authorized: Bool { get }
     func start(onChange: @escaping () -> Void) async -> SourceState
@@ -93,4 +86,16 @@ protocol JotBackend: AnyObject {
     func add(_ text: String, folder: String) async -> Result<Void, BackendError>
     func open(id: String) async
     func delete(id: String) async
+}
+
+@MainActor
+protocol ObsidianBackend: AnyObject {
+    func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError>
+    func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
+    func open(filePath: String)
+}
+
+@MainActor
+protocol GitHubBackend: AnyObject {
+    func fetch(repos: [String], ghPath: String?) async -> Result<GitHubFetchResult, BackendError>
 }
