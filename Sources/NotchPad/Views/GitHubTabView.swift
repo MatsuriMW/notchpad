@@ -205,6 +205,11 @@ struct GitHubTabView: View {
                 .scrollIndicators(.never)
             }
         }
+        .onChange(of: allRepoGroups.map(\.id)) { _, ids in
+            if let selected = selectedRepo, !ids.contains(selected.lowercased()) {
+                selectedRepo = nil
+            }
+        }
     }
 
     private func emptyHint(repoCount: Int, isAccountMode: Bool) -> String {

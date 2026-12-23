@@ -41,8 +41,9 @@ final class GitHubState: ObservableObject {
             cache = store
             if let cached = store.load() {
                 viewerLogin = cached.value.viewerLogin
-                trackedRepoCount = cached.value.trackedRepoCount
-                    ?? (initialConfig.scope == .repos ? initialConfig.activeExtraRepoRefs.count : 0)
+                trackedRepoCount = cached.value.scope == initialConfig.scope
+                    ? (cached.value.trackedRepoCount ?? (initialConfig.scope == .repos ? initialConfig.activeExtraRepoRefs.count : 0))
+                    : (initialConfig.scope == .repos ? initialConfig.activeExtraRepoRefs.count : 0)
                 let valid = GitHubGraphQL.filterItems(cached.value.items, config: initialConfig)
                 if !valid.isEmpty || (initialConfig.scope == .account && cached.value.scope == .account) {
                     items = valid
@@ -134,7 +135,7 @@ final class GitHubState: ObservableObject {
                     self.updatedAt = now
                     self.notice = fetched.partialWarnings.isEmpty
                         ? nil
-                        : L.s("部分仓库读取失败：\(fetched.partialWarnings.count) 项", "Some repos failed: \(fetched.partialWarnings.count)")
+                        : L.s("部分仓库未完整读取：\(fetched.partialWarnings.count) 项", "Partial GitHub warnings: \(fetched.partialWarnings.count)")
                 }
             case .failure(let err):
                 if self.items.isEmpty {
