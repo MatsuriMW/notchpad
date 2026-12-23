@@ -120,12 +120,12 @@ final class ObsidianState: ObservableObject {
         }
     }
 
-    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, onSuccess: (() -> Void)? = nil) {
+    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, keyword: String = "TODO", onSuccess: (() -> Void)? = nil) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let spec else { return }
         writeNotice = nil
         Task {
-            switch await backend.appendTask(spec: spec, title: trimmed, priority: priority) {
+            switch await backend.appendTask(spec: spec, title: trimmed, priority: priority, keyword: keyword) {
             case .success(let created):
                 withAnimation(.snappy) {
                     tasks.insert(created, at: 0)

@@ -1,0 +1,89 @@
+import XCTest
+@testable import NotchPadCore
+
+final class DayBoundaryTests: XCTestCase {
+    private var shanghaiCalendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        return cal
+    }
+
+    private func makeDate(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int, calendar: Calendar) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min, second: 0))!
+    }
+
+    func testTimeStringParsingAndFormatting() {
+        XCTAssertEqual(DayBoundary(timeString: "07:00"), DayBoundary(hour: 7, minute: 0))
+        XCTAssertEqual(DayBoundary(timeString: "7:30")?.formatted, "07:30")
+        XCTAssertEqual(DayBoundary(timeString: "7")?.formatted, "07:00")
+        XCTAssertEqual(DayBoundary(timeString: "07：15")?.formatted, "07:15")
+        XCTAssertEqual(DayBoundary(timeString: "00:00"), .midnight)
+        XCTAssertNil(DayBoundary(timeString: ""))
+        XCTAssertNil(DayBoundary(timeString: "24:00"))
+        XCTAssertNil(DayBoundary(timeString: "07:60"))
+        XCTAssertNil(DayBoundary(timeString: "07:123"))
+        XCTAssertNil(DayBoundary(timeString: "abc"))
+    }
+
+    func testLogicalDayAndBoundaryRolloverAt0700() {
+        let cal = shanghaiCalendar
+        let boundary = DayBoundary(hour: 7, minute: 0)
+
+        let dec23Start = makeDate(2026, 12, 23, 0, 0, calendar: cal)
+        let dec24Start = makeDate(2026, 12, 24, 0, 0, calendar: cal)
+
+        let dec23Night = makeDate(2026, 12, 23, 23, 59, calendar: cal)
+        let dec24LateNight = makeDate(2026, 12, 24, 0, 48, calendar: cal)
+        let dec24BeforeCutoff = makeDate(2026, 12, 24, 6, 59, calendar: cal)
+        let dec24AtCutoff = makeDate(2026, 12, 24, 7, 0, calendar: cal)
+
+        XCTAssertEqual(boundary.logicalDay(for: dec23Night, calendar: cal), dec23Start)
+        XCTAssertEqual(boundary.logicalDay(for: dec24LateNight, calendar: cal), dec23Start)
+        XCTAssertEqual(boundary.logicalDay(for: dec24BeforeCutoff, calendar: cal), dec23Start)
+        XCTAssertEqual(boundary.logicalDay(for: dec24AtCutoff, calendar: cal), dec24Start)
+
+        XCTAssertTrue(boundary.isLogicalToday(dec23Start, relativeTo: dec24LateNight, calendar: cal))
+        XCTAssertTrue(boundary.isLogicalYesterday(makeDate(2026, 12, 22, 0, 0, calendar: cal), relativeTo: dec24LateNight, calendar: cal))
+        XCTAssertFalse(boundary.isLogicalToday(dec24Start, relativeTo: dec24LateNight, calendar: cal))
+
+        let interval = boundary.interval(forLogicalDay: dec23Start, calendar: cal)
+        XCTAssertEqual(interval.start, makeDate(2026, 12, 23, 7, 0, calendar: cal))
+        XCTAssertEqual(interval.end, makeDate(2026, 12, 24, 7, 0, calendar: cal))
+
+        XCTAssertEqual(boundary.nextRolloverDate(after: dec24LateNight, calendar: cal), makeDate(2026, 12, 24, 7, 0, calendar: cal))
+        XCTAssertEqual(boundary.nextRolloverDate(after: dec24AtCutoff, calendar: cal), makeDate(2026, 12, 25, 7, 0, calendar: cal))
+    }
+
+    func testLookbackIntervalWithCustomBoundary() {
+        let cal = shanghaiCalendar
+        let boundary = DayBoundary(hour: 7, minute: 0)
+        let ref = makeDate(2026, 12, 24, 2, 15, calendar: cal)
+
+        let bounds1 = boundary.lookbackInterval(days: 1, referenceDate: ref, calendar: cal)
+        XCTAssertEqual(bounds1.logicalToday, makeDate(2026, 12, 23, 0, 0, calendar: cal))
+        XCTAssertEqual(bounds1.oldestLogicalDay, makeDate(2026, 12, 23, 0, 0, calendar: cal))
+        XCTAssertEqual(bounds1.realStart, makeDate(2026, 12, 23, 7, 0, calendar: cal))
+
+        let bounds3 = boundary.lookbackInterval(days: 3, referenceDate: ref, calendar: cal)
+        XCTAssertEqual(bounds3.oldestLogicalDay, makeDate(2026, 12, 21, 0, 0, calendar: cal))
+        XCTAssertEqual(bounds3.realStart, makeDate(2026, 12, 21, 7, 0, calendar: cal))
+    }
+
+    func testDSTTransitionRemainsWallClockAccurate() {
+        var nyCal = Calendar(identifier: .gregorian)
+        nyCal.timeZone = TimeZone(identifier: "America/New_York")!
+        let boundary = DayBoundary(hour: 7, minute: 0)
+
+        // 2026-11-01 is fall-back DST day in America/New_York
+        let ref = nyCal.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 6, minute: 30))!
+        XCTAssertEqual(
+            boundary.logicalDay(for: ref, calendar: nyCal),
+            nyCal.date(from: DateComponents(year: 2026, month: 10, day: 31, hour: 0, minute: 0))!
+        )
+        let after = nyCal.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 7, minute: 0))!
+        XCTAssertEqual(
+            boundary.logicalDay(for: after, calendar: nyCal),
+            nyCal.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 0, minute: 0))!
+        )
+    }
+}

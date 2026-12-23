@@ -383,5 +383,44 @@ final class ObsidianTaskParserTests: XCTestCase {
         }
         XCTAssertEqual(plainRes.insertedLineIndex, 2)
         XCTAssertEqual(plainRes.updatedText, "- TODO A\n- TODO B\n- TODO [#C] C\n")
+
+        // Appending DONE record directly inserts `- DONE ...` above Agent Deck marker
+        guard case .success(let doneRes) = ObsidianTaskParser.appendTask(to: withAD, title: "提前完成一项", keyword: "DONE") else {
+            return XCTFail("Expected append DONE success")
+        }
+        XCTAssertEqual(doneRes.insertedLine, "- DONE 提前完成一项")
+        XCTAssertEqual(doneRes.insertedLineIndex, 4)
+        XCTAssertTrue(doneRes.updatedText.contains("- DONE 提前完成一项\n\n<!-- agent-deck:layout:start -->"))
+    }
+
+    func testDiaryPathsRespectCustomDayBoundary() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let ref = cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 0, minute: 48))!
+
+        let midnightPaths = ObsidianTaskParser.diaryPaths(
+            vaultPath: "/vault",
+            diaryFolder: "日记",
+            dateFormat: "YYYY_MM_DD",
+            days: 1,
+            referenceDate: ref,
+            dayBoundary: .midnight,
+            calendar: cal
+        )
+        XCTAssertEqual(midnightPaths.first?.dayKey, "2026-12-24")
+        XCTAssertEqual(midnightPaths.first?.path, "/vault/日记/2026_12_24.md")
+
+        let boundary7 = DayBoundary(hour: 7, minute: 0)
+        let customPaths = ObsidianTaskParser.diaryPaths(
+            vaultPath: "/vault",
+            diaryFolder: "日记",
+            dateFormat: "YYYY_MM_DD",
+            days: 2,
+            referenceDate: ref,
+            dayBoundary: boundary7,
+            calendar: cal
+        )
+        XCTAssertEqual(customPaths.map(\.dayKey), ["2026-12-23", "2026-12-22"])
+        XCTAssertEqual(customPaths.first?.path, "/vault/日记/2026_12_23.md")
     }
 }

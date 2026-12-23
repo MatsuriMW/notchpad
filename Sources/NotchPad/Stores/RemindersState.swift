@@ -22,10 +22,15 @@ final class RemindersState: ObservableObject {
 
     private let backend: TodoBackend
     private var lastLoad = Date.distantPast
+    private var dirty = false
     private var reloadTask: Task<Void, Never>?
 
     init(backend: TodoBackend) {
         self.backend = backend
+    }
+
+    func markDirty() {
+        dirty = true
     }
 
     func connect() async {
@@ -40,7 +45,7 @@ final class RemindersState: ObservableObject {
     func didExpand() {
         if state == .denied, backend.authorized {
             Task { await connect() }
-        } else if Date().timeIntervalSince(lastLoad) > 5 {
+        } else if dirty || Date().timeIntervalSince(lastLoad) > 15 {
             Task { await reload() }
         }
     }
@@ -63,6 +68,7 @@ final class RemindersState: ObservableObject {
 
     func reload() async {
         guard state == .ready else { return }
+        dirty = false
         lastLoad = Date()
         let plan = planProvider()
         var result: [String: [TodoItem]] = [:]
@@ -83,12 +89,18 @@ final class RemindersState: ObservableObject {
         return (Array(done.prefix(10)), done.filter { ($0.completed ?? .distantPast) >= monthStart }.count)
     }
 
-    func add(_ title: String, list: String, priority: TaskPriority? = nil) {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil, completed: Bool = false) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         Task {
-            guard let item = await backend.add(t, list: list, priority: priority) else { return }
-            withAnimation(.snappy) { lists[list, default: []].insert(item, at: 0) }
+            guard let item = await backend.add(t, list: list, priority: priority, completed: completed) else { return }
+            withAnimation(.snappy) {
+                if completed {
+                    lists[list] = sorted((lists[list] ?? []) + [item])
+                } else {
+                    lists[list, default: []].insert(item, at: 0)
+                }
+            }
         }
     }
 

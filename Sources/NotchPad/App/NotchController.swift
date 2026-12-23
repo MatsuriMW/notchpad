@@ -110,6 +110,7 @@ final class NotchController {
         model.showingSettings = false
         model.clearFocus()
         model.clearDrag()
+        model.didCollapse()
         panel.makeFirstResponder(nil)
         panel.ignoresMouseEvents = true
         log("collapse")

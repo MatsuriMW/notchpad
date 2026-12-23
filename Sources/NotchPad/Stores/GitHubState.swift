@@ -22,6 +22,8 @@ final class GitHubState: ObservableObject {
         items.filter(\.isExternalHumanPR).count
     }
 
+    var isPanelExpanded: () -> Bool = { true }
+
     private let backend: GitHubBackend
     private let cache: DiskSnapshotCache<GitHubFetchResult>?
     private var lastLoad = Date.distantPast
@@ -60,8 +62,9 @@ final class GitHubState: ObservableObject {
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(interval))
-                guard !Task.isCancelled else { break }
-                self?.refresh(spec: spec, force: true)
+                guard !Task.isCancelled, let self else { break }
+                guard self.isPanelExpanded() else { continue }
+                self.refresh(spec: spec, force: true)
             }
         }
     }

@@ -145,6 +145,7 @@ public enum ObsidianTaskParser {
         dateFormat: String,
         days: Int,
         referenceDate: Date = Date(),
+        dayBoundary: DayBoundary = .midnight,
         calendar: Calendar = .current
     ) -> [(date: Date, dayKey: String, path: String)] {
         let count = max(1, days)
@@ -163,7 +164,7 @@ public enum ObsidianTaskParser {
         keyFmt.calendar = calendar
         keyFmt.dateFormat = "yyyy-MM-dd"
 
-        let start = calendar.startOfDay(for: referenceDate)
+        let start = dayBoundary.logicalDay(for: referenceDate, calendar: calendar)
         return (0..<count).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: start) else { return nil }
             let name = df.string(from: date)

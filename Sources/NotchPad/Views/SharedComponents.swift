@@ -110,11 +110,16 @@ struct WikiLinkText: View {
 
 struct SourceGate<Content: View>: View {
     enum Pane {
-        case reminders, automation
+        case reminders, calendars, automation
         var url: URL {
-            URL(string: self == .reminders
-                ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders"
-                : "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
+            switch self {
+            case .reminders:
+                return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders")!
+            case .calendars:
+                return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!
+            case .automation:
+                return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
+            }
         }
     }
 

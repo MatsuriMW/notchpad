@@ -24,8 +24,14 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 vaultPath: vault,
                 diaryFolder: spec.resolvedDiaryFolder,
                 dateFormat: spec.resolvedDateFormat,
-                days: days
+                days: days,
+                dayBoundary: spec.resolvedDayBoundary
             )
+
+            let validPaths = Set(targets.map(\.path))
+            if entries.count > validPaths.count {
+                entries = entries.filter { validPaths.contains($0.key) }
+            }
 
             var all: [ObsidianTask] = []
             for target in targets {
@@ -114,7 +120,7 @@ final class ObsidianDiaryStore: ObsidianBackend {
             }
         }
 
-        func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?) -> Result<ObsidianTask, ObsidianWriteError> {
+        func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) -> Result<ObsidianTask, ObsidianWriteError> {
             let fm = FileManager.default
             let vault = spec.resolvedVaultPath
             guard fm.fileExists(atPath: vault) else {
@@ -124,7 +130,8 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 vaultPath: vault,
                 diaryFolder: spec.resolvedDiaryFolder,
                 dateFormat: spec.resolvedDateFormat,
-                days: 1
+                days: 1,
+                dayBoundary: spec.resolvedDayBoundary
             ).first else {
                 return .failure(.writeFailed(L.s("无法解析今日日记路径", "Couldn't resolve today's diary path")))
             }
@@ -147,7 +154,10 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 existingText = ""
             }
 
-            switch ObsidianTaskParser.appendTask(to: existingText, title: title, priority: priority) {
+            let normalizedKw = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let effectiveKw = normalizedKw.isEmpty ? "TODO" : normalizedKw
+
+            switch ObsidianTaskParser.appendTask(to: existingText, title: title, priority: priority, keyword: effectiveKw) {
             case .failure(let err):
                 return .failure(err)
             case .success(let appended):
@@ -176,9 +186,9 @@ final class ObsidianDiaryStore: ObsidianBackend {
                     day: today.date,
                     dayKey: today.dayKey,
                     lineIndex: appended.insertedLineIndex,
-                    keyword: "TODO",
+                    keyword: effectiveKw,
                     isCheckbox: false,
-                    isDone: false,
+                    isDone: keywords.doneSet.contains(effectiveKw),
                     priority: priority,
                     title: ObsidianTaskParser.cleanDisplayTitle(fallbackTitle),
                     rawTitle: ObsidianTaskParser.cleanEditableTitle(fallbackTitle),
@@ -289,8 +299,8 @@ final class ObsidianDiaryStore: ObsidianBackend {
         await cache.setPriority(task: task, priority: priority)
     }
 
-    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {
-        await cache.appendTask(spec: spec, title: title, priority: priority)
+    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
+        await cache.appendTask(spec: spec, title: title, priority: priority, keyword: keyword)
     }
 
     func updateTitle(task: ObsidianTask, newTitle: String) async -> Result<ObsidianTask, ObsidianWriteError> {
