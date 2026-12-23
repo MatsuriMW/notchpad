@@ -114,4 +114,12 @@ final class GitHubState: ObservableObject {
         collapse()
         NSWorkspace.shared.open(url)
     }
+
+    func openRepo(_ repo: String, collapse: () -> Void) {
+        guard let urlString = GitHubRepoRef(fullName: repo)?.htmlURL,
+              let url = URL(string: urlString)
+        else { return }
+        collapse()
+        NSWorkspace.shared.open(url)
+    }
 }

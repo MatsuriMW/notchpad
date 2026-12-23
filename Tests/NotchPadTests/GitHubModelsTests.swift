@@ -3,7 +3,9 @@ import XCTest
 
 final class GitHubModelsTests: XCTestCase {
     func testRepoRefValidation() {
-        XCTAssertNotNil(GitHubRepoRef(fullName: "MatsuriMW/roam-backlinks"))
+        let valid = GitHubRepoRef(fullName: "MatsuriMW/roam-backlinks")
+        XCTAssertNotNil(valid)
+        XCTAssertEqual(valid?.htmlURL, "https://github.com/MatsuriMW/roam-backlinks")
         XCTAssertNil(GitHubRepoRef(fullName: "invalid"))
         XCTAssertNil(GitHubRepoRef(fullName: "owner/repo/extra"))
         XCTAssertNil(GitHubRepoRef(fullName: "bad\"owner/repo"))
@@ -219,6 +221,8 @@ final class GitHubModelsTests: XCTestCase {
         XCTAssertEqual(groups.map(\.repo), ["MatsuriMW/beta", "Jianing1117/notchpad", "MatsuriMW/alpha"])
         XCTAssertEqual(groups[0].displayName(viewerLogin: "MatsuriMW"), "beta")
         XCTAssertEqual(groups[1].displayName(viewerLogin: "MatsuriMW"), "Jianing1117/notchpad")
+        XCTAssertEqual(groups[0].repoURL, "https://github.com/MatsuriMW/beta")
+        XCTAssertEqual(groups[1].repoURL, "https://github.com/Jianing1117/notchpad")
         XCTAssertEqual(groups[0].attentionCount, 1)
         XCTAssertEqual(groups[2].attentionCount, 0)
     }

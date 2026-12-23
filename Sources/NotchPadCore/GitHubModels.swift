@@ -5,6 +5,7 @@ public struct GitHubRepoRef: Equatable, Hashable, Sendable {
     public let name: String
 
     public var fullName: String { "\(owner)/\(name)" }
+    public var htmlURL: String { "https://github.com/\(fullName)" }
 
     public init?(fullName: String) {
         let trimmed = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -63,6 +64,7 @@ public struct GitHubRepoGroup: Identifiable, Equatable, Sendable {
     public let items: [GitHubItem]
 
     public var id: String { repo.lowercased() }
+    public var repoURL: String { GitHubRepoRef(fullName: repo)?.htmlURL ?? "https://github.com/\(repo)" }
     public var prCount: Int { items.filter { $0.kind == .pr }.count }
     public var issueCount: Int { items.filter { $0.kind == .issue }.count }
     public var attentionCount: Int { items.filter(\.needsAttention).count }

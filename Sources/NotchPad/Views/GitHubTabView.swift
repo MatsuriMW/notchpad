@@ -128,7 +128,9 @@ struct GitHubTabView: View {
                                 count: group.items.count,
                                 on: isSelected,
                                 hasAttention: group.attentionCount > 0 && !isSelected,
-                                accent: accent
+                                accent: accent,
+                                helpText: L.s("左键筛选 · 右键直达仓库 \(group.repo)", "Click to filter · Right-click to open \(group.repo)"),
+                                onRightClick: { github.openRepo(group.repo, collapse: model.collapse) }
                             ) {
                                 selectedRepo = isSelected ? nil : group.repo
                             }
@@ -252,6 +254,8 @@ struct GitHubTabView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .background(RightClickAction { github.openRepo(group.repo, collapse: model.collapse) })
+        .help(L.s("左键折叠 · 右键直达仓库 \(group.repo)", "Click to collapse · Right-click to open \(group.repo)"))
     }
 
     private func groupSummary(_ group: GitHubRepoGroup) -> String {
@@ -295,8 +299,18 @@ struct GitHubTabView: View {
         .buttonStyle(.plain)
     }
 
-    private func repoPill(title: String, count: Int?, on: Bool, hasAttention: Bool, accent: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    @ViewBuilder
+    private func repoPill(
+        title: String,
+        count: Int?,
+        on: Bool,
+        hasAttention: Bool,
+        accent: Color,
+        helpText: String? = nil,
+        onRightClick: (() -> Void)? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        let base = Button(action: action) {
             HStack(spacing: 4) {
                 if hasAttention {
                     Circle().fill(Theme.amber).frame(width: 4.5, height: 4.5)
@@ -317,6 +331,14 @@ struct GitHubTabView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+
+        if let onRightClick {
+            base
+                .background(RightClickAction(action: onRightClick))
+                .help(helpText ?? "")
+        } else {
+            base
+        }
     }
 
     private func relativeTime(_ date: Date) -> String {
@@ -445,8 +467,9 @@ struct GitHubItemRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .background(RightClickAction(action: onOpen))
         .onHover { hover = $0 }
-        .help(item.url)
+        .help("\(item.url)\n\(L.s("左键或右键直达原链接", "Click or right-click to open on GitHub"))")
     }
 
     @ViewBuilder

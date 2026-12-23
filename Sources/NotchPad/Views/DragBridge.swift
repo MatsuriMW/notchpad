@@ -158,3 +158,61 @@ final class TitleHitView: NSView, NSDraggingSource {
         }
     }
 }
+
+// MARK: - 零干扰右键直达桥接（单本地监听器，不阻挡左键点击/悬停/滚动/tooltip）
+
+struct RightClickAction: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> RightClickArea {
+        let view = RightClickArea()
+        view.onRightClick = action
+        RightClickArea.register(view)
+        return view
+    }
+
+    func updateNSView(_ view: RightClickArea, context: Context) {
+        view.onRightClick = action
+    }
+
+    static func dismantleNSView(_ view: RightClickArea, coordinator: ()) {
+        RightClickArea.unregister(view)
+    }
+}
+
+final class RightClickArea: NSView {
+    private static let areas = NSHashTable<RightClickArea>.weakObjects()
+    private static var monitor: Any?
+
+    var onRightClick: () -> Void = {}
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    static func register(_ view: RightClickArea) {
+        areas.add(view)
+        installMonitorIfNeeded()
+    }
+
+    static func unregister(_ view: RightClickArea) {
+        areas.remove(view)
+    }
+
+    private static func installMonitorIfNeeded() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { event in
+            MainActor.assumeIsolated {
+                guard let window = event.window else { return event }
+                let pointInWindow = event.locationInWindow
+                for area in areas.allObjects {
+                    guard area.window === window, !area.isHiddenOrHasHiddenAncestor else { continue }
+                    let local = area.convert(pointInWindow, from: nil)
+                    if area.bounds.intersection(area.visibleRect).contains(local) {
+                        area.onRightClick()
+                        return nil
+                    }
+                }
+                return event
+            }
+        }
+    }
+}
