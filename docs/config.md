@@ -31,8 +31,9 @@
 | `vault` | （必填） | Vault 根目录路径，支持 `~`（例如 `"~/Documents/MyVault"`） |
 | `diaryFolder` | `"日记"` | 日记目录路径（相对于 `vault`） |
 | `dateFormat` | `"YYYY_MM_DD"` | 日记文件名日期格式（支持 `YYYY` / `MM` / `DD`） |
-| `days` | `1` | 默认回溯最近几天（`1` 表示仅今天） |
+| `days` | `1` | 默认回溯最近几天（`1` 表示仅今天，支持范围 `1–90`，面板支持行内自定义天数） |
 | `dayPresets` | `[1, 3, 7]` | 面板上可快速切换的天数档位 |
+| `dayStart` | `"00:00"` | 自定义日记日切时间（24 小时制 `HH:MM`，例如 `"07:00"` 表示 `00:00–06:59` 仍归属上一日记日；仅影响 `todo` 和 `done` 的日记归属，`calendar` 始终按自然日） |
 | `openKeywords` | 无 | 额外补充的未完成任务关键词 |
 | `doneKeywords` | 无 | 额外补充的已完成任务关键词 |
 | `readLogseqTasksConfig` | `true` | 是否自动合并 `.obsidian/plugins/logseq-style-tasks/data.json` 中的关键词 |
@@ -43,7 +44,7 @@
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `type` | ✓ | 积木类型：`todo`、`github`、`done`、`pipeline`、`sections`、`jots` |
+| `type` | ✓ | 积木类型：`todo`、`calendar`、`github`、`done`、`pipeline`、`sections`、`jots` |
 | `title` | ✓ | tab 上显示的名字，越短越好 |
 | `enabled` | | 是否启用，默认 `true`。在内置设置里关闭后会写成 `false` |
 | `color` | | 这个 tab 的强调色，比如 `"#42FF8C"`。不写就按顺序用默认荧光色 |
@@ -61,6 +62,18 @@
 | `sections` | 可选。多段提醒事项列表配置（每项为 `{ "title": "显示名", "list": "列表名", "color": "#FF61B3" }`） |
 | `pinned` | 可选。顶部只读 Markdown 置顶卡片，见下方说明 |
 
+## 日程时间轴 `calendar`
+
+追踪指定的 macOS 系统日历分类，按 **自然日（`00:00–24:00`）** 纵向排列事件并显示当前时间指示线与全天事件胶囊。支持行内自然语言快速添加事件（如 `明天 14:00-15:30 评审`、`下午3点半 牙医`、`全天 假期`），实时显示解析结果预览胶囊。
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `calendars` | 空（全部可见日历） | 要追踪的日历分类数组；支持直接写日历名（如 `["日历"]`），同名时可用 `"来源 / 名称"` 消歧（如 `["iCloud / 工作"]`） |
+| `days` | `1` | 默认显示未来几天（支持范围 `1–365`，面板支持行内自定义天数） |
+| `dayPresets` | `[1, 3, 7, 30]` | 面板上可快速切换的天数档位 |
+
+> 也可以在内置设置面板里直接按需授权并勾选要追踪的 macOS 日历分类；日程与提醒事项共享同一个 `EventKitHub`（`EKEventStore`），按 `800ms` 防抖刷新。
+
 ## GitHub 追踪 `github`
 
 复用本机已登录的 `gh` CLI，通过单次合并 GraphQL 查询获取配置仓库的开放 PR 与 Issue，并缓存磁盘快照（`~/Library/Caches/NotchPad/github-snapshot.json`）实现启动秒显。
@@ -76,7 +89,7 @@
 
 ## 已完成汇总 `done`
 
-按天聚合近期 Obsidian 非 AI `DONE` 任务与 Apple 提醒事项完成项，支持撤销完成、内联编辑、双链跳转与删除。
+按天聚合近期 Obsidian 非 AI `DONE` 任务与 Apple 提醒事项完成项，支持直接快速补记已完成事项（`⏎` 记入今日 Obsidian `DONE`，未配置 Obsidian 时写入 Apple 提醒事项；`⌘⏎` 记入 Apple 提醒事项），以及撤销完成、内联编辑、双链跳转与删除。
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
@@ -157,6 +170,7 @@
     "dateFormat": "YYYY_MM_DD",
     "days": 1,
     "dayPresets": [1, 3, 7],
+    "dayStart": "07:00",
     "readLogseqTasksConfig": true
   },
   "tabs": [
@@ -170,6 +184,14 @@
         "file": "~/Documents/MyVault/goals.md",
         "heading": "本月重点"
       }
+    },
+    {
+      "type": "calendar",
+      "title": "日程",
+      "color": "#B399FF",
+      "calendars": ["日历"],
+      "days": 1,
+      "dayPresets": [1, 3, 7, 30]
     },
     {
       "type": "github",

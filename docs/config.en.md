@@ -31,8 +31,9 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 | `vault` | (required) | Vault root path; supports `~` (e.g. `"~/Documents/MyVault"`) |
 | `diaryFolder` | `"日记"` | Daily notes folder relative to `vault` |
 | `dateFormat` | `"YYYY_MM_DD"` | Filename date pattern (supports `YYYY` / `MM` / `DD`) |
-| `days` | `1` | Default lookback window in days (`1` = today only) |
+| `days` | `1` | Default lookback window in days (`1` = today only; allowed range `1–90`, inline custom entry supported) |
 | `dayPresets` | `[1, 3, 7]` | Quick switcher buttons shown in the panel |
+| `dayStart` | `"00:00"` | Custom diary day-cut time (`HH:MM`, 24-hour clock; e.g. `"07:00"` treats `00:00–06:59` as the previous diary day; applies to `todo` and `done` diary resolution while `calendar` always uses natural days) |
 | `openKeywords` | none | Extra task keywords treated as open |
 | `doneKeywords` | none | Extra task keywords treated as done |
 | `readLogseqTasksConfig` | `true` | Automatically merge keywords from `.obsidian/plugins/logseq-style-tasks/data.json` |
@@ -43,7 +44,7 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 
 | Field | Required | Meaning |
 |---|---|---|
-| `type` | ✓ | `todo`, `github`, `done`, `pipeline`, `sections`, or `jots` |
+| `type` | ✓ | `todo`, `calendar`, `github`, `done`, `pipeline`, `sections`, or `jots` |
 | `title` | ✓ | Shown on the tab — keep it short |
 | `enabled` | | Defaults to `true`. Turning a tab off in Settings writes `false` |
 | `color` | | Accent color, e.g. `"#42FF8C"`. Defaults to the built-in neon palette |
@@ -61,6 +62,18 @@ The input field supports dual-channel capture: `⏎` appends to today's Obsidian
 | `sections` | Optional. Multiple Reminders sections, each `{ "title": "Shown name", "list": "List name", "color": "#FF61B3" }` |
 | `pinned` | Optional read-only Markdown pinned card, see below |
 
+## Schedule Timeline `calendar`
+
+Tracks selected macOS Calendar categories on a **natural-day (`00:00–24:00`)** vertical timeline with a live current-time line and all-day event pills. Supports inline natural-language quick event creation (e.g. `tmr 14:00-15:30 review`, `3:30pm dentist`, `all day trip`) with live parsed preview chips.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `calendars` | empty (all visible calendars) | Calendar names to track; use `"Source / Name"` to disambiguate duplicate names (e.g. `["iCloud / Work"]`) |
+| `days` | `1` | Default forward window in days (allowed range `1–365`, inline custom entry supported) |
+| `dayPresets` | `[1, 3, 7, 30]` | Quick switcher buttons shown in the panel |
+
+> You can also grant permission on demand and check/uncheck tracked macOS Calendar categories directly inside Settings. Reminders and Calendar share a single `EventKitHub` (`EKEventStore`) with `800ms` change debouncing.
+
 ## GitHub PR & Issue `github`
 
 Reuses your local signed-in `gh` CLI to fetch open PRs and issues across configured repos in one batched GraphQL query. Snapshots are cached at `~/Library/Caches/NotchPad/github-snapshot.json` for instant startup.
@@ -76,7 +89,7 @@ Reuses your local signed-in `gh` CLI to fetch open PRs and issues across configu
 
 ## Completed aggregate `done`
 
-Aggregates recent completed Obsidian non-AI `DONE` tasks and completed Apple Reminders grouped by day, with undo, inline editing, WikiLink navigation, and delete.
+Aggregates recent completed Obsidian non-AI `DONE` tasks and completed Apple Reminders grouped by day. Supports direct quick-add of completed items (`⏎` to today's Obsidian `DONE` or Apple Reminders when Obsidian is unconfigured; `⌘⏎` to Apple Reminders), undo, inline editing, WikiLink navigation, and delete.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -157,6 +170,7 @@ Combining Obsidian Todo, GitHub PR & Issue tracking, a Pipeline, and Done:
     "dateFormat": "YYYY_MM_DD",
     "days": 1,
     "dayPresets": [1, 3, 7],
+    "dayStart": "07:00",
     "readLogseqTasksConfig": true
   },
   "tabs": [
@@ -170,6 +184,14 @@ Combining Obsidian Todo, GitHub PR & Issue tracking, a Pipeline, and Done:
         "file": "~/Documents/MyVault/goals.md",
         "heading": "This Month"
       }
+    },
+    {
+      "type": "calendar",
+      "title": "Calendar",
+      "color": "#B399FF",
+      "calendars": ["Calendar"],
+      "days": 1,
+      "dayPresets": [1, 3, 7, 30]
     },
     {
       "type": "github",
