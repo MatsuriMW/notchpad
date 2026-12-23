@@ -98,7 +98,10 @@ struct TabSpec: Codable, Equatable {
     var calendars: [String]?
     var dayPresets: [Int]?
     /// github
+    var scope: GitHubTrackScope?
     var repos: [String]?
+    var excludeRepos: [String]?
+    var includeForks: Bool?
     var ghPath: String?
     var refreshInterval: Int?
     var hideBots: Bool?
@@ -109,6 +112,17 @@ struct TabSpec: Codable, Equatable {
 
     var isEnabled: Bool { enabled ?? true }
     var folderName: String { folder ?? title }
+
+    var resolvedGitHubScope: GitHubTrackScope { scope ?? .repos }
+    var resolvedGitHubIncludeForks: Bool { includeForks ?? true }
+    var resolvedGitHubConfig: GitHubTrackConfig {
+        GitHubTrackConfig(
+            scope: resolvedGitHubScope,
+            repos: repos ?? [],
+            excludeRepos: excludeRepos ?? [],
+            includeForks: resolvedGitHubIncludeForks
+        )
+    }
 
     var resolvedCalendarDays: Int { DayRangePolicy.calendar.clamp(days ?? 1) }
     var resolvedCalendarDayPresets: [Int] { DayRangePolicy.calendar.normalizePresets(dayPresets) }
@@ -368,13 +382,11 @@ enum ConfigStore {
                 type: .github,
                 title: "PR & Issue",
                 color: "#4DD9FF",
+                scope: .account,
                 repos: [
-                    "MatsuriMW/roam-backlinks",
-                    "MatsuriMW/goblin-translator",
-                    "MatsuriMW/obsidian-agent-deck",
-                    "MatsuriMW/thread-studio",
                     "Jianing1117/notchpad",
                 ],
+                includeForks: true,
                 refreshInterval: 300,
                 hideBots: false
             ),

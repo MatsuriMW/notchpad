@@ -25,7 +25,7 @@ To-dos, schedule timelines, wiki-linked notes, and repository pull requests need
 - **Seven modular building blocks** you combine into tabs (up to 8, default panel size `740 × 460`; reorder and toggle them in Settings):
   - **Todo (`todo`)** — merges non-AI manual tasks from your last N days of Obsidian daily notes (quick `Today` / `3d` / `7d` switcher plus inline custom `1–90d` range, customizable diary day-cut boundary via `obsidian.dayStart` such as `"07:00"`, filters out `🤖` AI log entries with child lines and `<!-- ad-turn:` markers) with Apple Reminders. Works cleanly with Apple Reminders alone when `obsidian` is omitted. Supports local pinning (`pinned-todos.json`) and `A / B / C` priority (`[#A]`/`[#B]`/`[#C]` mapped to Reminders priority `1 / 5 / 9`), sorted **Pinned → A → B → C → Normal**. Optional read-only Markdown pinned card at the top.
   - **Schedule Timeline (`calendar`)** — tracks selected macOS Calendar categories (by name or `Source / Name`; empty shows all visible calendars) on a **natural-day (`00:00–24:00`)** vertical timeline with a live current-time line and all-day event pills. Supports `Today` / `3d` / `7d` / `30d` plus inline custom `1–365d` ranges, and inline natural-language quick event creation (e.g. `tmr 14:00-15:30 review`, `3:30pm dentist`, `all day trip`) with live parsed preview chips.
-  - **PR & Issue (`github`)** — reuses your local signed-in `gh` CLI to fetch open PRs and issues across configured repos in a single batched GraphQL query. Includes an Attention view (external human PRs, failing CI, merge conflicts, review requested / changes requested), an amber dot indicator on the tab, collapsible repo groups, repo filter pills, and a Hide bots toggle.
+  - **PR & Issue (`github`)** — reuses your local signed-in `gh` CLI to fetch open PRs and issues via batched GraphQL across either explicit repos (`scope: "repos"`, default) or your **whole account** (`scope: "account"`, automatically covering all non-archived `OWNER` repositories including newly created ones). In account mode, `includeForks` (default `true`) and `excludeRepos` control filtering while `repos` appends optional extra external repositories. Includes an Attention view (external human PRs, failing CI, merge conflicts, review requested / changes requested), an amber dot indicator on the tab, collapsible repo groups, repo filter pills, and a Hide bots toggle.
   - **Done (`done`)** — groups recent completed Obsidian non-AI `DONE` tasks and completed Apple Reminders by day. Supports direct quick-add of completed items (`⏎` to today's Obsidian `DONE` or Apple Reminders when Obsidian is unconfigured; `⌘⏎` to Apple Reminders), undo, inline editing, WikiLink navigation, and delete.
   - **Pipeline (`pipeline`)** — sequential stages (e.g. Ideas → Ready to Film → Filmed). Click the circle or drag items across stages; set `showDone: false` to hide the done section.
   - **Sections (`sections`)** — parallel Apple Reminders checklists (e.g. Eisenhower matrix) with an optional read-only pinned card.
@@ -43,7 +43,7 @@ To-dos, schedule timelines, wiki-linked notes, and repository pull requests need
 - **Direct right-click jump on PR & Issue:**
   - Left-click, right-click, or `Control+Click` an item to open the PR / Issue URL directly in your browser.
   - Right-click or `Control+Click` a repo group header or repo filter pill to open that repository's GitHub page.
-- **Built-in Settings panel.** Click the gear icon in the top-right corner or **⋯ › Settings…** to move modules up/down, enable or disable tabs (at least 1 stays enabled; disabling `github` stops its polling), set the default Obsidian lookback days and diary day-cut boundary (`dayStart`), pick tracked macOS Calendar categories (with on-demand permission), switch language (`zh` / `en`), toggle Launch at Login, open `config.json`, or switch presets. Changes are saved atomically to `config.json`.
+- **Built-in Settings panel.** Click the gear icon in the top-right corner or **⋯ › Settings…** to move modules up/down, enable or disable tabs (at least 1 stays enabled; disabling `github` stops its polling), set the default Obsidian lookback days and diary day-cut boundary (`dayStart`), pick tracked macOS Calendar categories (with on-demand permission), switch GitHub tracking scope (`Whole account` / `Selected repos`) and `Include forked repos`, switch language (`zh` / `en`), toggle Launch at Login, open `config.json`, or switch presets. Changes are saved atomically to `config.json`.
 
 ## Caching & Refresh
 
@@ -130,7 +130,9 @@ A typical snippet combining Obsidian Todo and GitHub tracking:
       "type": "github",
       "title": "PR & Issue",
       "color": "#4DD9FF",
-      "repos": ["owner/repo-a", "owner/repo-b"],
+      "scope": "account",
+      "includeForks": true,
+      "repos": ["owner/external-repo"],
       "refreshInterval": 300,
       "hideBots": false
     }

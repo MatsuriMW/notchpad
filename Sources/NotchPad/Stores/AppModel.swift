@@ -71,6 +71,10 @@ final class AppModel: ObservableObject {
         visibleTabs.first { $0.type == .calendar }
     }
 
+    var githubRawTabIndex: Int? {
+        config.tabs.firstIndex { $0.type == .github }
+    }
+
     var calendarRawTabIndex: Int? {
         config.tabs.firstIndex { $0.type == .calendar }
     }
@@ -110,8 +114,8 @@ final class AppModel: ObservableObject {
         let defaultDays = loaded.config.obsidian?.resolvedDays ?? 1
         let presets = loaded.config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
         obsidian = ObsidianState(backend: demo ? DemoObsidian() : ObsidianDiaryStore(), initialDays: defaultDays, presets: presets)
-        let initialRepos = loaded.config.visibleTabs.first(where: { $0.type == .github })?.repos ?? []
-        github = GitHubState(backend: demo ? DemoGitHub() : GitHubStore(), demo: demo, initialRepos: initialRepos)
+        let initialGitHubConfig = loaded.config.visibleTabs.first(where: { $0.type == .github })?.resolvedGitHubConfig ?? GitHubTrackConfig()
+        github = GitHubState(backend: demo ? DemoGitHub() : GitHubStore(), demo: demo, initialConfig: initialGitHubConfig)
         pins = PinState(demo: demo)
 
         github.isPanelExpanded = { [weak self] in self?.expanded ?? false }
@@ -325,6 +329,20 @@ final class AppModel: ObservableObject {
             current.append(preferredSelector)
         }
         updated.tabs[rawIdx].calendars = current
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func setGitHubScope(_ scope: GitHubTrackScope) {
+        guard let rawIdx = githubRawTabIndex else { return }
+        var updated = config
+        updated.tabs[rawIdx].scope = scope == .repos ? nil : scope
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func setGitHubIncludeForks(_ includeForks: Bool) {
+        guard let rawIdx = githubRawTabIndex else { return }
+        var updated = config
+        updated.tabs[rawIdx].includeForks = includeForks ? nil : false
         persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
     }
 

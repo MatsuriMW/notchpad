@@ -253,4 +253,233 @@ final class GitHubModelsTests: XCTestCase {
         XCTAssertEqual(item.mergeable, .unknown)
         XCTAssertFalse(item.reviewRequestedForViewer)
     }
+
+    func testBuildAccountPageQueryIncludesForkFilterCursorAndExtraRepos() {
+        let extras = [GitHubRepoRef(fullName: "Jianing1117/notchpad")!]
+        let page1 = GitHubGraphQL.buildAccountPageQuery(extraRepos: extras, includeForks: true, after: nil, pageSize: 50)
+        XCTAssertTrue(page1.contains("affiliations: [OWNER]"))
+        XCTAssertTrue(page1.contains("isArchived: false"))
+        XCTAssertTrue(page1.contains("first: 50"))
+        XCTAssertFalse(page1.contains("isFork: false"))
+        XCTAssertFalse(page1.contains("after:"))
+        XCTAssertTrue(page1.contains("pageInfo { hasNextPage endCursor }"))
+        XCTAssertTrue(page1.contains("r0: repository(owner: \"Jianing1117\", name: \"notchpad\")"))
+
+        let page2 = GitHubGraphQL.buildAccountPageQuery(extraRepos: [], includeForks: false, after: "cur\"1", pageSize: 150)
+        XCTAssertTrue(page2.contains("first: 100"))
+        XCTAssertTrue(page2.contains("after: \"cur\\\"1\""))
+        XCTAssertTrue(page2.contains("isFork: false"))
+        XCTAssertFalse(page2.contains("r0: repository"))
+    }
+
+    func testDecodeAccountPageAndMergeDeduplicatesExcludesAndSorts() {
+        let extras = [GitHubRepoRef(fullName: "Jianing1117/notchpad")!]
+        let page1JSON = """
+        {
+          "data": {
+            "viewer": {
+              "login": "MatsuriMW",
+              "repositories": {
+                "totalCount": 3,
+                "pageInfo": { "hasNextPage": true, "endCursor": "cursor-1" },
+                "nodes": [
+                  {
+                    "nameWithOwner": "MatsuriMW/main-app",
+                    "isFork": false,
+                    "pullRequests": {
+                      "nodes": [
+                        {
+                          "number": 10,
+                          "title": "Own PR",
+                          "url": "https://github.com/MatsuriMW/main-app/pull/10",
+                          "isDraft": false,
+                          "createdAt": "2026-12-23T10:00:00Z",
+                          "updatedAt": "2026-12-23T12:00:00Z",
+                          "author": { "login": "MatsuriMW", "__typename": "User" },
+                          "comments": { "totalCount": 0 },
+                          "labels": { "nodes": [] },
+                          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] }
+                        }
+                      ]
+                    },
+                    "issues": { "nodes": [] }
+                  },
+                  {
+                    "nameWithOwner": "MatsuriMW/fork-repo",
+                    "isFork": true,
+                    "pullRequests": {
+                      "nodes": [
+                        {
+                          "number": 1,
+                          "title": "Fork PR",
+                          "url": "https://github.com/MatsuriMW/fork-repo/pull/1",
+                          "isDraft": false,
+                          "createdAt": "2026-12-23T09:00:00Z",
+                          "updatedAt": "2026-12-23T11:00:00Z",
+                          "author": { "login": "MatsuriMW", "__typename": "User" },
+                          "comments": { "totalCount": 0 },
+                          "labels": { "nodes": [] }
+                        }
+                      ]
+                    },
+                    "issues": { "nodes": [] }
+                  },
+                  {
+                    "nameWithOwner": "MatsuriMW/ignored-repo",
+                    "isFork": false,
+                    "pullRequests": { "nodes": [] },
+                    "issues": {
+                      "nodes": [
+                        {
+                          "number": 2,
+                          "title": "Excluded issue",
+                          "url": "https://github.com/MatsuriMW/ignored-repo/issues/2",
+                          "createdAt": "2026-12-23T09:00:00Z",
+                          "updatedAt": "2026-12-23T11:00:00Z",
+                          "author": { "login": "bob", "__typename": "User" },
+                          "comments": { "totalCount": 0 },
+                          "labels": { "nodes": [] }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            "r0": {
+              "nameWithOwner": "Jianing1117/notchpad",
+              "pullRequests": {
+                "nodes": [
+                  {
+                    "number": 5,
+                    "title": "External PR",
+                    "url": "https://github.com/Jianing1117/notchpad/pull/5",
+                    "isDraft": false,
+                    "createdAt": "2026-12-22T09:00:00Z",
+                    "updatedAt": "2026-12-22T10:00:00Z",
+                    "author": { "login": "alice", "__typename": "User" },
+                    "comments": { "totalCount": 1 },
+                    "labels": { "nodes": [] }
+                  }
+                ]
+              },
+              "issues": { "nodes": [] }
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let page2JSON = """
+        {
+          "data": {
+            "viewer": {
+              "login": "MatsuriMW",
+              "repositories": {
+                "totalCount": 3,
+                "pageInfo": { "hasNextPage": false, "endCursor": null },
+                "nodes": [
+                  {
+                    "nameWithOwner": "MatsuriMW/main-app",
+                    "isFork": false,
+                    "pullRequests": {
+                      "nodes": [
+                        {
+                          "number": 10,
+                          "title": "Own PR duplicate across page",
+                          "url": "https://github.com/MatsuriMW/main-app/pull/10",
+                          "isDraft": false,
+                          "createdAt": "2026-12-23T10:00:00Z",
+                          "updatedAt": "2026-12-23T12:00:00Z",
+                          "author": { "login": "MatsuriMW", "__typename": "User" },
+                          "comments": { "totalCount": 0 },
+                          "labels": { "nodes": [] }
+                        }
+                      ]
+                    },
+                    "issues": { "nodes": [] }
+                  },
+                  {
+                    "nameWithOwner": "MatsuriMW/quiet-repo",
+                    "isFork": false,
+                    "pullRequests": { "nodes": [] },
+                    "issues": { "nodes": [] }
+                  }
+                ]
+              }
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        guard case .success(let p1) = GitHubGraphQL.decodeAccountPage(
+            page1JSON,
+            extraRepos: extras,
+            includeForks: false,
+            excludeRepos: ["matsurimw/ignored-repo"]
+        ) else { return XCTFail("Expected page 1 decode success") }
+        XCTAssertTrue(p1.hasNextPage)
+        XCTAssertEqual(p1.endCursor, "cursor-1")
+        XCTAssertEqual(p1.trackedRepoNames, ["MatsuriMW/main-app", "Jianing1117/notchpad"])
+        XCTAssertEqual(p1.items.count, 2)
+
+        guard case .success(let p2) = GitHubGraphQL.decodeAccountPage(
+            page2JSON,
+            includeForks: false,
+            excludeRepos: ["matsurimw/ignored-repo"]
+        ) else { return XCTFail("Expected page 2 decode success") }
+        XCTAssertFalse(p2.hasNextPage)
+
+        let merged = GitHubGraphQL.mergeAccountPages([p1, p2], truncated: true)
+        XCTAssertEqual(merged.scope, .account)
+        XCTAssertEqual(merged.viewerLogin, "MatsuriMW")
+        XCTAssertEqual(merged.trackedRepoCount, 3)
+        XCTAssertEqual(merged.items.count, 2)
+        // External human PR sorts before own PR
+        XCTAssertEqual(merged.items[0].repo, "Jianing1117/notchpad")
+        XCTAssertEqual(merged.items[1].repo, "MatsuriMW/main-app")
+        XCTAssertEqual(merged.partialWarnings.count, 1)
+    }
+
+    func testFilterItemsAccountVsReposScope() {
+        let now = Date(timeIntervalSince1970: 1_798_000_000)
+        let own = GitHubItem(id: "o#1", repo: "MatsuriMW/app", kind: .pr, number: 1, title: "O", url: "u", author: "MatsuriMW", isExternal: false, isBot: false, isDraft: false, ciState: .success, commentCount: 0, createdAt: now, updatedAt: now)
+        let excluded = GitHubItem(id: "e#2", repo: "MatsuriMW/noise", kind: .issue, number: 2, title: "E", url: "u", author: "u", isExternal: true, isBot: false, isDraft: false, ciState: .neutral, commentCount: 0, createdAt: now, updatedAt: now)
+        let ext = GitHubItem(id: "x#3", repo: "Jianing1117/notchpad", kind: .pr, number: 3, title: "X", url: "u", author: "a", isExternal: true, isBot: false, isDraft: false, ciState: .success, commentCount: 0, createdAt: now, updatedAt: now)
+
+        let accountCfg = GitHubTrackConfig(scope: .account, repos: ["Jianing1117/notchpad"], excludeRepos: ["matsurimw/noise"], includeForks: true)
+        XCTAssertEqual(GitHubGraphQL.filterItems([own, excluded, ext], config: accountCfg), [own, ext])
+        XCTAssertFalse(accountCfg.isEmpty)
+
+        let reposCfg = GitHubTrackConfig(scope: .repos, repos: ["MatsuriMW/app", "MatsuriMW/noise"], excludeRepos: ["matsurimw/noise"], includeForks: true)
+        XCTAssertEqual(GitHubGraphQL.filterItems([own, excluded, ext], config: reposCfg), [own])
+
+        let emptyReposCfg = GitHubTrackConfig(scope: .repos, repos: [])
+        XCTAssertTrue(emptyReposCfg.isEmpty)
+        XCTAssertTrue(GitHubGraphQL.filterItems([own, excluded, ext], config: emptyReposCfg).isEmpty)
+    }
+
+    func testDecodeLegacyFetchResultSnapshotWithoutScopeOrCount() throws {
+        let legacy = """
+        {
+          "items": [],
+          "viewerLogin": "MatsuriMW",
+          "partialWarnings": []
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(GitHubFetchResult.self, from: legacy)
+        XCTAssertEqual(decoded.viewerLogin, "MatsuriMW")
+        XCTAssertNil(decoded.trackedRepoCount)
+        XCTAssertNil(decoded.scope)
+    }
+
+    func testDisplayRepoHidesViewerOwnerAndKeepsExternalOwner() {
+        let now = Date(timeIntervalSince1970: 1_798_000_000)
+        let ownFork = GitHubItem(id: "f#1", repo: "MatsuriMW/notchpad", kind: .pr, number: 1, title: "F", url: "u", author: "MatsuriMW", isExternal: false, isBot: false, isDraft: false, ciState: .success, commentCount: 0, createdAt: now, updatedAt: now)
+        let upstream = GitHubItem(id: "u#2", repo: "Jianing1117/notchpad", kind: .issue, number: 2, title: "U", url: "u", author: "a", isExternal: true, isBot: false, isDraft: false, ciState: .neutral, commentCount: 0, createdAt: now, updatedAt: now)
+
+        XCTAssertEqual(ownFork.displayRepo(viewerLogin: "matsurimw"), "notchpad")
+        XCTAssertEqual(upstream.displayRepo(viewerLogin: "matsurimw"), "Jianing1117/notchpad")
+        XCTAssertEqual(ownFork.displayRepo(viewerLogin: ""), "MatsuriMW/notchpad")
+    }
 }

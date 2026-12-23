@@ -9,6 +9,7 @@ import NotchPadCore
 final class GitHubState: ObservableObject {
     @Published var items: [GitHubItem] = []
     @Published private(set) var viewerLogin: String = ""
+    @Published private(set) var trackedRepoCount: Int = 0
     @Published var state: SourceState = .idle
     @Published var updatedAt: Date?
     @Published var loading = false
@@ -28,8 +29,10 @@ final class GitHubState: ObservableObject {
     private let cache: DiskSnapshotCache<GitHubFetchResult>?
     private var lastLoad = Date.distantPast
     private var pollingTask: Task<Void, Never>?
+    private var fetchTask: Task<Void, Never>?
+    private var refreshGeneration = 0
 
-    init(backend: GitHubBackend, demo: Bool, initialRepos: [String] = []) {
+    init(backend: GitHubBackend, demo: Bool, initialConfig: GitHubTrackConfig = GitHubTrackConfig()) {
         self.backend = backend
         if demo {
             cache = nil
@@ -38,8 +41,11 @@ final class GitHubState: ObservableObject {
             cache = store
             if let cached = store.load() {
                 viewerLogin = cached.value.viewerLogin
-                let valid = GitHubGraphQL.filterByRepos(cached.value.items, repos: initialRepos)
-                if !valid.isEmpty {
+                trackedRepoCount = cached.value.scope == initialConfig.scope
+                    ? (cached.value.trackedRepoCount ?? (initialConfig.scope == .repos ? initialConfig.activeExtraRepoRefs.count : 0))
+                    : (initialConfig.scope == .repos ? initialConfig.activeExtraRepoRefs.count : 0)
+                let valid = GitHubGraphQL.filterItems(cached.value.items, config: initialConfig)
+                if !valid.isEmpty || (initialConfig.scope == .account && cached.value.scope == .account) {
                     items = valid
                     updatedAt = cached.savedAt
                     state = .ready
@@ -51,11 +57,22 @@ final class GitHubState: ObservableObject {
     func startPolling(spec: TabSpec?, demo: Bool) {
         pollingTask?.cancel()
         pollingTask = nil
-        let repos = spec?.repos ?? []
+        fetchTask?.cancel()
+        fetchTask = nil
+        refreshGeneration += 1
+        loading = false
+
+        let track = spec?.resolvedGitHubConfig ?? GitHubTrackConfig()
         if !items.isEmpty {
-            items = GitHubGraphQL.filterByRepos(items, repos: repos)
+            items = GitHubGraphQL.filterItems(items, config: track)
         }
-        guard let spec, !repos.isEmpty else { return }
+        guard let spec, !track.isEmpty else {
+            items = []
+            trackedRepoCount = 0
+            state = .ready
+            notice = nil
+            return
+        }
         refresh(spec: spec, force: true)
         guard !demo else { return }
         let interval = max(60, spec.refreshInterval ?? 300)
@@ -76,38 +93,55 @@ final class GitHubState: ObservableObject {
 
     func refresh(spec: TabSpec?, force: Bool = false) {
         guard let spec else { return }
-        let repos = spec.repos ?? []
-        guard !repos.isEmpty else {
+        let track = spec.resolvedGitHubConfig
+        guard !track.isEmpty else {
+            fetchTask?.cancel()
+            fetchTask = nil
+            refreshGeneration += 1
+            loading = false
             items = []
+            trackedRepoCount = 0
             state = .ready
             notice = nil
             return
         }
-        guard !loading, force || Date().timeIntervalSince(lastLoad) > 15 else { return }
+        if force {
+            fetchTask?.cancel()
+            fetchTask = nil
+        } else {
+            guard !loading, Date().timeIntervalSince(lastLoad) > 15 else { return }
+        }
+        refreshGeneration += 1
+        let gen = refreshGeneration
         loading = true
         lastLoad = Date()
 
-        Task {
-            let result = await backend.fetch(repos: repos, ghPath: spec.ghPath)
-            loading = false
+        fetchTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.backend.fetch(config: track, ghPath: spec.ghPath)
+            guard !Task.isCancelled, gen == self.refreshGeneration else { return }
+            self.loading = false
+            self.fetchTask = nil
             switch result {
             case .success(let fetched):
                 let now = Date()
-                cache?.save(fetched, at: now)
+                self.cache?.save(fetched, at: now)
                 withAnimation(.easeOut(duration: 0.2)) {
-                    items = fetched.items
-                    viewerLogin = fetched.viewerLogin
-                    state = .ready
-                    updatedAt = now
-                    notice = fetched.partialWarnings.isEmpty
+                    self.items = fetched.items
+                    self.viewerLogin = fetched.viewerLogin
+                    self.trackedRepoCount = fetched.trackedRepoCount
+                        ?? (track.scope == .repos ? track.activeExtraRepoRefs.count : 0)
+                    self.state = .ready
+                    self.updatedAt = now
+                    self.notice = fetched.partialWarnings.isEmpty
                         ? nil
-                        : L.s("部分仓库读取失败：\(fetched.partialWarnings.count) 个", "Some repos failed: \(fetched.partialWarnings.count)")
+                        : L.s("部分仓库未完整读取：\(fetched.partialWarnings.count) 项", "Partial GitHub warnings: \(fetched.partialWarnings.count)")
                 }
             case .failure(let err):
-                if items.isEmpty {
-                    state = err.denied ? .denied : .failed(err.message)
+                if self.items.isEmpty {
+                    self.state = err.denied ? .denied : .failed(err.message)
                 }
-                notice = err.message
+                self.notice = err.message
             }
         }
     }

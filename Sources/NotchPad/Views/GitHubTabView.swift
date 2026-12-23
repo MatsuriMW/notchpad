@@ -53,13 +53,16 @@ struct GitHubTabView: View {
 
     var body: some View {
         let accent = model.accent(index)
-        let repos = spec.repos ?? []
+        let track = spec.resolvedGitHubConfig
+        let isAccountMode = track.scope == .account
+        let configuredRepos = track.activeExtraRepoRefs.map(\.fullName)
         let attentionCount = visibleBase.filter(\.needsAttention).count
         let prCount = visibleBase.filter { $0.kind == .pr }.count
         let issueCount = visibleBase.filter { $0.kind == .issue }.count
-        let allRepoGroups = GitHubGraphQL.groupByRepo(visibleBase, configuredRepos: repos)
-        let displayGroups = GitHubGraphQL.groupByRepo(filtered, configuredRepos: repos)
-        let emptyRepoCount = max(0, repos.count - allRepoGroups.count)
+        let allRepoGroups = GitHubGraphQL.groupByRepo(visibleBase, configuredRepos: configuredRepos)
+        let displayGroups = GitHubGraphQL.groupByRepo(filtered, configuredRepos: configuredRepos)
+        let trackedRepoCount = isAccountMode ? max(github.trackedRepoCount, allRepoGroups.count) : configuredRepos.count
+        let emptyRepoCount = max(0, trackedRepoCount - allRepoGroups.count)
 
         VStack(spacing: 7) {
             HStack(spacing: 5) {
@@ -110,7 +113,7 @@ struct GitHubTabView: View {
             }
             .padding(.horizontal, 4)
 
-            if repos.count >= 2 && !allRepoGroups.isEmpty {
+            if (trackedRepoCount >= 2 || selectedRepo != nil) && !allRepoGroups.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 5) {
                         repoPill(
@@ -149,18 +152,20 @@ struct GitHubTabView: View {
                     .padding(.horizontal, 8)
             }
 
-            if repos.isEmpty {
-                Hint(text: L.s("在 config.json 的 PR & Issue tab 里填入 repos: [\"owner/repo\"] 即可追踪。",
-                               "Add repos: [\"owner/repo\"] to this tab in config.json to track PRs & issues."))
+            if track.isEmpty {
+                Hint(text: L.s("在设置里开启「整个账号」，或在 config.json 填入 repos: [\"owner/repo\"] 即可追踪。",
+                               "Enable Whole Account in Settings or add repos: [\"owner/repo\"] in config.json."))
             } else if case .failed(let msg) = github.state, github.items.isEmpty {
                 Hint(text: msg)
             } else if case .denied = github.state, github.items.isEmpty {
                 Hint(text: L.s("gh 未登录或无权限，请在终端执行 gh auth login。",
                                "GitHub CLI is not authenticated. Run `gh auth login` in Terminal."))
             } else if github.state == .idle && github.loading {
-                Hint(text: L.s("正在读取 \(repos.count) 个仓库…", "Checking \(repos.count) repositories…"))
+                Hint(text: isAccountMode
+                    ? L.s("正在读取账号下的全部活跃仓库…", "Checking all active repositories in your account…")
+                    : L.s("正在读取 \(configuredRepos.count) 个仓库…", "Checking \(configuredRepos.count) repositories…"))
             } else if filtered.isEmpty {
-                Hint(text: emptyHint(repoCount: repos.count))
+                Hint(text: emptyHint(repoCount: trackedRepoCount, isAccountMode: isAccountMode))
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
@@ -170,7 +175,7 @@ struct GitHubTabView: View {
                                 repoGroupHeader(group: group, collapsed: collapsed, accent: accent)
                                 if !collapsed {
                                     ForEach(group.items) { item in
-                                        GitHubItemRow(item: item, accent: accent, showRepoPrefix: false) {
+                                        GitHubItemRow(item: item, accent: accent, showRepoPrefix: false, viewerLogin: github.viewerLogin) {
                                             github.open(item, collapse: model.collapse)
                                         }
                                         .padding(.leading, 8)
@@ -179,14 +184,16 @@ struct GitHubTabView: View {
                             }
                         } else {
                             ForEach(filtered) { item in
-                                GitHubItemRow(item: item, accent: accent, showRepoPrefix: selectedRepo == nil) {
+                                GitHubItemRow(item: item, accent: accent, showRepoPrefix: selectedRepo == nil, viewerLogin: github.viewerLogin) {
                                     github.open(item, collapse: model.collapse)
                                 }
                             }
                         }
 
                         if filter == .all && selectedRepo == nil && emptyRepoCount > 0 {
-                            Text(L.s("其余 \(emptyRepoCount) 个追踪仓库暂无未关闭条目", "\(emptyRepoCount) other tracked repo(s) have no open items"))
+                            Text(isAccountMode
+                                ? L.s("账号下其余 \(emptyRepoCount) 个仓库暂无未关闭条目", "\(emptyRepoCount) other account repo(s) have no open items")
+                                : L.s("其余 \(emptyRepoCount) 个追踪仓库暂无未关闭条目", "\(emptyRepoCount) other tracked repo(s) have no open items"))
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(Theme.faint)
                                 .padding(.horizontal, 10)
@@ -198,15 +205,26 @@ struct GitHubTabView: View {
                 .scrollIndicators(.never)
             }
         }
+        .onChange(of: allRepoGroups.map(\.id)) { _, ids in
+            if let selected = selectedRepo, !ids.contains(selected.lowercased()) {
+                selectedRepo = nil
+            }
+        }
     }
 
-    private func emptyHint(repoCount: Int) -> String {
+    private func emptyHint(repoCount: Int, isAccountMode: Bool) -> String {
         if filter == .attention {
             return L.s("当前没有需要立即处理的 PR（外部 PR / 待审 / 冲突 / CI 失败）。",
                        "No PRs currently need attention (external / review / conflict / failing CI).")
         }
         if let selectedRepo {
             return L.s("\(selectedRepo) 在当前筛选下没有条目。", "No items match this filter in \(selectedRepo).")
+        }
+        if isAccountMode {
+            return repoCount > 0
+                ? L.s("账号下 \(repoCount) 个活跃仓库目前没有未关闭的条目。",
+                      "No open items across \(repoCount) active account repositories.")
+                : L.s("账号下目前没有未关闭的条目。", "No open items across your account.")
         }
         return L.s("追踪的 \(repoCount) 个仓库目前没有未关闭的条目。",
                    "No open items across \(repoCount) tracked repositories.")
@@ -356,6 +374,7 @@ struct GitHubItemRow: View {
     let item: GitHubItem
     let accent: Color
     var showRepoPrefix = true
+    var viewerLogin = ""
     let onOpen: () -> Void
 
     @State private var hover = false
@@ -410,7 +429,7 @@ struct GitHubItemRow: View {
                     }
 
                     HStack(spacing: 6) {
-                        Text(showRepoPrefix ? "\(item.shortRepo) #\(item.number)" : "#\(item.number)")
+                        Text(showRepoPrefix ? "\(item.displayRepo(viewerLogin: viewerLogin)) #\(item.number)" : "#\(item.number)")
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(accent.opacity(0.85))
                         Text("@\(item.author)")
