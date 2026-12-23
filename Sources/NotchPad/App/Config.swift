@@ -2,17 +2,12 @@ import AppKit
 import Foundation
 
 /// 配置文件：~/Library/Application Support/NotchPad/config.json
-/// 刘海里有几个 tab、每个 tab 是哪种积木、对应提醒事项的哪个列表 / 备忘录的哪个文件夹，都写在这里。
-/// 改完保存，下次展开刘海就生效。格式说明见 docs/config.md。
-///
-/// The config file decides which tabs you get, what kind each one is, and which
-/// Reminders lists / Notes folder it uses. Save it and the next hover picks it up.
-/// See docs/config.en.md.
 struct AppConfig: Codable, Equatable {
-    /// "zh" 或 "en"；不写就跟系统 / "zh" or "en"; follows the system when absent
     var language: String?
     var tabs: [TabSpec]
     var panel: PanelSpec?
+    /// Obsidian 日记任务抓取配置
+    var obsidian: ObsidianSpec?
 }
 
 struct PanelSpec: Codable, Equatable {
@@ -20,13 +15,32 @@ struct PanelSpec: Codable, Equatable {
     var height: Double?
 }
 
+struct ObsidianSpec: Codable, Equatable {
+    var vault: String
+    var diaryFolder: String?
+    var dateFormat: String?
+    var days: Int?
+    var dayPresets: [Int]?
+    var openKeywords: [String]?
+    var doneKeywords: [String]?
+    var readLogseqTasksConfig: Bool?
+
+    var resolvedVaultPath: String { NSString(string: vault).expandingTildeInPath }
+    var resolvedDiaryFolder: String { diaryFolder ?? "日记" }
+    var resolvedDateFormat: String { dateFormat ?? "YYYY_MM_DD" }
+    var resolvedDays: Int { max(1, days ?? 1) }
+    var resolvedDayPresets: [Int] {
+        let presets = (dayPresets ?? [1, 3, 7]).filter { $0 >= 1 }
+        return presets.isEmpty ? [1, 3, 7] : Array(Set(presets)).sorted()
+    }
+}
+
 struct TabSpec: Codable, Equatable {
     enum Kind: String, Codable {
-        /// 流水线：几段按顺序往下走，最后是「完成」/ stages you move items through, then "done"
+        case todo
         case pipeline
-        /// 分段清单：几段并列，勾掉就完成 / parallel sections of a checklist
         case sections
-        /// 速记：写进备忘录的一个文件夹 / quick notes saved to a Notes folder
+        case done
         case jots
     }
 
@@ -37,9 +51,12 @@ struct TabSpec: Codable, Equatable {
     /// pipeline
     var stages: [ListSpec]?
     var doneTitle: String?
-    /// sections
+    var showDone: Bool?
+    /// sections / todo
     var sections: [ListSpec]?
     var pinned: PinnedSpec?
+    /// done
+    var days: Int?
     /// jots
     var folder: String?
 
@@ -48,22 +65,17 @@ struct TabSpec: Codable, Equatable {
 
 struct ListSpec: Codable, Equatable {
     var title: String
-    /// 提醒事项里的列表名，不写就和 title 一样 / Reminders list name; defaults to title
     var list: String?
     var color: String?
 
     var listName: String { list ?? title }
 }
 
-/// 置顶卡片：读一个 Markdown 文件里某个标题下面的列表
-/// Pinned card: shows the bullet list under one heading of a Markdown file
 struct PinnedSpec: Codable, Equatable {
     var title: String?
     var file: String
     var heading: String
 
-    /// 以 / 或 ~ 开头是完整路径；否则算在配置文件旁边（比如 "goals.md"）
-    /// A path starting with / or ~ is absolute; anything else is next to config.json (e.g. "goals.md")
     var path: String {
         if file.hasPrefix("/") || file.hasPrefix("~") { return NSString(string: file).expandingTildeInPath }
         return ConfigStore.dir.appendingPathComponent(file).path
@@ -73,7 +85,6 @@ struct PinnedSpec: Codable, Equatable {
 enum ConfigStore {
     struct Loaded {
         var config: AppConfig
-        /// 配置文件有问题时给用户看的一句话 / shown in the panel when the file has a problem
         var notice: String?
     }
 
@@ -88,8 +99,6 @@ enum ConfigStore {
         }
     }
 
-    /// 环境变量 NOTCHPAD_CONFIG_DIR 可以换个地方放配置（测试用）
-    /// NOTCHPAD_CONFIG_DIR overrides the folder (for testing)
     static var dir: URL {
         if let custom = ProcessInfo.processInfo.environment["NOTCHPAD_CONFIG_DIR"] {
             return URL(fileURLWithPath: custom, isDirectory: true)
@@ -100,7 +109,6 @@ enum ConfigStore {
     static var file: URL { dir.appendingPathComponent("config.json") }
     static var backup: URL { dir.appendingPathComponent("config.backup.json") }
 
-    /// 读配置；第一次运行时按系统语言写一份「创作者」预设
     static func load() -> Loaded {
         guard FileManager.default.fileExists(atPath: file.path) else {
             write(preset: "creator")
@@ -118,7 +126,6 @@ enum ConfigStore {
         }
     }
 
-    /// 只在内存里用某个预设（截图、演示时用），不碰配置文件
     static func preset(_ name: String) -> Loaded {
         let lang = L.zh ? "zh" : "en"
         if let url = Bundle.main.url(forResource: "\(name).\(lang)", withExtension: "json", subdirectory: "presets"),
@@ -128,7 +135,6 @@ enum ConfigStore {
         return Loaded(config: builtIn)
     }
 
-    /// 换成某个预设：原来的配置先备份到 config.backup.json
     static func write(preset name: String) {
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -145,8 +151,6 @@ enum ConfigStore {
         ensurePinnedTemplates(preset(name).config)
     }
 
-    /// 配置文件里写的界面语言（在读完整配置之前就要知道）
-    /// The UI language saved in the config (needed before the full config is read)
     static var savedLanguage: String? {
         guard let data = try? Data(contentsOf: file),
               let json = try? JSONSerialization.jsonObject(with: Data(straightenQuotes(data).utf8)) as? [String: Any]
@@ -154,10 +158,8 @@ enum ConfigStore {
         return json["language"] as? String
     }
 
-    /// 只改 "language" 这一项，其他内容和排版原样保留
-    /// Changes only "language", leaving the rest of the file exactly as it was
     static func setLanguage(_ code: String) {
-        _ = load()   // 确保文件存在 / make sure the file exists
+        _ = load()
         guard var text = try? String(contentsOf: file, encoding: .utf8) else { return }
         text = straightenQuotes(Data(text.utf8))
         if let r = text.range(of: #""language"\s*:\s*"[^"]*""#, options: .regularExpression) {
@@ -172,7 +174,6 @@ enum ConfigStore {
         (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
     }
 
-    /// 置顶卡片指向 App 自己文件夹里的 goals.md、而它还不存在时，放一份带说明的样板
     static func ensurePinnedTemplates(_ config: AppConfig) {
         for spec in config.tabs.compactMap(\.pinned) {
             let path = spec.path
@@ -204,9 +205,6 @@ enum ConfigStore {
         }
     }
 
-    // MARK: -
-
-    /// 用文本编辑器改 JSON 时，引号很容易被自动换成弯引号，这里先换回来
     private static func decode(_ data: Data) throws -> AppConfig {
         normalize(try JSONDecoder().decode(AppConfig.self, from: Data(straightenQuotes(data).utf8)))
     }
@@ -219,7 +217,6 @@ enum ConfigStore {
         return text
     }
 
-    /// 补上空缺，去掉放不下的：最多 5 个 tab；流水线、分段至少有一段
     private static func normalize(_ config: AppConfig) -> AppConfig {
         var c = config
         c.tabs = Array(c.tabs.prefix(5)).map { tab in
@@ -242,7 +239,6 @@ enum ConfigStore {
         return error.localizedDescription
     }
 
-    /// 找不到预设文件时（比如直接 swift run）用的最小配置
     private static let builtIn = AppConfig(tabs: [
         TabSpec(type: .sections, title: L.s("待办", "To Do"), sections: [ListSpec(title: L.s("待办", "To Do"))]),
         TabSpec(type: .jots, title: L.s("随手记", "Jots"), folder: L.s("随手记", "Quick Jots")),

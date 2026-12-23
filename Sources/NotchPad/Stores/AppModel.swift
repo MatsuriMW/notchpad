@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 /// 薄壳协调器：持有领域状态切片，只发布面板外壳与配置级状态。
 @MainActor
@@ -12,7 +15,11 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(tabIndex, forKey: "tab")
             endEdit(save: true)
             editing = false
-            if tab.type == .jots { notes.refresh(folder: tab.folderName) }
+            switch tab.type {
+            case .jots: notes.refresh(folder: tab.folderName)
+            case .todo, .done: obsidian.refresh(spec: config.obsidian)
+            default: break
+            }
         }
     }
     @Published var expanded = false
@@ -21,6 +28,7 @@ final class AppModel: ObservableObject {
     @Published var pinned: [Int: PinnedState] = [:]
 
     let reminders: RemindersState
+    let obsidian: ObsidianState
     let notes: NotesState
 
     var makeKey: () -> Void = {}
@@ -32,6 +40,10 @@ final class AppModel: ObservableObject {
     private var configDate: Date?
 
     var tab: TabSpec { config.tabs[min(tabIndex, config.tabs.count - 1)] }
+
+    var dayPresets: [Int] {
+        config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
+    }
 
     var hasActiveInlineEdit: Bool {
         reminders.editingItemID != nil
@@ -52,14 +64,23 @@ final class AppModel: ObservableObject {
 
         reminders = RemindersState(backend: demo ? DemoTodos() : RemindersStore())
         notes = NotesState(backend: demo ? DemoJots() : NotesStore())
+        let defaultDays = loaded.config.obsidian?.resolvedDays ?? 1
+        let presets = loaded.config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
+        obsidian = ObsidianState(backend: demo ? DemoObsidian() : ObsidianDiaryStore(), initialDays: defaultDays, presets: presets)
 
         reminders.planProvider = { [weak self] in self?.listPlan ?? [] }
         reminders.onMakeKey = { [weak self] in self?.makeKey() }
         reminders.onEditingChanged = { [weak self] flag in self?.editing = flag }
+        obsidian.onDaysChanged = { [weak self] in
+            guard let self else { return }
+            self.obsidian.refresh(spec: self.config.obsidian, force: true)
+            Task { await self.reminders.reload() }
+        }
     }
 
     func start() {
         loadPinned()
+        obsidian.refresh(spec: config.obsidian, force: true)
         Task { await reminders.connect() }
     }
 
@@ -67,6 +88,7 @@ final class AppModel: ObservableObject {
         reloadConfigIfChanged()
         loadPinned()
         reminders.didExpand()
+        obsidian.refresh(spec: config.obsidian)
         if tab.type == .jots { notes.refresh(folder: tab.folderName) }
     }
 
@@ -74,6 +96,7 @@ final class AppModel: ObservableObject {
         reloadConfigIfChanged(force: true)
         loadPinned()
         Task { await reminders.reload() }
+        obsidian.refresh(spec: config.obsidian, force: true)
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
     }
 
@@ -85,8 +108,6 @@ final class AppModel: ObservableObject {
         reminders.clearDrag()
     }
 
-    // MARK: 颜色
-
     func accent(_ index: Int) -> Color {
         Color(hex: config.tabs[index].color) ?? Theme.tabAccents[index % Theme.tabAccents.count]
     }
@@ -95,10 +116,8 @@ final class AppModel: ObservableObject {
         Color(hex: tab.sections?[i].color) ?? Theme.sectionColors[i % Theme.sectionColors.count]
     }
 
-    // MARK: 配置
-
     func reloadConfigIfChanged(force: Bool = false) {
-        guard fixedPreset == nil else { return }
+        guard fixedPreset == nil && !demo else { return }
         let date = ConfigStore.modificationDate()
         guard force || date != configDate else { return }
         configDate = date
@@ -106,7 +125,7 @@ final class AppModel: ObservableObject {
     }
 
     func applyPreset(_ name: String) {
-        guard fixedPreset == nil else { return }
+        guard fixedPreset == nil && !demo else { return }
         ConfigStore.write(preset: name)
         reloadConfigIfChanged(force: true)
     }
@@ -136,11 +155,14 @@ final class AppModel: ObservableObject {
 
     private func apply(_ loaded: ConfigStore.Loaded) {
         let oldPanel = config.panel
+        let oldObsidian = config.obsidian
         config = loaded.config
         configNotice = loaded.notice
         if tabIndex >= config.tabs.count { tabIndex = 0 }
+        obsidian.alignDays(presets: dayPresets, defaultDays: config.obsidian?.resolvedDays ?? 1)
         reminders.configChanged()
         loadPinned()
+        if config.obsidian != oldObsidian { obsidian.refresh(spec: config.obsidian, force: true) }
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
         if config.panel != oldPanel { panelChanged() }
     }
@@ -149,7 +171,11 @@ final class AppModel: ObservableObject {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let monthStart = cal.dateInterval(of: .month, for: Date())?.start ?? today
-        let pipelineSince = min(monthStart, cal.date(byAdding: .day, value: -30, to: today) ?? today)
+        let hasDoneTab = config.tabs.contains { $0.type == .done }
+        let maxDoneDays = max(obsidian.diaryDays, dayPresets.max() ?? 7)
+        let doneTabSince = cal.date(byAdding: .day, value: -(maxDoneDays - 1), to: today) ?? today
+        let pipelineSince = min(monthStart, cal.date(byAdding: .day, value: -30, to: today) ?? today, hasDoneTab ? doneTabSince : today)
+        let sectionSince = hasDoneTab ? min(today, doneTabSince) : today
 
         var plan: [(name: String, color: Color, doneSince: Date)] = []
         func add(_ name: String, _ color: Color, _ since: Date) {
@@ -160,13 +186,52 @@ final class AppModel: ObservableObject {
             }
         }
         for (i, tab) in config.tabs.enumerated() {
-            for stage in tab.stages ?? [] where tab.type == .pipeline { add(stage.listName, accent(i), pipelineSince) }
-            for (j, s) in (tab.sections ?? []).enumerated() where tab.type == .sections { add(s.listName, sectionColor(tab, j), today) }
+            if tab.type == .pipeline {
+                for stage in tab.stages ?? [] { add(stage.listName, accent(i), pipelineSince) }
+            }
+            if tab.type == .sections || tab.type == .todo {
+                for (j, s) in (tab.sections ?? []).enumerated() { add(s.listName, sectionColor(tab, j), sectionSince) }
+            }
         }
         return plan
     }
 
-    // MARK: 置顶卡片
+    func unifiedDoneItems(days: Int) -> [UnifiedDoneItem] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let cutoff = cal.date(byAdding: .day, value: -(max(1, days) - 1), to: today) ?? today
+
+        var out: [UnifiedDoneItem] = []
+        for task in obsidian.tasks where task.isDone && task.day >= cutoff {
+            out.append(.obsidian(task))
+        }
+
+        var seenIDs = Set<String>()
+        for (i, tab) in config.tabs.enumerated() {
+            if tab.type == .pipeline {
+                let c = accent(i)
+                for stage in tab.stages ?? [] {
+                    for item in reminders.items(stage.listName) where item.done {
+                        let d = item.completed ?? item.created
+                        guard d >= cutoff, seenIDs.insert(item.id).inserted else { continue }
+                        out.append(.reminder(item, sourceLabel: stage.title, color: c))
+                    }
+                }
+            }
+            if tab.type == .sections || tab.type == .todo {
+                for (j, s) in (tab.sections ?? []).enumerated() {
+                    let c = sectionColor(tab, j)
+                    for item in reminders.items(s.listName) where item.done {
+                        let d = item.completed ?? item.created
+                        guard d >= cutoff, seenIDs.insert(item.id).inserted else { continue }
+                        out.append(.reminder(item, sourceLabel: s.title, color: c))
+                    }
+                }
+            }
+        }
+
+        return out.sorted { $0.date > $1.date }
+    }
 
     func loadPinned() {
         for (i, tab) in config.tabs.enumerated() {

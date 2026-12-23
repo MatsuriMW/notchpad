@@ -41,9 +41,9 @@ struct NotchGeometry: Equatable {
         if s.safeAreaInsets.top > 0, let l = s.auxiliaryTopLeftArea, let r = s.auxiliaryTopRightArea {
             notch = CGSize(width: s.frame.width - l.width - r.width, height: s.safeAreaInsets.top)
         }
-        let width = panel?.width.map { CGFloat($0) } ?? 560
-        let height = panel?.height.map { CGFloat($0) } ?? 420
-        let size = CGSize(width: max(width, notch.width + 300), height: min(max(height, 200), s.frame.height - 40))
+        let width = panel?.width.map { CGFloat($0) } ?? 740
+        let height = panel?.height.map { CGFloat($0) } ?? 460
+        let size = CGSize(width: max(width, notch.width + 380), height: min(max(height, 200), s.frame.height - 40))
         return NotchGeometry(screen: s.frame, notch: notch, size: size)
     }
 }

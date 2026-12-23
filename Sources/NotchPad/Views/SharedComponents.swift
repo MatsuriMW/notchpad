@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 // MARK: - 通用 SwiftUI 小部件
 
@@ -145,6 +148,107 @@ struct SectionHeader: View {
                 .help(L.s("点一下，上面的输入框就加到这一段", "Click to make the input add to this section"))
         } else {
             label
+        }
+    }
+}
+
+struct DayRangePicker: View {
+    let presets: [Int]
+    @Binding var selection: Int
+    let accent: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(presets, id: \.self) { days in
+                let on = selection == days
+                Button { selection = days } label: {
+                    Text(days == 1 ? L.s("今天", "Today") : L.s("\(days)天", "\(days)d"))
+                        .font(.system(size: 10.5, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? Color.black : Theme.dim)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(on ? accent : Theme.field))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct ObsidianTaskRow: View {
+    let task: ObsidianTask
+    let accent: Color
+    var showDay = false
+    let onToggle: () -> Void
+    let onOpen: () -> Void
+
+    @State private var hover = false
+
+    private var keywordColor: Color {
+        switch task.keyword {
+        case "DOING", "NOW": return Theme.green
+        case "TOREVIEW": return Theme.cyan
+        case "PAUSED", "WAITING", "SUSPENDED", "MAYBE": return Theme.amber
+        case "DONE", "CANCELED", "CANCELLED", "FAILED": return Theme.faint
+        default: return accent
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button(action: onToggle) {
+                ZStack {
+                    Circle().strokeBorder(task.isDone ? Theme.faint : keywordColor, lineWidth: 1.3)
+                    if task.isDone {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 7, weight: .black))
+                            .foregroundStyle(Theme.dim)
+                    }
+                }
+                .frame(width: 14, height: 14)
+                .frame(width: 20, height: 18)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(task.isDone ? L.s("写回日记：取消完成", "Mark open in diary") : L.s("写回日记：标记 DONE", "Mark DONE in diary"))
+
+            if !task.isCheckbox && !task.isDone {
+                Text(task.keyword)
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(keywordColor)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(keywordColor.opacity(0.14)))
+                    .padding(.top, 2)
+            }
+
+            Text(task.title)
+                .font(.system(size: 13))
+                .foregroundStyle(task.isDone ? Theme.dim : Theme.text)
+                .strikethrough(task.isDone, color: Theme.dim)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 1)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onOpen)
+                .help(L.s("在 Obsidian 中打开 \(task.fileName)", "Open \(task.fileName) in Obsidian"))
+
+            if showDay {
+                Text(Fmt.dayLabel(task.day))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Theme.faint)
+                    .padding(.top, 3)
+            }
+        }
+        .padding(.vertical, 5)
+        .padding(.horizontal, 6)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover ? Theme.hover : .clear))
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .contextMenu {
+            Button(task.isDone ? L.s("标记未完成", "Mark Open") : L.s("标记 DONE", "Mark DONE"), action: onToggle)
+            Button(L.s("在 Obsidian 中打开", "Open in Obsidian"), action: onOpen)
         }
     }
 }
