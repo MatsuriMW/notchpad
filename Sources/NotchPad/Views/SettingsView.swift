@@ -146,11 +146,20 @@ struct SettingsView: View {
     // MARK: - 卡片 2：录入与日记
 
     private var captureAndDiaryCard: some View {
-        settingsCard(title: L.s("录入与日记", "Capture & Diary"), icon: "keyboard") {
+        let hasObsidian = model.config.obsidian != nil
+        return settingsCard(
+            title: hasObsidian ? L.s("录入与日记", "Capture & Diary") : L.s("录入与快捷键", "Capture & Shortcuts"),
+            icon: "keyboard"
+        ) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 12) {
-                    shortcutLegend(key: "⏎", label: L.s("记入今日 Obsidian 日记", "Save to today's Obsidian diary"), color: Theme.cyan)
-                    shortcutLegend(key: "⌘⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
+                    if hasObsidian {
+                        shortcutLegend(key: "⏎", label: L.s("记入今日 Obsidian 日记", "Save to today's Obsidian diary"), color: Theme.cyan)
+                        shortcutLegend(key: "⌘⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
+                    } else {
+                        shortcutLegend(key: "⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
+                        shortcutLegend(key: "⌘1–⌘N", label: L.s("切换模块", "Switch module"), color: Theme.cyan)
+                    }
                 }
 
                 if let obs = model.config.obsidian {
@@ -467,6 +476,7 @@ struct SettingsView: View {
             content()
         }
         .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(Theme.field.opacity(0.8))
@@ -536,7 +546,8 @@ struct SettingsView: View {
             let n = tab.repos?.count ?? 0
             return L.s("\(n) 个仓库", "\(n) repos")
         case .todo:
-            return tab.primaryTodoListName ?? L.s("Obsidian 日记", "Obsidian diary")
+            return tab.primaryTodoListName
+                ?? (model.config.obsidian != nil ? L.s("Obsidian 日记", "Obsidian diary") : L.s("未配置列表", "No list"))
         case .pipeline:
             let n = tab.stages?.count ?? 0
             return L.s("\(n) 个阶段", "\(n) stages")

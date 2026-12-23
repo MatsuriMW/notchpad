@@ -68,7 +68,9 @@ struct DoneTabView: View {
                     customRange: DayRangePolicy.diary.allowedRange
                 )
                 Spacer()
-                Text(L.s("Obsidian \(obsCount) · 提醒事项 \(remCount)", "Obsidian \(obsCount) · Reminders \(remCount)"))
+                Text(hasObsidian
+                     ? L.s("Obsidian \(obsCount) · 提醒事项 \(remCount)", "Obsidian \(obsCount) · Reminders \(remCount)")
+                     : L.s("已完成 \(remCount) 条", "\(remCount) completed"))
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.dim)
@@ -76,8 +78,11 @@ struct DoneTabView: View {
             .padding(.horizontal, 4)
 
             if doneItems.isEmpty {
-                Hint(text: L.s("最近 \(obsidian.diaryDays) 天还没有已完成的非 AI 任务。",
-                               "No completed manual tasks in the last \(obsidian.diaryDays) day(s)."))
+                Hint(text: hasObsidian
+                     ? L.s("最近 \(obsidian.diaryDays) 天还没有已完成的非 AI 任务。",
+                           "No completed manual tasks in the last \(obsidian.diaryDays) day(s).")
+                     : L.s("最近 \(obsidian.diaryDays) 天还没有已完成的提醒事项。",
+                           "No completed reminders in the last \(obsidian.diaryDays) day(s)."))
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
