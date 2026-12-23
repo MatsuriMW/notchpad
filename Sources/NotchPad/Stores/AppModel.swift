@@ -4,7 +4,7 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// 薄壳协调器：持有领域状态切片，只发布面板外壳与配置级状态。
+/// 薄壳协调器：持有 4 个独立领域状态切片，只发布面板外壳与配置级状态。
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var config: AppConfig
@@ -17,6 +17,7 @@ final class AppModel: ObservableObject {
             editing = false
             switch tab.type {
             case .jots: notes.refresh(folder: tab.folderName)
+            case .github: github.refreshIfStale(spec: githubTabSpec)
             case .todo, .done: obsidian.refresh(spec: config.obsidian)
             default: break
             }
@@ -29,6 +30,7 @@ final class AppModel: ObservableObject {
 
     let reminders: RemindersState
     let obsidian: ObsidianState
+    let github: GitHubState
     let notes: NotesState
 
     var makeKey: () -> Void = {}
@@ -45,6 +47,10 @@ final class AppModel: ObservableObject {
         config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
     }
 
+    var githubTabSpec: TabSpec? {
+        config.tabs.first { $0.type == .github }
+    }
+
     var hasActiveInlineEdit: Bool {
         reminders.editingItemID != nil
     }
@@ -56,10 +62,11 @@ final class AppModel: ObservableObject {
     init(demo: Bool, preset: String?) {
         self.demo = demo
         fixedPreset = preset
-        let loaded = preset.map(ConfigStore.preset) ?? ConfigStore.load()
+        let resolvedPreset = preset ?? (demo ? "personal" : nil)
+        let loaded = resolvedPreset.map(ConfigStore.preset) ?? ConfigStore.load()
         config = loaded.config
         configNotice = loaded.notice
-        configDate = preset == nil ? ConfigStore.modificationDate() : nil
+        configDate = resolvedPreset == nil ? ConfigStore.modificationDate() : nil
         tabIndex = min(UserDefaults.standard.integer(forKey: "tab"), max(0, loaded.config.tabs.count - 1))
 
         reminders = RemindersState(backend: demo ? DemoTodos() : RemindersStore())
@@ -67,6 +74,8 @@ final class AppModel: ObservableObject {
         let defaultDays = loaded.config.obsidian?.resolvedDays ?? 1
         let presets = loaded.config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
         obsidian = ObsidianState(backend: demo ? DemoObsidian() : ObsidianDiaryStore(), initialDays: defaultDays, presets: presets)
+        let initialRepos = loaded.config.tabs.first(where: { $0.type == .github })?.repos ?? []
+        github = GitHubState(backend: demo ? DemoGitHub() : GitHubStore(), demo: demo, initialRepos: initialRepos)
 
         reminders.planProvider = { [weak self] in self?.listPlan ?? [] }
         reminders.onMakeKey = { [weak self] in self?.makeKey() }
@@ -81,6 +90,7 @@ final class AppModel: ObservableObject {
     func start() {
         loadPinned()
         obsidian.refresh(spec: config.obsidian, force: true)
+        github.startPolling(spec: githubTabSpec, demo: demo)
         Task { await reminders.connect() }
     }
 
@@ -89,6 +99,7 @@ final class AppModel: ObservableObject {
         loadPinned()
         reminders.didExpand()
         obsidian.refresh(spec: config.obsidian)
+        github.refreshIfStale(spec: githubTabSpec, maxAge: 60)
         if tab.type == .jots { notes.refresh(folder: tab.folderName) }
     }
 
@@ -97,6 +108,7 @@ final class AppModel: ObservableObject {
         loadPinned()
         Task { await reminders.reload() }
         obsidian.refresh(spec: config.obsidian, force: true)
+        github.refresh(spec: githubTabSpec, force: true)
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
     }
 
@@ -108,6 +120,8 @@ final class AppModel: ObservableObject {
         reminders.clearDrag()
     }
 
+    // MARK: 颜色
+
     func accent(_ index: Int) -> Color {
         Color(hex: config.tabs[index].color) ?? Theme.tabAccents[index % Theme.tabAccents.count]
     }
@@ -115,6 +129,8 @@ final class AppModel: ObservableObject {
     func sectionColor(_ tab: TabSpec, _ i: Int) -> Color {
         Color(hex: tab.sections?[i].color) ?? Theme.sectionColors[i % Theme.sectionColors.count]
     }
+
+    // MARK: 配置
 
     func reloadConfigIfChanged(force: Bool = false) {
         guard fixedPreset == nil && !demo else { return }
@@ -156,6 +172,7 @@ final class AppModel: ObservableObject {
     private func apply(_ loaded: ConfigStore.Loaded) {
         let oldPanel = config.panel
         let oldObsidian = config.obsidian
+        let oldGitHub = githubTabSpec
         config = loaded.config
         configNotice = loaded.notice
         if tabIndex >= config.tabs.count { tabIndex = 0 }
@@ -163,6 +180,7 @@ final class AppModel: ObservableObject {
         reminders.configChanged()
         loadPinned()
         if config.obsidian != oldObsidian { obsidian.refresh(spec: config.obsidian, force: true) }
+        if githubTabSpec != oldGitHub { github.startPolling(spec: githubTabSpec, demo: demo) }
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
         if config.panel != oldPanel { panelChanged() }
     }
@@ -195,6 +213,8 @@ final class AppModel: ObservableObject {
         }
         return plan
     }
+
+    // MARK: Done 跨源汇总投影
 
     func unifiedDoneItems(days: Int) -> [UnifiedDoneItem] {
         let cal = Calendar.current
@@ -232,6 +252,8 @@ final class AppModel: ObservableObject {
 
         return out.sorted { $0.date > $1.date }
     }
+
+    // MARK: 置顶卡片
 
     func loadPinned() {
         for (i, tab) in config.tabs.enumerated() {

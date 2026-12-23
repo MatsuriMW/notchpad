@@ -2,7 +2,10 @@ import AppKit
 import Foundation
 
 /// 配置文件：~/Library/Application Support/NotchPad/config.json
+/// 刘海里有几个 tab、每个 tab 是哪种积木、对应提醒事项的哪个列表 / 备忘录的哪个文件夹，都写在这里。
+/// 改完保存，下次展开刘海就生效。格式说明见 docs/config.md。
 struct AppConfig: Codable, Equatable {
+    /// "zh" 或 "en"；不写就跟系统
     var language: String?
     var tabs: [TabSpec]
     var panel: PanelSpec?
@@ -16,13 +19,21 @@ struct PanelSpec: Codable, Equatable {
 }
 
 struct ObsidianSpec: Codable, Equatable {
+    /// Vault 根目录，支持 ~
     var vault: String
+    /// 日记目录（相对于 vault），默认 "日记"
     var diaryFolder: String?
+    /// 日记文件名日期格式（支持 YYYY/MM/DD），默认 "YYYY_MM_DD"
     var dateFormat: String?
+    /// 默认抓取最近几天，默认 1（仅今天）
     var days: Int?
+    /// 面板上可快速切换的天数档位，默认 [1, 3, 7]
     var dayPresets: [Int]?
+    /// 额外补充的未完成关键词
     var openKeywords: [String]?
+    /// 额外补充的已完成关键词
     var doneKeywords: [String]?
+    /// 是否自动合并 .obsidian/plugins/logseq-style-tasks/data.json 里的关键词（默认 true）
     var readLogseqTasksConfig: Bool?
 
     var resolvedVaultPath: String { NSString(string: vault).expandingTildeInPath }
@@ -37,10 +48,17 @@ struct ObsidianSpec: Codable, Equatable {
 
 struct TabSpec: Codable, Equatable {
     enum Kind: String, Codable {
+        /// 统一待办：Obsidian 最近 N 天日记的非 AI 任务 + Apple 提醒事项分段
         case todo
+        /// GitHub 追踪仓库的 PR & Issue
+        case github
+        /// 流水线：几段按顺序往下走，最后是「完成」
         case pipeline
+        /// 分段清单：几段并列，勾掉就完成
         case sections
+        /// 汇总已完成：Obsidian 非 AI DONE + Apple 提醒事项近期完成
         case done
+        /// 速记：写进备忘录的一个文件夹
         case jots
     }
 
@@ -55,6 +73,11 @@ struct TabSpec: Codable, Equatable {
     /// sections / todo
     var sections: [ListSpec]?
     var pinned: PinnedSpec?
+    /// github
+    var repos: [String]?
+    var ghPath: String?
+    var refreshInterval: Int?
+    var hideBots: Bool?
     /// done
     var days: Int?
     /// jots
@@ -65,17 +88,20 @@ struct TabSpec: Codable, Equatable {
 
 struct ListSpec: Codable, Equatable {
     var title: String
+    /// 提醒事项里的列表名，不写就和 title 一样
     var list: String?
     var color: String?
 
     var listName: String { list ?? title }
 }
 
+/// 置顶卡片：读一个 Markdown 文件里某个标题下面的列表
 struct PinnedSpec: Codable, Equatable {
     var title: String?
     var file: String
     var heading: String
 
+    /// 以 / 或 ~ 开头是完整路径；否则算在配置文件旁边（比如 "goals.md"）
     var path: String {
         if file.hasPrefix("/") || file.hasPrefix("~") { return NSString(string: file).expandingTildeInPath }
         return ConfigStore.dir.appendingPathComponent(file).path
@@ -85,6 +111,7 @@ struct PinnedSpec: Codable, Equatable {
 enum ConfigStore {
     struct Loaded {
         var config: AppConfig
+        /// 配置文件有问题时给用户看的一句话
         var notice: String?
     }
 
@@ -99,6 +126,7 @@ enum ConfigStore {
         }
     }
 
+    /// 环境变量 NOTCHPAD_CONFIG_DIR 可以换个地方放配置（测试用）
     static var dir: URL {
         if let custom = ProcessInfo.processInfo.environment["NOTCHPAD_CONFIG_DIR"] {
             return URL(fileURLWithPath: custom, isDirectory: true)
@@ -109,6 +137,7 @@ enum ConfigStore {
     static var file: URL { dir.appendingPathComponent("config.json") }
     static var backup: URL { dir.appendingPathComponent("config.backup.json") }
 
+    /// 读配置；第一次运行时按系统语言写一份「创作者」预设
     static func load() -> Loaded {
         guard FileManager.default.fileExists(atPath: file.path) else {
             write(preset: "creator")
@@ -126,7 +155,11 @@ enum ConfigStore {
         }
     }
 
+    /// 只在内存里用某个预设（截图、演示时用），不碰配置文件
     static func preset(_ name: String) -> Loaded {
+        if name == "personal" {
+            return Loaded(config: personalDemo)
+        }
         let lang = L.zh ? "zh" : "en"
         if let url = Bundle.main.url(forResource: "\(name).\(lang)", withExtension: "json", subdirectory: "presets"),
            let data = try? Data(contentsOf: url), let config = try? decode(data) {
@@ -135,6 +168,7 @@ enum ConfigStore {
         return Loaded(config: builtIn)
     }
 
+    /// 换成某个预设：原来的配置先备份到 config.backup.json
     static func write(preset name: String) {
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -205,6 +239,8 @@ enum ConfigStore {
         }
     }
 
+    // MARK: -
+
     private static func decode(_ data: Data) throws -> AppConfig {
         normalize(try JSONDecoder().decode(AppConfig.self, from: Data(straightenQuotes(data).utf8)))
     }
@@ -217,6 +253,7 @@ enum ConfigStore {
         return text
     }
 
+    /// 补上空缺，去掉放不下的：最多 5 个 tab；流水线、分段至少有一段；todo/github/done 允许为空列表
     private static func normalize(_ config: AppConfig) -> AppConfig {
         var c = config
         c.tabs = Array(c.tabs.prefix(5)).map { tab in
@@ -238,6 +275,56 @@ enum ConfigStore {
         if case DecodingError.valueNotFound(_, let ctx) = error { return ctx.debugDescription }
         return error.localizedDescription
     }
+
+    static let personalDemo = AppConfig(
+        language: L.zh ? "zh" : "en",
+        tabs: [
+            TabSpec(
+                type: .todo,
+                title: "Todo",
+                color: "#FF61B3",
+                sections: [
+                    ListSpec(title: L.s("重要紧急", "Urgent & Important"), color: "#FF61B3"),
+                    ListSpec(title: L.s("重要不紧急", "Important, Not Urgent"), color: "#FFCC47"),
+                    ListSpec(title: L.s("紧急不重要", "Urgent, Not Important"), color: "#B399FF"),
+                ],
+                pinned: PinnedSpec(title: L.s("本月重点", "This Month"), file: "goals.md", heading: L.s("本月重点", "This Month"))
+            ),
+            TabSpec(
+                type: .github,
+                title: "PR & Issue",
+                color: "#4DD9FF",
+                repos: [
+                    "MatsuriMW/roam-backlinks",
+                    "MatsuriMW/goblin-translator",
+                    "MatsuriMW/obsidian-agent-deck",
+                    "MatsuriMW/thread-studio",
+                    "Jianing1117/notchpad",
+                ],
+                refreshInterval: 300,
+                hideBots: false
+            ),
+            TabSpec(
+                type: .pipeline,
+                title: "Ideas",
+                color: "#42FF8C",
+                placeholder: L.s("新选题，回车保存", "New idea — press Return"),
+                stages: [
+                    ListSpec(title: L.s("选题", "Ideas"), list: L.s("选题", "Content Ideas")),
+                    ListSpec(title: L.s("待拍", "Ready to Film"), list: L.s("待拍", "Ready to Film")),
+                ],
+                doneTitle: L.s("已拍", "Filmed"),
+                showDone: false
+            ),
+            TabSpec(
+                type: .done,
+                title: "Done",
+                color: "#FFCC47",
+                days: 3
+            ),
+        ],
+        obsidian: ObsidianSpec(vault: "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/马自立", diaryFolder: "日记", dateFormat: "YYYY_MM_DD", days: 1, dayPresets: [1, 3, 7])
+    )
 
     private static let builtIn = AppConfig(tabs: [
         TabSpec(type: .sections, title: L.s("待办", "To Do"), sections: [ListSpec(title: L.s("待办", "To Do"))]),

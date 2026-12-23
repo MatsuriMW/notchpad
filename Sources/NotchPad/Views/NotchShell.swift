@@ -90,6 +90,7 @@ struct PanelContent: View {
                 let i = min(model.tabIndex, model.config.tabs.count - 1)
                 switch tab.type {
                 case .todo: TodoTabView(model: model, spec: tab, index: i)
+                case .github: GitHubTabView(model: model, github: model.github, spec: tab, index: i)
                 case .pipeline: PipelineView(model: model, reminders: model.reminders, spec: tab, index: i)
                 case .sections: SectionsView(model: model, spec: tab, index: i)
                 case .done: DoneTabView(model: model, obsidian: model.obsidian, reminders: model.reminders, spec: tab, index: i)
@@ -114,15 +115,33 @@ struct TabBar: View {
             ForEach(Array(model.config.tabs.enumerated()), id: \.offset) { i, tab in
                 let on = model.tabIndex == i
                 Button { model.tabIndex = i } label: {
-                    Text(tab.title)
-                        .font(.system(size: 12, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? model.accent(i) : Theme.dim)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .contentShape(Rectangle())
+                    HStack(spacing: 4) {
+                        Text(tab.title)
+                            .font(.system(size: 12, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? model.accent(i) : Theme.dim)
+                            .lineLimit(1)
+                            .fixedSize()
+                        if tab.type == .github {
+                            GitHubBadgeDot(github: model.github)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+}
+
+/// 独立观察 GitHubState：后台轮询更新只重绘这颗 5×5 小点，不重绘整个 TabBar 或 PanelContent。
+private struct GitHubBadgeDot: View {
+    @ObservedObject var github: GitHubState
+
+    var body: some View {
+        if github.externalPRCount > 0 {
+            Circle()
+                .fill(Theme.amber)
+                .frame(width: 5, height: 5)
         }
     }
 }
