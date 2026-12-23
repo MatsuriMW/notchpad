@@ -68,7 +68,7 @@ Tracks selected macOS Calendar categories on a **natural-day (`00:00–24:00`)**
 
 | Field | Default | Meaning |
 |---|---|---|
-| `calendars` | empty (all visible calendars) | Calendar names to track; use `"Source / Name"` to disambiguate duplicate names (e.g. `["iCloud / Work"]`) |
+| `calendars` | empty (tracks no calendars) | Calendar titles (e.g. `["Calendar"]`) or system calendar IDs to track (Settings writes the ID automatically when two calendars share a name); leaving this empty shows no calendar events |
 | `days` | `1` | Default forward window in days (allowed range `1–365`, inline custom entry supported) |
 | `dayPresets` | `[1, 3, 7, 30]` | Quick switcher buttons shown in the panel |
 
