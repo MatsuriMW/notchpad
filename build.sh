@@ -17,21 +17,29 @@ mkdir -p .build build
 # 有的机器上编译器和默认 SDK 版本对不上，所以先试默认 SDK，不行再依次试其他已装的 SDK
 # On some machines the compiler and the default SDK don't match, so try the default SDK
 # first and fall back to the other installed ones.
-sdks=("$(xcrun --show-sdk-path 2>/dev/null || true)" /Library/Developer/CommandLineTools/SDKs/MacOSX[0-9]*.sdk(NOn))
+sdks=(
+  /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
+  "$(xcrun --show-sdk-path 2>/dev/null || true)"
+  /Library/Developer/CommandLineTools/SDKs/MacOSX[0-9]*.sdk(NOn)
+)
 SDK=""
 
 compile() {  # $1 = arm64 | x86_64, $2 = 输出 / output
   local sdk log=.build/compile.log
+  local files=(Sources/NotchPadCore/**/*.swift(N) Sources/NotchPad/**/*.swift(N))
+  if (( ${#files} == 0 )); then
+    echo "没有找到 Swift 源码文件 / No Swift source files found." >&2
+    return 1
+  fi
   for sdk in ${SDK:+$SDK} $sdks; do
     [[ -d $sdk ]] || continue
-    if swiftc -O -swift-version 5 -target "$1-apple-macosx14.0" -sdk "$sdk" Sources/NotchPad/*.swift -o "$2" 2>"$log"; then
+    if swiftc -O -swift-version 5 -target "$1-apple-macosx14.0" -sdk "$sdk" "${files[@]}" -o "$2" 2>"$log"; then
       SDK=$sdk
       echo "  $1 ✓ ($(basename $sdk))"
       return 0
     fi
-    # 只有「SDK 和编译器对不上」才换下一个 SDK；代码本身的错误直接报出来
-    # Only an SDK/compiler mismatch moves on to the next SDK; real code errors stop here
-    grep -q "SDK is not supported by the compiler" "$log" || { cat "$log" >&2; return 1; }
+    # 只有「SDK 和编译器对不上」或缺少匹配宏插件时才换下一个 SDK
+    grep -qE "SDK is not supported by the compiler|SwiftUIMacros" "$log" || { cat "$log" >&2; return 1; }
   done
   cat "$log" >&2
   echo "没有找到能用的 SDK。请安装或更新 Xcode / Command Line Tools。" >&2

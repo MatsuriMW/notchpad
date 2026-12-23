@@ -1,0 +1,175 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+
+// MARK: - 外形：从刘海里长出来的黑色面板
+
+struct NotchShape: Shape {
+    var top: CGFloat
+    var bottom: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(top, bottom) }
+        set { top = newValue.first; bottom = newValue.second }
+    }
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.minX + top, y: r.minY + top), control: CGPoint(x: r.minX + top, y: r.minY))
+        p.addLine(to: CGPoint(x: r.minX + top, y: r.maxY - bottom))
+        p.addQuadCurve(to: CGPoint(x: r.minX + top + bottom, y: r.maxY), control: CGPoint(x: r.minX + top, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX - top - bottom, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - top, y: r.maxY - bottom), control: CGPoint(x: r.maxX - top, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX - top, y: r.minY + top))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY), control: CGPoint(x: r.maxX - top, y: r.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct NotchRootView: View {
+    @ObservedObject var model: AppModel
+    let notch: CGSize
+    let size: CGSize
+    let margin: CGFloat
+
+    private let ear: CGFloat = 12
+
+    var body: some View {
+        let open = model.expanded
+        let shape = NotchShape(top: open ? ear : 6, bottom: open ? 24 : 10)
+
+        ZStack(alignment: .top) {
+            Color.black
+            if open {
+                PanelContent(model: model, notch: notch, inset: ear)
+                    .frame(width: size.width, height: size.height)
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.08)),
+                        removal: .opacity.animation(.easeIn(duration: 0.08))))
+            }
+        }
+        .frame(width: open ? size.width : notch.width, height: open ? size.height : notch.height, alignment: .top)
+        .clipShape(shape)
+        .overlay(shape.stroke(Theme.hairline, lineWidth: 1).opacity(open ? 1 : 0))
+        .shadow(color: .black.opacity(open ? 0.5 : 0), radius: 18, y: 8)
+        .frame(width: size.width + margin * 2, height: size.height + margin, alignment: .top)
+    }
+}
+
+// MARK: - 面板
+
+struct PanelContent: View {
+    @ObservedObject var model: AppModel
+    let notch: CGSize
+    let inset: CGFloat
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                TabBar(model: model).frame(maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: notch.width + 12)
+                HeaderRight(model: model).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .padding(.horizontal, inset + 14)
+            .frame(height: notch.height)
+
+            if let notice = model.configNotice {
+                Text(notice)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.amber)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, inset + 12)
+                    .padding(.top, 6)
+            }
+
+            Group {
+                let tab = model.tab
+                let i = min(model.tabIndex, model.config.tabs.count - 1)
+                switch tab.type {
+                case .pipeline: PipelineView(model: model, reminders: model.reminders, spec: tab, index: i)
+                case .sections: SectionsView(model: model, spec: tab, index: i)
+                case .jots: JotsView(model: model, notes: model.notes, spec: tab, index: i)
+                }
+            }
+            .id(model.tabIndex)
+            .padding(.horizontal, inset + 10)
+            .padding(.top, 10)
+            .padding(.bottom, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+struct TabBar: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(Array(model.config.tabs.enumerated()), id: \.offset) { i, tab in
+                let on = model.tabIndex == i
+                Button { model.tabIndex = i } label: {
+                    Text(tab.title)
+                        .font(.system(size: 12, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? model.accent(i) : Theme.dim)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct HeaderRight: View {
+    let model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(Fmt.today.string(from: Date()))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Theme.dim)
+                .lineLimit(1)
+            Menu {
+                Button(L.s("刷新全部", "Refresh All")) { model.refreshAll() }
+                Button(L.s("编辑配置文件…", "Edit Config…")) { model.editConfig() }
+                Menu(L.s("换一套预设（当前配置会先备份）", "Switch Preset (current config is backed up)")) {
+                    ForEach(ConfigStore.presets, id: \.self) { name in
+                        Button(ConfigStore.presetTitle(name)) { model.applyPreset(name) }
+                    }
+                }
+                Menu(L.s("界面语言", "Language")) {
+                    Toggle("中文", isOn: Binding(get: { L.zh }, set: { if $0 { model.setLanguage("zh") } }))
+                    Toggle("English", isOn: Binding(get: { !L.zh }, set: { if $0 { model.setLanguage("en") } }))
+                }
+                Divider()
+                Toggle(L.s("开机时启动", "Launch at Login"), isOn: Binding(get: { LoginItem.enabled }, set: { LoginItem.set($0) }))
+                Divider()
+                Button(L.s("退出刘海记", "Quit NotchPad")) { NSApp.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.dim)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+    }
+}
+
+enum LoginItem {
+    static var enabled: Bool { SMAppService.mainApp.status == .enabled }
+
+    static func set(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            NSLog("NotchPad: login item failed \(error)")
+        }
+    }
+}

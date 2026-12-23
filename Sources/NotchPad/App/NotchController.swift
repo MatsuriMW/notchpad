@@ -108,7 +108,7 @@ final class NotchController {
         guard model.expanded, !pinned else { return }
         model.endEdit(save: true)   // 收起前把正在改的标题存好 / save an in-progress edit before closing
         model.editing = false
-        model.dragging = nil
+        model.clearDrag()
         panel.makeFirstResponder(nil)
         panel.ignoresMouseEvents = true
         log("collapse")
@@ -154,7 +154,7 @@ final class NotchController {
         let p = NSEvent.mouseLocation
         if model.expanded {
             let inside = geometry.contentFrame.insetBy(dx: -6, dy: -6).contains(p) || geometry.hotZone.contains(p)
-            if inside || model.titleDragActive || model.editing || model.editingItemID != nil || pinned {
+            if inside || model.isInteractionActive || pinned {
                 collapseTask?.cancel(); collapseTask = nil
             } else if collapseTask == nil {
                 collapseTask = later(.milliseconds(300)) { $0.collapse() }
@@ -172,7 +172,7 @@ final class NotchController {
             // 输入法还在选字时，Esc 留给输入法 / let the input method use Esc while composing
             if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return event }
             // 正在改某一条的标题：Esc 只取消这次修改 / while editing a title, Esc only cancels the edit
-            if model.editingItemID != nil {
+            if model.hasActiveInlineEdit {
                 model.endEdit(save: false)
                 return nil
             }

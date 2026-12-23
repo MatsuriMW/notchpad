@@ -1,0 +1,325 @@
+import AppKit
+import SwiftUI
+
+// MARK: - 通用 SwiftUI 小部件
+
+struct InputShell<Content: View>: View {
+    var alignment: VerticalAlignment = .center
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(alignment: alignment, spacing: 10) { content() }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(minHeight: 34)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.field))
+    }
+}
+
+struct CaptureField: View {
+    let model: AppModel
+    let placeholder: String
+    @Binding var text: String
+    var multiline = false
+    var focusTick = 0
+    var onFocusChange: (Bool) -> Void = { _ in }
+    let onSubmit: () -> Void
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Theme.faint),
+                  axis: multiline ? .vertical : .horizontal)
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.text)
+            .lineLimit(multiline ? 4 : 1)
+            .focused($focused)
+            .onSubmit(onSubmit)
+            .onChange(of: focused) { _, f in
+                model.editing = f
+                onFocusChange(f)
+            }
+            .onChange(of: focusTick) { _, _ in focused = true }
+            .onDisappear { model.editing = false }
+    }
+}
+
+struct SourceGate<Content: View>: View {
+    enum Pane {
+        case reminders, automation
+        var url: URL {
+            URL(string: self == .reminders
+                ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders"
+                : "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
+        }
+    }
+
+    let state: SourceState
+    let what: String
+    let pane: Pane
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        switch state {
+        case .denied:
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L.s("还没有权限读写「\(what)」。", "NotchPad doesn't have access to \(what) yet."))
+                    .foregroundStyle(Theme.text)
+                Text(L.s("到 系统设置 › 隐私与安全性 里，把「刘海记」的开关打开，再回来就好。",
+                         "Turn NotchPad on in System Settings › Privacy & Security, then come back."))
+                    .foregroundStyle(Theme.dim)
+                Button(L.s("打开系统设置", "Open System Settings")) { NSWorkspace.shared.open(pane.url) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.cyan)
+            }
+            .font(.system(size: 12.5))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        case .failed(let message):
+            Text(L.s("读取「\(what)」出错：\(message)", "Couldn't read \(what): \(message)"))
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.dim)
+                .lineLimit(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+        default:
+            content()
+        }
+    }
+}
+
+struct Hint: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.faint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+    }
+}
+
+struct EmptyLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11.5))
+            .foregroundStyle(Theme.faint)
+            .padding(.leading, 34)
+            .padding(.vertical, 3)
+    }
+}
+
+struct SectionHeader: View {
+    let title: String
+    var count: String?
+    let color: Color
+    var first = false
+    var action: (() -> Void)?
+
+    var body: some View {
+        let label = HStack(spacing: 7) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(color)
+            if let count {
+                Text(count)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.faint)
+            }
+            Spacer()
+        }
+        .padding(.leading, 10)
+        .padding(.top, first ? 4 : 12)
+        .padding(.bottom, 3)
+        .contentShape(Rectangle())
+
+        if let action {
+            Button(action: action) { label }
+                .buttonStyle(.plain)
+                .help(L.s("点一下，上面的输入框就加到这一段", "Click to make the input add to this section"))
+        } else {
+            label
+        }
+    }
+}
+
+struct MoveTarget: Identifiable {
+    let id: Int
+    let color: Color
+    let title: String
+    let action: () -> Void
+}
+
+struct TodoRow<M: View>: View {
+    @ObservedObject var reminders: RemindersState
+    let item: TodoItem
+    let accent: Color
+    let toggle: () -> Void
+    var hint: String?
+    var moves: [MoveTarget] = []
+    @ViewBuilder let menu: () -> M
+
+    @State private var hover = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button(action: toggle) {
+                ZStack {
+                    Circle().strokeBorder(item.done ? Theme.faint : accent, lineWidth: 1.3)
+                    if item.done {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 7, weight: .black))
+                            .foregroundStyle(Theme.dim)
+                    }
+                }
+                .frame(width: 14, height: 14)
+                .frame(width: 20, height: 18)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(hint ?? "")
+
+            if reminders.editingItemID == item.id {
+                EditField(reminders: reminders)
+                    .padding(.top, 1)
+            } else {
+                Text(item.title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(item.done ? Theme.dim : Theme.text)
+                    .strikethrough(item.done, color: Theme.dim)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 1)
+                    .overlay(TitleHitArea(text: item.title,
+                                          onClick: { reminders.beginEdit(item) },
+                                          onDragStart: { reminders.titleDragActive = true; reminders.beginDrag(item) },
+                                          onDragEnd: { reminders.clearDrag() }))
+            }
+
+            if !moves.isEmpty {
+                let show = hover && reminders.editingItemID != item.id
+                HStack(spacing: 2) {
+                    ForEach(moves) { m in
+                        Button(action: m.action) {
+                            Circle().fill(m.color).frame(width: 8, height: 8)
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("移到「\(m.title)」")
+                    }
+                }
+                .opacity(show ? 1 : 0)
+                .allowsHitTesting(show)
+            }
+        }
+        .padding(.vertical, 5)
+        .padding(.horizontal, 6)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(reminders.editingItemID == item.id ? Theme.field : (hover ? Theme.hover : .clear)))
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .contextMenu { menu() }
+    }
+}
+
+struct EditField: View {
+    @ObservedObject var reminders: RemindersState
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $reminders.editDraft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.text)
+            .lineLimit(3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .focused($focused)
+            .onSubmit { reminders.endEdit(save: true) }
+            .onAppear { DispatchQueue.main.async { focused = true } }
+            .onChange(of: focused) { was, now in
+                if was, !now { reminders.endEdit(save: true) }
+            }
+    }
+}
+
+struct PinnedCard: View {
+    let model: AppModel
+    let spec: PinnedSpec
+    let state: PinnedState?
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 16, alignment: .leading),
+        GridItem(.flexible(), spacing: 16, alignment: .leading),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Text(spec.title ?? spec.heading)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                if let list = state?.list, let label = list.monthLabel {
+                    Text(list.isStale ? L.s("\(label) · 该更新了", "\(label) · time to update") : label)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(list.isStale ? Theme.amber : Theme.faint)
+                }
+                Spacer()
+                Button { model.openPinned(spec) } label: {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.faint)
+                        .frame(width: 18, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L.s("打开这个文件", "Open this file"))
+            }
+
+            if let items = state?.list?.items, !items.isEmpty {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 5) {
+                    ForEach(items) { PinnedCell(item: $0) }
+                }
+            } else {
+                let name = (spec.path as NSString).lastPathComponent
+                Text(state?.error ?? L.s("在 \(name) 里写一节「## \(spec.heading)」，就会显示在这里。",
+                                         "Add a “## \(spec.heading)” section to \(name) to show it here."))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.faint)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+    }
+}
+
+struct PinnedCell: View {
+    let item: PinnedItem
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let tag = item.tag {
+                Text(tag)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+                    .frame(width: L.zh ? 24 : 50, alignment: .leading)
+            }
+            Text(item.text)
+                .font(.system(size: 12))
+                .foregroundStyle(item.done ? Theme.faint : Theme.text.opacity(0.88))
+                .strikethrough(item.done, color: Theme.faint)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(item.text)
+    }
+}
