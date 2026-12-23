@@ -16,6 +16,7 @@ struct CalendarTabView: View {
         let accent = model.accent(index)
         let presets = spec.resolvedCalendarDayPresets
         let tracked = calendar.trackedCalendars(for: spec)
+        let writableTracked = tracked.filter(\.isWritable)
         let unmatched = calendar.unmatchedSelectors(for: spec)
 
         TimelineView(.periodic(from: Self.nextMinuteStart(), by: 60)) { context in
@@ -26,6 +27,34 @@ struct CalendarTabView: View {
 
             VStack(spacing: 8) {
                 headerBar(accent: accent, presets: presets, tracked: tracked, summary: summary, now: now)
+
+                if calendar.state == .ready {
+                    if !writableTracked.isEmpty {
+                        CalendarQuickInput(
+                            model: model,
+                            calendar: calendar,
+                            spec: spec,
+                            writableCalendars: writableTracked,
+                            accent: accent,
+                            now: now
+                        )
+                    } else if !tracked.isEmpty {
+                        Text(L.s("当前追踪的日历均为只读/订阅日历，可在设置中添加可写分类后快速新增。",
+                                 "Tracked calendars are read-only. Add a writable calendar in Settings to create events."))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.faint)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 6)
+                    }
+                }
+
+                if let err = calendar.writeNotice {
+                    Text(err)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.amber)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                }
 
                 SourceGate(state: calendar.state, what: L.s("日历", "Calendar"), pane: .calendars) {
                     if calendar.state == .idle {
@@ -400,6 +429,247 @@ struct CalendarTabView: View {
         let cal = Calendar.current
         let secs = cal.component(.second, from: now)
         return now.addingTimeInterval(Double(60 - secs))
+    }
+}
+
+private struct CalendarQuickInput: View {
+    let model: AppModel
+    @ObservedObject var calendar: CalendarState
+    let spec: TabSpec
+    let writableCalendars: [CalendarSourceInfo]
+    let accent: Color
+    let now: Date
+
+    @State private var draft = ""
+    @State private var focused = false
+    @State private var dayOffset = 0
+    @State private var durationMinutes = 60
+    @State private var forceAllDay = false
+    @State private var targetCalendarID: String?
+    @State private var feedback: (text: String, color: Color)?
+    @State private var feedbackTask: Task<Void, Never>?
+
+    private var targetCalendar: CalendarSourceInfo {
+        if let selectedFilter = calendar.selectedCalendarID,
+           let matched = writableCalendars.first(where: { $0.id == selectedFilter }) {
+            return matched
+        }
+        if let targetCalendarID,
+           let matched = writableCalendars.first(where: { $0.id == targetCalendarID }) {
+            return matched
+        }
+        return writableCalendars[0]
+    }
+
+    private var targetColor: Color {
+        Color(hex: targetCalendar.colorHex) ?? accent
+    }
+
+    private var parsedDraft: CalendarEventDraft? {
+        CalendarQuickParser.parse(
+            draft,
+            defaultDayOffset: dayOffset,
+            defaultDurationMinutes: durationMinutes,
+            forceAllDay: forceAllDay,
+            now: now
+        )
+    }
+
+    private var hasDraft: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var showOptions: Bool {
+        focused || hasDraft
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            InputShell {
+                Circle()
+                    .fill(targetColor)
+                    .frame(width: 7, height: 7)
+                    .frame(width: 14)
+
+                CaptureField(
+                    model: model,
+                    placeholder: L.s("加日程（如 14:30 开会 / 明天 10点-11点半 评审），回车保存",
+                                     "Add event (e.g. 14:30 Sync / tmr 10:00-11:30 Review)"),
+                    text: $draft,
+                    onFocusChange: { focused = $0 },
+                    onCommandSubmit: submit,
+                    onSubmit: submit
+                )
+
+                if let parsed = parsedDraft {
+                    Text(previewLabel(for: parsed))
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(targetColor.opacity(0.95))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(targetColor.opacity(0.12)))
+                        .lineLimit(1)
+                        .fixedSize()
+
+                    Button(action: submit) {
+                        Text(L.s("⏎ 添加", "⏎ Add"))
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Color.black)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(Capsule().fill(targetColor))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if showOptions {
+                HStack(spacing: 5) {
+                    let parsed = parsedDraft
+                    let explicitDate = parsed?.hasExplicitDate ?? false
+                    let explicitDuration = parsed?.hasExplicitDuration ?? false
+                    let effectiveAllDay = parsed?.isAllDay ?? forceAllDay
+
+                    ForEach([(0, L.s("今天", "Today")), (1, L.s("明天", "Tmr")), (2, L.s("后天", "+2d"))], id: \.0) { offset, label in
+                        let on = !explicitDate && dayOffset == offset
+                        optionChip(label: label, selected: on, color: accent) {
+                            dayOffset = offset
+                        }
+                        .opacity(explicitDate ? 0.45 : 1)
+                    }
+
+                    optionChip(label: L.s("全天", "All-day"), selected: effectiveAllDay, color: targetColor) {
+                        forceAllDay.toggle()
+                    }
+
+                    if !effectiveAllDay && !explicitDuration {
+                        Divider().frame(height: 11).overlay(Theme.hairline)
+                        ForEach([(30, "30m"), (60, "1h"), (120, "2h")], id: \.0) { mins, label in
+                            optionChip(label: label, selected: durationMinutes == mins, color: accent) {
+                                durationMinutes = mins
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if writableCalendars.count >= 2 {
+                        Menu {
+                            ForEach(writableCalendars) { cal in
+                                Button {
+                                    targetCalendarID = cal.id
+                                } label: {
+                                    if cal.id == targetCalendar.id {
+                                        Label(cal.title, systemImage: "checkmark")
+                                    } else {
+                                        Text(cal.title)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Circle().fill(targetColor).frame(width: 5.5, height: 5.5)
+                                Text(targetCalendar.title).lineLimit(1)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 7.5, weight: .bold))
+                                    .foregroundStyle(Theme.faint)
+                            }
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Theme.text.opacity(0.85))
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Theme.field))
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                    } else {
+                        HStack(spacing: 4) {
+                            Circle().fill(targetColor).frame(width: 5.5, height: 5.5)
+                            Text(targetCalendar.title).lineLimit(1)
+                        }
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Theme.dim)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .transition(.opacity)
+            }
+
+            if let feedback {
+                HStack(spacing: 4) {
+                    Circle().fill(feedback.color).frame(width: 4.5, height: 4.5)
+                    Text(feedback.text)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(feedback.color.opacity(0.9))
+                }
+                .padding(.horizontal, 10)
+                .transition(.opacity)
+            }
+        }
+        .onDisappear {
+            feedbackTask?.cancel()
+            feedbackTask = nil
+        }
+    }
+
+    private func optionChip(label: String, selected: Bool, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 10, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Color.black : Theme.dim)
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(selected ? color : Theme.field))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func previewLabel(for parsed: CalendarEventDraft) -> String {
+        let dayText = Fmt.dayLabel(parsed.startDate, boundary: .midnight, now: now)
+        if parsed.isAllDay {
+            return L.s("全天 · \(dayText)", "All-day · \(dayText)")
+        }
+        let s = Fmt.time.string(from: parsed.startDate)
+        let e = Fmt.time.string(from: parsed.endDate)
+        return "\(dayText) \(s)–\(e)"
+    }
+
+    private func submit() {
+        guard let parsed = parsedDraft else { return }
+        let target = targetCalendar
+        let preview = previewLabel(for: parsed)
+        draft = ""
+        calendar.addEvent(parsed, calendarID: target.id, spec: spec) { created in
+            let range = CalendarTimelineBuilder.dateRange(days: calendar.rangeDays, referenceDate: now)
+            let visibleNow = created.startDate < range.end && created.endDate >= range.start
+            let hint = visibleNow
+                ? ""
+                : L.s("（切到 3天/7天 可见）", " (switch to 3d/7d to view)")
+            showFeedback(
+                L.s("已添加到「\(target.title)」· \(preview)\(hint)", "Added to “\(target.title)” · \(preview)\(hint)"),
+                color: Color(hex: target.colorHex) ?? accent
+            )
+        }
+    }
+
+    private func showFeedback(_ text: String, color: Color) {
+        feedbackTask?.cancel()
+        withAnimation(.easeOut(duration: 0.14)) {
+            feedback = (text: text, color: color)
+        }
+        feedbackTask = Task {
+            try? await Task.sleep(for: .milliseconds(1600))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                feedback = nil
+            }
+        }
     }
 }
 

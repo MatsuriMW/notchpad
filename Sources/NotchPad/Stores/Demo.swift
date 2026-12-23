@@ -332,10 +332,10 @@ final class DemoCalendar: CalendarBackend {
         CalendarSourceInfo(id: "cal-work", title: L.s("工作", "Work"), accountTitle: "iCloud", colorHex: "#E879F9"),
         CalendarSourceInfo(id: "cal-personal", title: L.s("个人", "Personal"), accountTitle: "iCloud", colorHex: "#38BDF8"),
         CalendarSourceInfo(id: "cal-family", title: L.s("家庭", "Family"), accountTitle: "iCloud", colorHex: "#4ADE80"),
-        CalendarSourceInfo(id: "cal-holiday", title: L.s("中国大陆节假日", "China Holidays"), accountTitle: L.s("订阅", "Subscribed"), colorHex: "#FB923C", isSubscribed: true),
+        CalendarSourceInfo(id: "cal-holiday", title: L.s("中国大陆节假日", "China Holidays"), accountTitle: L.s("订阅", "Subscribed"), colorHex: "#FB923C", isSubscribed: true, isWritable: false),
     ]
 
-    private let events: [CalendarEvent] = {
+    private var events: [CalendarEvent] = {
         let cal = Calendar.current
         let now = Date()
         let today = cal.startOfDay(for: now)
@@ -440,6 +440,30 @@ final class DemoCalendar: CalendarBackend {
         return events.filter { ev in
             matchedIDs.contains(ev.calendarID) && ev.startDate < end && ev.endDate > start
         }
+    }
+
+    func addEvent(_ draft: CalendarEventDraft, calendarID: String?) async -> Result<CalendarEvent, BackendError> {
+        let target = calendars.first { $0.id == calendarID } ?? calendars.first(where: \.isWritable)
+        guard let target else {
+            return .failure(BackendError(message: L.s("没有可写的日历分类", "No writable calendar")))
+        }
+        guard target.isWritable else {
+            return .failure(BackendError(message: L.s("「\(target.title)」是只读日历，无法添加事件", "“\(target.title)” is read-only")))
+        }
+        let id = "demo-new-\(UUID().uuidString)"
+        let created = CalendarEvent(
+            id: id,
+            eventIdentifier: id,
+            title: draft.title,
+            startDate: draft.startDate,
+            endDate: draft.endDate,
+            isAllDay: draft.isAllDay,
+            calendarID: target.id,
+            calendarTitle: target.title,
+            calendarColorHex: target.colorHex
+        )
+        events.append(created)
+        return .success(created)
     }
 
     func openEvent(_ event: CalendarEvent) {}

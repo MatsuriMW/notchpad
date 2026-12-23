@@ -10,6 +10,7 @@ final class CalendarState: ObservableObject {
     @Published private(set) var availableCalendars: [CalendarSourceInfo] = []
     @Published private(set) var events: [CalendarEvent] = []
     @Published private(set) var state: SourceState = .idle
+    @Published var writeNotice: String?
     @Published var selectedCalendarID: String?
     @Published var rangeDays: Int {
         didSet {
@@ -156,6 +157,40 @@ final class CalendarState: ObservableObject {
     func trackedCalendars(for spec: TabSpec?) -> [CalendarSourceInfo] {
         guard let spec else { return [] }
         return CalendarTimelineBuilder.filterCalendars(availableCalendars, selectedSelectors: spec.resolvedCalendarSelectors)
+    }
+
+    func writableTrackedCalendars(for spec: TabSpec?) -> [CalendarSourceInfo] {
+        trackedCalendars(for: spec).filter(\.isWritable)
+    }
+
+    func addEvent(
+        _ draft: CalendarEventDraft,
+        calendarID: String?,
+        spec: TabSpec?,
+        onSuccess: ((CalendarEvent) -> Void)? = nil
+    ) {
+        writeNotice = nil
+        Task {
+            switch await backend.addEvent(draft, calendarID: calendarID) {
+            case .success(let created):
+                let range = CalendarTimelineBuilder.dateRange(days: rangeDays)
+                let inRange = created.startDate < range.end && created.endDate >= range.start
+                let matchesFilter = selectedCalendarID == nil || selectedCalendarID == created.calendarID
+                if inRange && matchesFilter {
+                    withAnimation(.snappy) {
+                        var next = events
+                        next.removeAll { $0.id == created.id }
+                        next.append(created)
+                        next.sort { $0.startDate < $1.startDate }
+                        events = next
+                    }
+                }
+                refresh(spec: spec, force: true)
+                onSuccess?(created)
+            case .failure(let err):
+                writeNotice = err.message
+            }
+        }
     }
 
     func unmatchedSelectors(for spec: TabSpec?) -> [String] {

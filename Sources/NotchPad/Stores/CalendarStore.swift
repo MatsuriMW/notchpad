@@ -42,7 +42,8 @@ final class CalendarStore: CalendarBackend {
                     title: cal.title,
                     accountTitle: cal.source?.title ?? "",
                     colorHex: hexString(from: cal.cgColor),
-                    isSubscribed: cal.type == .subscription
+                    isSubscribed: cal.type == .subscription,
+                    isWritable: cal.allowsContentModifications
                 )
             }
             .sorted { lhs, rhs in
@@ -64,29 +65,65 @@ final class CalendarStore: CalendarBackend {
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: ekCalendars)
         let rawEvents = store.events(matching: predicate)
         return rawEvents.map { ev in
-            let occStart = Int(ev.startDate.timeIntervalSince1970)
-            let safeNotes = ev.notes?
-                .split(whereSeparator: \.isNewline)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .first(where: { !$0.isEmpty })
-                .map { String($0.prefix(120)) }
-            return CalendarEvent(
-                id: "\(ev.calendarItemIdentifier)::\(occStart)",
-                eventIdentifier: ev.eventIdentifier ?? ev.calendarItemIdentifier,
-                title: (ev.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? L.s("（无标题）", "(No Title)")
-                    : ev.title,
-                startDate: ev.startDate,
-                endDate: ev.endDate,
-                isAllDay: ev.isAllDay,
-                calendarID: ev.calendar.calendarIdentifier,
-                calendarTitle: ev.calendar.title,
-                calendarColorHex: hexString(from: ev.calendar.cgColor),
-                location: ev.location?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
-                urlString: ev.url?.absoluteString,
-                notesPreview: safeNotes
-            )
+            mapEvent(ev)
         }
+    }
+
+    func addEvent(_ draft: CalendarEventDraft, calendarID: String?) async -> Result<CalendarEvent, BackendError> {
+        guard authorized else {
+            return .failure(BackendError(message: L.s("尚未授权写入 macOS 日历", "Calendar access not granted"), denied: true))
+        }
+        let targetCalendar: EKCalendar?
+        if let calendarID {
+            targetCalendar = store.calendar(withIdentifier: calendarID)
+        } else {
+            targetCalendar = store.defaultCalendarForNewEvents
+        }
+        guard let cal = targetCalendar else {
+            return .failure(BackendError(message: L.s("找不到目标日历分类", "Target calendar not found")))
+        }
+        guard cal.allowsContentModifications else {
+            return .failure(BackendError(message: L.s("「\(cal.title)」是只读日历，无法添加事件", "“\(cal.title)” is read-only")))
+        }
+
+        let ev = EKEvent(eventStore: store)
+        ev.title = draft.title
+        ev.isAllDay = draft.isAllDay
+        ev.startDate = draft.startDate
+        ev.endDate = draft.endDate
+        ev.calendar = cal
+
+        do {
+            try store.save(ev, span: .thisEvent, commit: true)
+            return .success(mapEvent(ev))
+        } catch {
+            return .failure(BackendError(message: L.s("保存日程失败：\(error.localizedDescription)", "Couldn't save event: \(error.localizedDescription)")))
+        }
+    }
+
+    private func mapEvent(_ ev: EKEvent) -> CalendarEvent {
+        let occStart = Int(ev.startDate.timeIntervalSince1970)
+        let safeNotes = ev.notes?
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first(where: { !$0.isEmpty })
+            .map { String($0.prefix(120)) }
+        return CalendarEvent(
+            id: "\(ev.calendarItemIdentifier)::\(occStart)",
+            eventIdentifier: ev.eventIdentifier ?? ev.calendarItemIdentifier,
+            title: (ev.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? L.s("（无标题）", "(No Title)")
+                : ev.title,
+            startDate: ev.startDate,
+            endDate: ev.endDate,
+            isAllDay: ev.isAllDay,
+            calendarID: ev.calendar.calendarIdentifier,
+            calendarTitle: ev.calendar.title,
+            calendarColorHex: hexString(from: ev.calendar.cgColor),
+            location: ev.location?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            urlString: ev.url?.absoluteString,
+            notesPreview: safeNotes
+        )
     }
 
     func openEvent(_ event: CalendarEvent) {

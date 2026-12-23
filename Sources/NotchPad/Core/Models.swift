@@ -210,5 +210,6 @@ protocol CalendarBackend: AnyObject {
     func start(onChange: @escaping () -> Void) async -> SourceState
     func availableCalendars() -> [CalendarSourceInfo]
     func fetchEvents(calendarSelectors: [String], start: Date, end: Date) async -> [CalendarEvent]
+    func addEvent(_ draft: CalendarEventDraft, calendarID: String?) async -> Result<CalendarEvent, BackendError>
     func openEvent(_ event: CalendarEvent)
 }
