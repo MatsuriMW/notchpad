@@ -2,7 +2,7 @@
 
 # 配置说明
 
-配置文件在 `~/Library/Application Support/NotchPad/config.json`。最方便的打开方式：点面板右上角 **⋯ › 编辑配置文件**。
+配置文件在 `~/Library/Application Support/NotchPad/config.json`。最方便的打开方式：点面板右上角齿轮进入设置后点 **编辑 config.json…**，或点 **⋯ › 编辑配置文件**。
 
 改完保存，下次展开刘海就生效。如果写错了，面板顶上会出现一行黄字说明哪里有问题，同时先用默认配置顶着，不会丢数据。
 
@@ -13,23 +13,74 @@
 ```json
 {
   "language": "zh",
+  "obsidian": { ... },
   "tabs": [ ... ],
-  "panel": { "width": 560, "height": 420 }
+  "panel": { "width": 740, "height": 460 }
 }
 ```
 
-- `language`（可以不写）：界面语言，`"zh"` 或 `"en"`。不写就跟系统语言走。系统是英文但想用中文界面，就写 `"zh"`；也可以在 **⋯ › 界面语言** 里切换，会自动重启。
-- `tabs`：从左到右的几个 tab，最多 5 个。
-- `panel`（可以不写）：展开后面板的宽和高，单位是点。默认 560 × 420。
+- `language`（可选）：界面语言，`"zh"` 或 `"en"`。不写就跟系统语言走；也可以在内置设置或 **⋯ › 界面语言** 里切换，会自动重启。
+- `obsidian`（可选）：Obsidian 日记任务抓取配置，供 `todo` 和 `done` 模块使用。
+- `tabs`：从左到右的模块 tab，最多 **8** 个，且至少保留 **1** 个启用（可在内置设置里上下移动顺序和开关）。
+- `panel`（可选）：展开后面板的宽和高，单位是点。默认 **`740 × 460`**。
+
+## Obsidian 日记配置 `obsidian`
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `vault` | （必填） | Vault 根目录路径，支持 `~`（例如 `"~/Documents/MyVault"`） |
+| `diaryFolder` | `"日记"` | 日记目录路径（相对于 `vault`） |
+| `dateFormat` | `"YYYY_MM_DD"` | 日记文件名日期格式（支持 `YYYY` / `MM` / `DD`） |
+| `days` | `1` | 默认回溯最近几天（`1` 表示仅今天） |
+| `dayPresets` | `[1, 3, 7]` | 面板上可快速切换的天数档位 |
+| `openKeywords` | 无 | 额外补充的未完成任务关键词 |
+| `doneKeywords` | 无 | 额外补充的已完成任务关键词 |
+| `readLogseqTasksConfig` | `true` | 是否自动合并 `.obsidian/plugins/logseq-style-tasks/data.json` 中的关键词 |
+
+> 读取日记时按文件修改时间（`mtime`）做增量解析缓存，不会高频轮询；自动过滤 `🤖` AI 日志及其子行和 `<!-- ad-turn:` 标记。
 
 ## 每个 tab 都有的字段
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `type` | ✓ | 积木类型：`pipeline`（流水线）、`sections`（分段清单）、`jots`（速记） |
+| `type` | ✓ | 积木类型：`todo`、`github`、`done`、`pipeline`、`sections`、`jots` |
 | `title` | ✓ | tab 上显示的名字，越短越好 |
-| `color` | | 这个 tab 的颜色，比如 `"#42FF8C"`。不写就按顺序用默认的几个荧光色 |
+| `enabled` | | 是否启用，默认 `true`。在内置设置里关闭后会写成 `false` |
+| `color` | | 这个 tab 的强调色，比如 `"#42FF8C"`。不写就按顺序用默认荧光色 |
 | `placeholder` | | 输入框里的提示文字 |
+
+## 统一待办 `todo`
+
+合并 Obsidian 最近 N 天日记的非 AI 任务与 Apple 提醒事项。支持本地置顶（保存在 `~/Library/Application Support/NotchPad/pinned-todos.json`）和 `A / B / C` 优先级（Obsidian `[#A/#B/#C]` ↔ 提醒事项优先级 `1 / 5 / 9`），按 **置顶 → A → B → C → 普通** 排序。
+
+输入框支持双通道写入：`⏎` 追加到今日 Obsidian 日记；`⌘⏎` 写入 Apple 提醒事项。
+
+| 字段 | 说明 |
+|---|---|
+| `list` | 可选。单列表模式下对应的 Apple 提醒事项列表名 |
+| `sections` | 可选。多段提醒事项列表配置（每项为 `{ "title": "显示名", "list": "列表名", "color": "#FF61B3" }`） |
+| `pinned` | 可选。顶部只读 Markdown 置顶卡片，见下方说明 |
+
+## GitHub 追踪 `github`
+
+复用本机已登录的 `gh` CLI，通过单次合并 GraphQL 查询获取配置仓库的开放 PR 与 Issue，并缓存磁盘快照（`~/Library/Caches/NotchPad/github-snapshot.json`）实现启动秒显。
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `repos` | 无 | 要追踪的仓库数组，格式为 `["owner/repo", ...]` |
+| `ghPath` | 自动查找 | 可选。手动指定 `gh` 可执行文件路径 |
+| `refreshInterval` | `300` | 后台静默刷新间隔（秒），最低 `60` 秒 |
+| `hideBots` | `false` | 启动时是否默认隐藏 Bot 账号发起的 PR/Issue |
+
+> 禁用该 tab 后会同步停止后台轮询；面板内支持按仓库折叠、顶部筛选胶囊、隐藏 Bot 切换和手动 `↻` 刷新；右键或 `Control+Click` 条目直达 PR/Issue 页面，右键仓库标题或筛选胶囊直达仓库主页。
+
+## 已完成汇总 `done`
+
+按天聚合近期 Obsidian 非 AI `DONE` 任务与 Apple 提醒事项完成项，支持撤销完成、内联编辑、双链跳转与删除。
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `days` | 跟随 `obsidian.days` | 默认展示最近几天的已完成事项 |
 
 ## 流水线 `pipeline`
 
@@ -39,23 +90,24 @@
 |---|---|
 | `stages` | 从上到下的几段，每段是 `{ "title": "显示名", "list": "提醒事项里的列表名" }`。`list` 不写就和 `title` 一样 |
 | `doneTitle` | 「完成」那一段叫什么，比如 `"已拍"`。只显示最近 10 条，旁边写着本月完成了几条 |
+| `showDone` | 布尔值，默认 `true`。设为 `false` 可隐藏底部的完成区 |
 
 在提醒事项里，每一段是一个列表，「完成」就是勾掉。所以在手机上把一条从「选题」列表移到「待拍」列表，刘海里它也会跟着换段。
 
 ## 分段清单 `sections`
 
-几段并列的待办。点圆圈勾掉，勾掉的沉到这一段下面，只显示今天勾掉的。
+几段并列的 Apple 提醒事项待办。点圆圈勾掉，勾掉的沉到这一段下面，只显示今天勾掉的。
 
 | 字段 | 说明 |
 |---|---|
 | `sections` | 几段，每段是 `{ "title": "显示名", "list": "列表名", "color": "#FF61B3" }`。`list`、`color` 都可以不写 |
-| `pinned` | 可以不写。置顶卡片，见下面 |
+| `pinned` | 可选。置顶卡片，见下面 |
 
 只有一段时，不显示段落标题，看起来就是一个普通的待办清单。
 
 ### 置顶卡片 `pinned`
 
-在清单顶上显示一个 Markdown 文件里某个标题下面的列表，只读，从不写入。
+在 `todo` 或 `sections` 顶上显示一个 Markdown 文件里某个标题下面的列表，只读，从不写入。
 
 | 字段 | 说明 |
 |---|---|
@@ -89,32 +141,62 @@
 - **列表不存在会自动建**，建在提醒事项的默认账户里（一般是 iCloud）。
 - **改列表名要两边一起改**：先在「提醒事项」里把列表改名，再改配置里的 `list`。只改配置的话，会新建一个空列表，原来的条目还留在旧列表里。
 - 不同 tab 可以用同一个列表。
-- 想恢复：**⋯ › 换一套预设** 会把现在的配置备份成 `config.backup.json`，再换成预设。
+- 切换预设（**设置 › 切换预设** 或 **⋯ › 换一套预设**）会把现在的配置备份成 `config.backup.json`。
 
-## 例子
+## 完整示例
 
-**读书流水线**：
+包含 Obsidian 统一待办、GitHub PR & Issue、流水线与 Done 汇总：
 
 ```json
 {
-  "type": "pipeline",
-  "title": "读书",
-  "color": "#FFCC47",
-  "placeholder": "想读的书，回车保存",
-  "stages": [
-    { "title": "想读", "list": "书单·想读" },
-    { "title": "在读", "list": "书单·在读" }
-  ],
-  "doneTitle": "读完"
-}
-```
-
-**置顶卡片读 Obsidian 里的目标文件**：
-
-```json
-"pinned": {
-  "title": "本月重点",
-  "file": "~/Documents/我的库/目标.md",
-  "heading": "月度目标"
+  "language": "zh",
+  "panel": { "width": 740, "height": 460 },
+  "obsidian": {
+    "vault": "~/Documents/MyVault",
+    "diaryFolder": "日记",
+    "dateFormat": "YYYY_MM_DD",
+    "days": 1,
+    "dayPresets": [1, 3, 7],
+    "readLogseqTasksConfig": true
+  },
+  "tabs": [
+    {
+      "type": "todo",
+      "title": "Todo",
+      "color": "#FF61B3",
+      "list": "待办",
+      "pinned": {
+        "title": "本月重点",
+        "file": "~/Documents/MyVault/goals.md",
+        "heading": "本月重点"
+      }
+    },
+    {
+      "type": "github",
+      "title": "PR & Issue",
+      "color": "#4DD9FF",
+      "repos": ["owner/repo-a", "owner/repo-b"],
+      "refreshInterval": 300,
+      "hideBots": false
+    },
+    {
+      "type": "pipeline",
+      "title": "Ideas",
+      "color": "#42FF8C",
+      "placeholder": "新选题，回车保存",
+      "stages": [
+        { "title": "选题", "list": "选题" },
+        { "title": "待拍", "list": "待拍" }
+      ],
+      "doneTitle": "已拍",
+      "showDone": false
+    },
+    {
+      "type": "done",
+      "title": "Done",
+      "color": "#FFCC47",
+      "days": 3
+    }
+  ]
 }
 ```

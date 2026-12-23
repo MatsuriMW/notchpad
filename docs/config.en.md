@@ -2,7 +2,7 @@
 
 # Configuration
 
-The config file lives at `~/Library/Application Support/NotchPad/config.json`. The easiest way to open it: **⋯ › Edit Config…** in the panel's top-right corner.
+The config file lives at `~/Library/Application Support/NotchPad/config.json`. The easiest way to open it: click the gear icon and choose **Edit config.json…**, or use **⋯ › Edit Config…** in the panel's top-right corner.
 
 Save your changes and the next hover picks them up. If something is wrong, a yellow line at the top of the panel says what, and NotchPad falls back to the default config in the meantime — nothing is lost.
 
@@ -13,25 +13,76 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 ```json
 {
   "language": "en",
+  "obsidian": { ... },
   "tabs": [ ... ],
-  "panel": { "width": 560, "height": 420 }
+  "panel": { "width": 740, "height": 460 }
 }
 ```
 
-- `language` (optional): UI language, `"zh"` or `"en"`. Follows the system when absent. You can also switch it under **⋯ › Language**, which relaunches the app.
-- `tabs`: the tabs from left to right, up to 5.
-- `panel` (optional): size of the open panel in points. Default 560 × 420.
+- `language` (optional): UI language, `"zh"` or `"en"`. Follows the system when absent. You can also switch it in Settings or under **⋯ › Language**, which relaunches the app.
+- `obsidian` (optional): Obsidian daily note task settings used by `todo` and `done` tabs.
+- `tabs`: tabs from left to right, up to **8** (at least **1** remains enabled; reorder and toggle them in Settings).
+- `panel` (optional): size of the open panel in points. Default **`740 × 460`**.
+
+## Obsidian daily notes `obsidian`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `vault` | (required) | Vault root path; supports `~` (e.g. `"~/Documents/MyVault"`) |
+| `diaryFolder` | `"日记"` | Daily notes folder relative to `vault` |
+| `dateFormat` | `"YYYY_MM_DD"` | Filename date pattern (supports `YYYY` / `MM` / `DD`) |
+| `days` | `1` | Default lookback window in days (`1` = today only) |
+| `dayPresets` | `[1, 3, 7]` | Quick switcher buttons shown in the panel |
+| `openKeywords` | none | Extra task keywords treated as open |
+| `doneKeywords` | none | Extra task keywords treated as done |
+| `readLogseqTasksConfig` | `true` | Automatically merge keywords from `.obsidian/plugins/logseq-style-tasks/data.json` |
+
+> Files are cached and parsed incrementally by modification time (`mtime`), with no busy background polling. Entries marked with `🤖` (and their child lines) and `<!-- ad-turn:` markers are automatically excluded.
 
 ## Fields every tab has
 
 | Field | Required | Meaning |
 |---|---|---|
-| `type` | ✓ | `pipeline`, `sections` or `jots` |
+| `type` | ✓ | `todo`, `github`, `done`, `pipeline`, `sections`, or `jots` |
 | `title` | ✓ | Shown on the tab — keep it short |
-| `color` | | Accent color, e.g. `"#42FF8C"`. Defaults to a built-in neon palette |
+| `enabled` | | Defaults to `true`. Turning a tab off in Settings writes `false` |
+| `color` | | Accent color, e.g. `"#42FF8C"`. Defaults to the built-in neon palette |
 | `placeholder` | | Hint text in the input field |
 
-## Pipeline
+## Unified Todo `todo`
+
+Merges non-AI tasks from your last N days of Obsidian daily notes with Apple Reminders. Local pins live in `~/Library/Application Support/NotchPad/pinned-todos.json`, and `A / B / C` priority maps both ways between Obsidian `[#A/#B/#C]` and Reminders priority `1 / 5 / 9`. Items sort **Pinned → A → B → C → Normal**.
+
+The input field supports dual-channel capture: `⏎` appends to today's Obsidian daily note; `⌘⏎` saves to Apple Reminders.
+
+| Field | Meaning |
+|---|---|
+| `list` | Optional. Single Apple Reminders list name |
+| `sections` | Optional. Multiple Reminders sections, each `{ "title": "Shown name", "list": "List name", "color": "#FF61B3" }` |
+| `pinned` | Optional read-only Markdown pinned card, see below |
+
+## GitHub PR & Issue `github`
+
+Reuses your local signed-in `gh` CLI to fetch open PRs and issues across configured repos in one batched GraphQL query. Snapshots are cached at `~/Library/Caches/NotchPad/github-snapshot.json` for instant startup.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `repos` | none | List of repos to track, formatted as `["owner/repo", ...]` |
+| `ghPath` | auto-detected | Optional explicit path to the `gh` executable |
+| `refreshInterval` | `300` | Background refresh interval in seconds (minimum `60`) |
+| `hideBots` | `false` | Whether to hide bot-authored PRs/issues by default |
+
+> Disabling the tab stops background polling immediately. Right-click or `Control+Click` an item to open its PR/Issue URL, or a repo header / filter pill to open the repository homepage.
+
+## Completed aggregate `done`
+
+Aggregates recent completed Obsidian non-AI `DONE` tasks and completed Apple Reminders grouped by day, with undo, inline editing, WikiLink navigation, and delete.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `days` | matches `obsidian.days` | Number of recent days to display |
+
+## Pipeline `pipeline`
 
 Stages you move items through, top to bottom; after the last stage comes "done". Click the circle to move an item to the next stage; click a done item to move it back.
 
@@ -39,12 +90,13 @@ Stages you move items through, top to bottom; after the last stage comes "done".
 |---|---|
 | `stages` | The stages, each `{ "title": "Shown name", "list": "Reminders list name" }`. `list` defaults to `title` |
 | `doneTitle` | Name of the done section, e.g. `"Filmed"`. Shows the last 10, plus how many were done this month |
+| `showDone` | Boolean, defaults to `true`. Set to `false` to hide the done section |
 
-In Reminders, each stage is a list and "done" means checked. So moving a reminder from one list to another on your iPhone moves it between stages here too.
+In Reminders, each stage is a list and "done" means checked. Moving a reminder between lists on your iPhone moves it between stages here too.
 
-## Sections
+## Sections `sections`
 
-Parallel checklists. Click the circle to check an item off; it sinks to the bottom of its section. Only items checked off today are shown.
+Parallel Apple Reminders checklists. Click the circle to check an item off; it sinks to the bottom of its section. Only items checked off today are shown.
 
 | Field | Meaning |
 |---|---|
@@ -53,13 +105,13 @@ Parallel checklists. Click the circle to check an item off; it sinks to the bott
 
 With a single section the header is hidden, so it looks like a plain to-do list.
 
-### Pinned card
+### Pinned card `pinned`
 
-Shows the bullet list under one heading of a Markdown file. Read-only — NotchPad never writes to it.
+Shows the bullet list under one heading of a Markdown file at the top of a `todo` or `sections` tab. Read-only — NotchPad never writes to it.
 
 | Field | Meaning |
 |---|---|
-| `file` | Path starting with `/` or `~` is absolute; anything else is next to config.json, e.g. `"goals.md"` |
+| `file` | Path starting with `/` or `~` is absolute; anything else is next to `config.json`, e.g. `"goals.md"` |
 | `heading` | Which heading to read, e.g. `"This Month"`. Any heading containing this text matches |
 | `title` | Name on the card; defaults to `heading` |
 
@@ -76,7 +128,7 @@ In the file:
 - Keep the year-month (`2026-10`) in the heading and the card will say "time to update" once the month is over.
 - If the file is inside an Obsidian vault, the ↗ button opens it in Obsidian.
 
-## Jots
+## Jots `jots`
 
 | Field | Meaning |
 |---|---|
@@ -89,32 +141,62 @@ Each jot is its own note; the first line becomes the note's title.
 - **Missing lists are created** in your default Reminders account (usually iCloud).
 - **Renaming a list: change both sides.** Rename it in Reminders first, then update `list` in the config. Changing only the config creates a new empty list and leaves your items in the old one.
 - Several tabs can share one list.
-- **⋯ › Switch Preset** backs up your current config to `config.backup.json` before replacing it.
+- **Switch Preset** (in Settings or **⋯**) backs up your current config to `config.backup.json` before replacing it.
 
-## Examples
+## Full example
 
-**A reading pipeline:**
+Combining Obsidian Todo, GitHub PR & Issue tracking, a Pipeline, and Done:
 
 ```json
 {
-  "type": "pipeline",
-  "title": "Books",
-  "color": "#FFCC47",
-  "placeholder": "A book to read — press Return",
-  "stages": [
-    { "title": "To Read", "list": "Books · To Read" },
-    { "title": "Reading", "list": "Books · Reading" }
-  ],
-  "doneTitle": "Finished"
-}
-```
-
-**A pinned card reading goals from an Obsidian vault:**
-
-```json
-"pinned": {
-  "title": "This Month",
-  "file": "~/Documents/MyVault/Goals.md",
-  "heading": "Monthly Goals"
+  "language": "en",
+  "panel": { "width": 740, "height": 460 },
+  "obsidian": {
+    "vault": "~/Documents/MyVault",
+    "diaryFolder": "日记",
+    "dateFormat": "YYYY_MM_DD",
+    "days": 1,
+    "dayPresets": [1, 3, 7],
+    "readLogseqTasksConfig": true
+  },
+  "tabs": [
+    {
+      "type": "todo",
+      "title": "Todo",
+      "color": "#FF61B3",
+      "list": "To Do",
+      "pinned": {
+        "title": "This Month",
+        "file": "~/Documents/MyVault/goals.md",
+        "heading": "This Month"
+      }
+    },
+    {
+      "type": "github",
+      "title": "PR & Issue",
+      "color": "#4DD9FF",
+      "repos": ["owner/repo-a", "owner/repo-b"],
+      "refreshInterval": 300,
+      "hideBots": false
+    },
+    {
+      "type": "pipeline",
+      "title": "Ideas",
+      "color": "#42FF8C",
+      "placeholder": "New idea — press Return",
+      "stages": [
+        { "title": "Ideas", "list": "Content Ideas" },
+        { "title": "Ready to Film", "list": "Ready to Film" }
+      ],
+      "doneTitle": "Filmed",
+      "showDone": false
+    },
+    {
+      "type": "done",
+      "title": "Done",
+      "color": "#FFCC47",
+      "days": 3
+    }
+  ]
 }
 ```
