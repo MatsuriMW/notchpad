@@ -12,7 +12,7 @@ enum Snapshot {
         model.expanded = true
         Task {
             try? await Task.sleep(for: .milliseconds(500))
-            for (i, tab) in model.config.tabs.enumerated() {
+            for (i, tab) in model.visibleTabs.enumerated() {
                 model.tabIndex = i
                 try? await Task.sleep(for: .milliseconds(350))
                 let view = Backdrop(model: model, geometry: g).frame(width: canvas.width, height: canvas.height)

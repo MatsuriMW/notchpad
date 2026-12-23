@@ -83,6 +83,172 @@ final class ObsidianDiaryStore: ObsidianBackend {
             }
         }
 
+        func setPriority(task: ObsidianTask, priority: TaskPriority?) -> Result<ObsidianTask, ObsidianWriteError> {
+            let url = URL(fileURLWithPath: task.filePath)
+            let text: String
+            do {
+                text = try String(contentsOf: url, encoding: .utf8)
+            } catch {
+                return .failure(.fileUnreadable(error.localizedDescription))
+            }
+
+            switch ObsidianTaskParser.setPriority(
+                in: text,
+                lineIndex: task.lineIndex,
+                expectedRawLine: task.rawLine,
+                priority: priority
+            ) {
+            case .failure(let err):
+                return .failure(err)
+            case .success(let updated):
+                do {
+                    try updated.updatedText.write(to: url, atomically: true, encoding: .utf8)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                entries.removeValue(forKey: task.filePath)
+                var copy = task
+                copy.priority = priority
+                copy.rawLine = updated.updatedLine
+                return .success(copy)
+            }
+        }
+
+        func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?) -> Result<ObsidianTask, ObsidianWriteError> {
+            let fm = FileManager.default
+            let vault = spec.resolvedVaultPath
+            guard fm.fileExists(atPath: vault) else {
+                return .failure(.writeFailed(L.s("找不到 Obsidian 库：\(vault)", "Can't find Obsidian vault: \(vault)")))
+            }
+            guard let today = ObsidianTaskParser.diaryPaths(
+                vaultPath: vault,
+                diaryFolder: spec.resolvedDiaryFolder,
+                dateFormat: spec.resolvedDateFormat,
+                days: 1
+            ).first else {
+                return .failure(.writeFailed(L.s("无法解析今日日记路径", "Couldn't resolve today's diary path")))
+            }
+
+            let url = URL(fileURLWithPath: today.path)
+            let dirURL = url.deletingLastPathComponent()
+            let existingText: String
+            if fm.fileExists(atPath: today.path) {
+                do {
+                    existingText = try String(contentsOf: url, encoding: .utf8)
+                } catch {
+                    return .failure(.fileUnreadable(error.localizedDescription))
+                }
+            } else {
+                do {
+                    try fm.createDirectory(at: dirURL, withIntermediateDirectories: true)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                existingText = ""
+            }
+
+            switch ObsidianTaskParser.appendTask(to: existingText, title: title, priority: priority) {
+            case .failure(let err):
+                return .failure(err)
+            case .success(let appended):
+                do {
+                    try appended.updatedText.write(to: url, atomically: true, encoding: .utf8)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                entries.removeValue(forKey: today.path)
+                let keywords = resolveKeywords(spec: spec, fm: fm)
+                let parsed = ObsidianTaskParser.parse(
+                    text: appended.updatedText,
+                    filePath: today.path,
+                    day: today.date,
+                    dayKey: today.dayKey,
+                    keywords: keywords
+                )
+                if let created = parsed.first(where: { $0.lineIndex == appended.insertedLineIndex }) {
+                    return .success(created)
+                }
+                let fallbackTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .success(ObsidianTask(
+                    id: "\(today.path):\(appended.insertedLineIndex)",
+                    filePath: today.path,
+                    fileName: url.lastPathComponent,
+                    day: today.date,
+                    dayKey: today.dayKey,
+                    lineIndex: appended.insertedLineIndex,
+                    keyword: "TODO",
+                    isCheckbox: false,
+                    isDone: false,
+                    priority: priority,
+                    title: ObsidianTaskParser.cleanDisplayTitle(fallbackTitle),
+                    rawTitle: ObsidianTaskParser.cleanEditableTitle(fallbackTitle),
+                    childLineCount: 0,
+                    timePrefix: nil,
+                    rawLine: appended.insertedLine
+                ))
+            }
+        }
+
+        func updateTitle(task: ObsidianTask, newTitle: String) -> Result<ObsidianTask, ObsidianWriteError> {
+            let url = URL(fileURLWithPath: task.filePath)
+            let text: String
+            do {
+                text = try String(contentsOf: url, encoding: .utf8)
+            } catch {
+                return .failure(.fileUnreadable(error.localizedDescription))
+            }
+
+            switch ObsidianTaskParser.updateTitle(
+                in: text,
+                lineIndex: task.lineIndex,
+                expectedRawLine: task.rawLine,
+                newTitle: newTitle
+            ) {
+            case .failure(let err):
+                return .failure(err)
+            case .success(let updated):
+                do {
+                    try updated.updatedText.write(to: url, atomically: true, encoding: .utf8)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                entries.removeValue(forKey: task.filePath)
+                var copy = task
+                copy.title = updated.cleanTitle
+                copy.rawTitle = updated.rawTitle
+                copy.rawLine = updated.updatedLine
+                return .success(copy)
+            }
+        }
+
+        func delete(task: ObsidianTask, includeChildren: Bool) -> Result<Void, ObsidianWriteError> {
+            let url = URL(fileURLWithPath: task.filePath)
+            let text: String
+            do {
+                text = try String(contentsOf: url, encoding: .utf8)
+            } catch {
+                return .failure(.fileUnreadable(error.localizedDescription))
+            }
+
+            switch ObsidianTaskParser.deleteLine(
+                in: text,
+                lineIndex: task.lineIndex,
+                expectedRawLine: task.rawLine,
+                includeChildren: includeChildren
+            ) {
+            case .failure(let err):
+                return .failure(err)
+            case .success(let deleted):
+                do {
+                    try deleted.updatedText.write(to: url, atomically: true, encoding: .utf8)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                entries.removeValue(forKey: task.filePath)
+                return .success(())
+            }
+        }
+
         private func resolveKeywords(spec: ObsidianSpec, fm: FileManager) -> ObsidianKeywordConfig {
             let vault = spec.resolvedVaultPath
             var cfg = ObsidianKeywordConfig.default
@@ -119,11 +285,44 @@ final class ObsidianDiaryStore: ObsidianBackend {
         await cache.toggleDone(task: task, restoreKeyword: restoreKeyword)
     }
 
+    func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {
+        await cache.setPriority(task: task, priority: priority)
+    }
+
+    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {
+        await cache.appendTask(spec: spec, title: title, priority: priority)
+    }
+
+    func updateTitle(task: ObsidianTask, newTitle: String) async -> Result<ObsidianTask, ObsidianWriteError> {
+        await cache.updateTitle(task: task, newTitle: newTitle)
+    }
+
+    func delete(task: ObsidianTask, includeChildren: Bool) async -> Result<Void, ObsidianWriteError> {
+        await cache.delete(task: task, includeChildren: includeChildren)
+    }
+
     func open(filePath: String) {
         var components = URLComponents()
         components.scheme = "obsidian"
         components.host = "open"
         components.queryItems = [URLQueryItem(name: "path", value: filePath)]
+        if let url = components.url {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openWikiLink(_ link: WikiLink, vaultPath: String) {
+        let target = link.obsidianTarget
+        guard !target.isEmpty else { return }
+        let expandedVault = NSString(string: vaultPath).expandingTildeInPath
+        let vaultName = URL(fileURLWithPath: expandedVault, isDirectory: true).lastPathComponent
+        var components = URLComponents()
+        components.scheme = "obsidian"
+        components.host = "open"
+        components.queryItems = [
+            URLQueryItem(name: "vault", value: vaultName),
+            URLQueryItem(name: "file", value: target),
+        ]
         if let url = components.url {
             NSWorkspace.shared.open(url)
         }

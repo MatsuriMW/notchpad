@@ -86,18 +86,22 @@ struct PanelContent: View {
             }
 
             Group {
-                let tab = model.tab
-                let i = min(model.tabIndex, model.config.tabs.count - 1)
-                switch tab.type {
-                case .todo: TodoTabView(model: model, spec: tab, index: i)
-                case .github: GitHubTabView(model: model, github: model.github, spec: tab, index: i)
-                case .pipeline: PipelineView(model: model, reminders: model.reminders, spec: tab, index: i)
-                case .sections: SectionsView(model: model, spec: tab, index: i)
-                case .done: DoneTabView(model: model, obsidian: model.obsidian, reminders: model.reminders, spec: tab, index: i)
-                case .jots: JotsView(model: model, notes: model.notes, spec: tab, index: i)
+                if model.showingSettings {
+                    SettingsView(model: model)
+                } else {
+                    let tab = model.tab
+                    let i = min(model.tabIndex, max(0, model.visibleTabs.count - 1))
+                    switch tab.type {
+                    case .todo: TodoTabView(model: model, spec: tab, index: i)
+                    case .github: GitHubTabView(model: model, github: model.github, spec: tab, index: i)
+                    case .pipeline: PipelineView(model: model, reminders: model.reminders, spec: tab, index: i)
+                    case .sections: SectionsView(model: model, spec: tab, index: i)
+                    case .done: DoneTabView(model: model, obsidian: model.obsidian, reminders: model.reminders, spec: tab, index: i)
+                    case .jots: JotsView(model: model, notes: model.notes, spec: tab, index: i)
+                    }
                 }
             }
-            .id(model.tabIndex)
+            .id(model.showingSettings ? -1 : model.tabIndex)
             .padding(.horizontal, inset + 10)
             .padding(.top, 10)
             .padding(.bottom, 14)
@@ -112,9 +116,12 @@ struct TabBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ForEach(Array(model.config.tabs.enumerated()), id: \.offset) { i, tab in
-                let on = model.tabIndex == i
-                Button { model.tabIndex = i } label: {
+            ForEach(Array(model.visibleTabs.enumerated()), id: \.offset) { i, tab in
+                let on = !model.showingSettings && model.tabIndex == i
+                Button {
+                    model.showingSettings = false
+                    model.tabIndex = i
+                } label: {
                     HStack(spacing: 4) {
                         Text(tab.title)
                             .font(.system(size: 12, weight: on ? .semibold : .regular))
@@ -138,7 +145,7 @@ private struct GitHubBadgeDot: View {
     @ObservedObject var github: GitHubState
 
     var body: some View {
-        if github.externalPRCount > 0 {
+        if github.attentionCount > 0 {
             Circle()
                 .fill(Theme.amber)
                 .frame(width: 5, height: 5)
@@ -147,15 +154,31 @@ private struct GitHubBadgeDot: View {
 }
 
 struct HeaderRight: View {
-    let model: AppModel
+    @ObservedObject var model: AppModel
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Text(Fmt.today.string(from: Date()))
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(Theme.dim)
                 .lineLimit(1)
+            Button {
+                model.endEdit(save: true)
+                model.showingSettings.toggle()
+            } label: {
+                Image(systemName: model.showingSettings ? "gearshape.fill" : "gearshape")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(model.showingSettings ? Theme.cyan : Theme.dim)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L.s("设置", "Settings"))
             Menu {
+                Button(L.s("设置…", "Settings…")) {
+                    model.endEdit(save: true)
+                    model.showingSettings = true
+                }
                 Button(L.s("刷新全部", "Refresh All")) { model.refreshAll() }
                 Button(L.s("编辑配置文件…", "Edit Config…")) { model.editConfig() }
                 Menu(L.s("换一套预设（当前配置会先备份）", "Switch Preset (current config is backed up)")) {

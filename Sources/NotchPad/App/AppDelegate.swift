@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = makeMainMenu()
 
         let model = AppModel(demo: args.contains("--demo"), preset: value("--preset"))
-        if let n = value("--tab").flatMap(Int.init), (1...model.config.tabs.count).contains(n) {
+        if let n = value("--tab").flatMap(Int.init), (1...model.visibleTabs.count).contains(n) {
             model.tabIndex = n - 1
         }
         if let dir = value("--snapshot") {

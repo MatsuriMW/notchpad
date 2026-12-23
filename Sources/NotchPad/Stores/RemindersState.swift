@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 /// 提醒事项领域状态：列表、授权、行内编辑、拖拽与 CRUD。
 @MainActor
@@ -14,6 +17,7 @@ final class RemindersState: ObservableObject {
 
     var onMakeKey: () -> Void = {}
     var onEditingChanged: (Bool) -> Void = { _ in }
+    var onBeginEdit: () -> Void = {}
     var planProvider: () -> [(name: String, color: Color, doneSince: Date)] = { [] }
 
     private let backend: TodoBackend
@@ -79,13 +83,23 @@ final class RemindersState: ObservableObject {
         return (Array(done.prefix(10)), done.filter { ($0.completed ?? .distantPast) >= monthStart }.count)
     }
 
-    func add(_ title: String, list: String) {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         Task {
-            guard let item = await backend.add(t, list: list) else { return }
+            guard let item = await backend.add(t, list: list, priority: priority) else { return }
             withAnimation(.snappy) { lists[list, default: []].insert(item, at: 0) }
         }
+    }
+
+    func setPriority(_ item: TodoItem, to priority: TaskPriority?) {
+        guard item.priority != priority else { return }
+        if let i = lists[item.list]?.firstIndex(where: { $0.id == item.id }) {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                lists[item.list]?[i].priority = priority
+            }
+        }
+        Task { await backend.setPriority(id: item.id, priority) }
     }
 
     func toggle(_ item: TodoItem) {
@@ -132,6 +146,7 @@ final class RemindersState: ObservableObject {
     }
 
     func beginEdit(_ item: TodoItem) {
+        onBeginEdit()
         endEdit(save: true)
         onMakeKey()
         editDraft = item.title
@@ -155,6 +170,10 @@ final class RemindersState: ObservableObject {
     }
 
     func delete(_ item: TodoItem) {
+        if editingItemID == item.id {
+            editingItemID = nil
+            onEditingChanged(false)
+        }
         withAnimation(.snappy) { lists[item.list]?.removeAll { $0.id == item.id } }
         Task { await backend.delete(id: item.id) }
     }

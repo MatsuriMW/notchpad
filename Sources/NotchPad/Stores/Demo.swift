@@ -68,10 +68,15 @@ final class DemoTodos: TodoBackend {
     init() {
         let now = Date()
         for (list, rows) in DemoData.todos {
-            data[list] = rows.map { title, minutesAgo, done in
-                TodoItem(id: UUID().uuidString, title: title, done: done,
-                         created: now.addingTimeInterval(-minutesAgo * 60),
-                         completed: done ? now.addingTimeInterval(-minutesAgo * 20) : nil, list: list)
+            data[list] = rows.enumerated().map { idx, row in
+                let (title, minutesAgo, done) = row
+                let priority: TaskPriority? = ((list == "待办" || list == "To Do") && !done)
+                    ? (idx == 0 ? .a : (idx == 1 ? .c : nil))
+                    : nil
+                return TodoItem(id: UUID().uuidString, title: title, done: done,
+                                created: now.addingTimeInterval(-minutesAgo * 60),
+                                completed: done ? now.addingTimeInterval(-minutesAgo * 20) : nil,
+                                list: list, priority: priority)
             }
         }
     }
@@ -81,8 +86,8 @@ final class DemoTodos: TodoBackend {
     func ensureLists(_ lists: [(name: String, color: Color)]) {}
     func items(list: String, doneSince: Date) async -> [TodoItem] { data[list] ?? [] }
 
-    func add(_ title: String, list: String) async -> TodoItem? {
-        let item = TodoItem(id: UUID().uuidString, title: title, done: false, created: Date(), completed: nil, list: list)
+    func add(_ title: String, list: String, priority: TaskPriority? = nil) async -> TodoItem? {
+        let item = TodoItem(id: UUID().uuidString, title: title, done: false, created: Date(), completed: nil, list: list, priority: priority)
         data[list, default: []].insert(item, at: 0)
         return item
     }
@@ -92,6 +97,14 @@ final class DemoTodos: TodoBackend {
             guard let i = data[key]?.firstIndex(where: { $0.id == id }) else { continue }
             data[key]?[i].done = done
             data[key]?[i].completed = done ? Date() : nil
+        }
+    }
+
+    func setPriority(id: String, _ priority: TaskPriority?) async {
+        for key in data.keys {
+            if let i = data[key]?.firstIndex(where: { $0.id == id }) {
+                data[key]?[i].priority = priority
+            }
         }
     }
 
@@ -148,17 +161,24 @@ final class DemoObsidian: ObsidianBackend {
         }
         return [
             ObsidianTask(id: "/demo/2026_12_23.md:12", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
-                         lineIndex: 12, keyword: "TODO", isCheckbox: false, isDone: false,
-                         title: L.s("洗澡", "Take a shower"), timePrefix: nil, rawLine: "- TODO 洗澡"),
+                         lineIndex: 12, keyword: "TODO", isCheckbox: false, isDone: false, priority: .b,
+                         title: L.s("洗澡", "Take a shower"), rawTitle: L.s("洗澡", "Take a shower"), timePrefix: nil, rawLine: "- TODO [#B] 洗澡"),
             ObsidianTask(id: "/demo/2026_12_23.md:13", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
-                         lineIndex: 13, keyword: "TODO", isCheckbox: false, isDone: false,
-                         title: L.s("录一个视频介绍 outline sidebar 口播稿子", "Record video introducing outline sidebar"), timePrefix: nil, rawLine: "- TODO ..."),
+                         lineIndex: 13, keyword: "TODO", isCheckbox: false, isDone: false, priority: .a,
+                         title: L.s("优化 刘海记 的编辑体验与 Outline Sidebar 双链展示", "Polish NotchPad editing and Outline Sidebar links"),
+                         rawTitle: L.s("优化 [[刘海记]] 的编辑体验与 [[outline sidebar|Outline Sidebar]] 双链展示", "Polish [[NotchPad]] editing and [[outline sidebar|Outline Sidebar]] links"),
+                         childLineCount: 2,
+                         timePrefix: nil, rawLine: "- TODO [#A] ..."),
             ObsidianTask(id: "/demo/2026_12_22.md:40", filePath: "/demo/2026_12_22.md", fileName: "2026_12_22.md", day: yesterday, dayKey: key(yesterday),
                          lineIndex: 40, keyword: "DONE", isCheckbox: false, isDone: true,
-                         title: L.s("整理 2026 做的项目的总结", "Summarize 2026 projects"), timePrefix: nil, rawLine: "- DONE ..."),
+                         title: L.s("整理 2026 做的项目的总结", "Summarize 2026 projects"),
+                         rawTitle: L.s("整理 2026 做的项目的 [[年度总结|总结]]", "Summarize 2026 [[Projects]]"),
+                         timePrefix: nil, rawLine: "- DONE ..."),
             ObsidianTask(id: "/demo/2026_12_21.md:424", filePath: "/demo/2026_12_21.md", fileName: "2026_12_21.md", day: twoDaysAgo, dayKey: key(twoDaysAgo),
                          lineIndex: 424, keyword: "TOREVIEW", isCheckbox: false, isDone: false,
-                         title: L.s("把 outline journal 的内置对话和 decision box 做进来", "Integrate inline chat and decision box"), timePrefix: nil, rawLine: "- TOREVIEW ..."),
+                         title: L.s("把 outline journal 的内置对话和 decision box 做进来", "Integrate inline chat and decision box"),
+                         rawTitle: L.s("把 [[outline journal]] 的内置对话和 decision box 做进来", "Integrate [[outline journal]] inline chat and decision box"),
+                         timePrefix: nil, rawLine: "- TOREVIEW ..."),
         ]
     }()
 
@@ -169,6 +189,34 @@ final class DemoObsidian: ObsidianBackend {
         return .success(tasks.filter { $0.day >= cutoff })
     }
 
+    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure(.writeFailed("待办内容不能为空")) }
+        let today = Calendar.current.startOfDay(for: Date())
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        let nextLine = (tasks.map(\.lineIndex).max() ?? 0) + 1
+        let prefix = priority.map { " \($0.logseqToken)" } ?? ""
+        let created = ObsidianTask(
+            id: "/demo/2026_12_23.md:\(nextLine)",
+            filePath: "/demo/2026_12_23.md",
+            fileName: "2026_12_23.md",
+            day: today,
+            dayKey: f.string(from: today),
+            lineIndex: nextLine,
+            keyword: "TODO",
+            isCheckbox: false,
+            isDone: false,
+            priority: priority,
+            title: ObsidianTaskParser.cleanDisplayTitle(trimmed),
+            rawTitle: ObsidianTaskParser.cleanEditableTitle(trimmed),
+            childLineCount: 0,
+            timePrefix: nil,
+            rawLine: "- TODO\(prefix) \(trimmed)"
+        )
+        tasks.insert(created, at: 0)
+        return .success(created)
+    }
+
     func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
         tasks[i].isDone.toggle()
@@ -176,7 +224,32 @@ final class DemoObsidian: ObsidianBackend {
         return .success(tasks[i])
     }
 
+    func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        tasks[i].priority = priority
+        return .success(tasks[i])
+    }
+
+    func updateTitle(task: ObsidianTask, newTitle: String) async -> Result<ObsidianTask, ObsidianWriteError> {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure(.writeFailed("标题不能为空")) }
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        tasks[i].title = ObsidianTaskParser.cleanDisplayTitle(trimmed)
+        tasks[i].rawTitle = ObsidianTaskParser.cleanEditableTitle(trimmed)
+        return .success(tasks[i])
+    }
+
+    func delete(task: ObsidianTask, includeChildren: Bool) async -> Result<Void, ObsidianWriteError> {
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        if tasks[i].childLineCount > 0 && !includeChildren {
+            return .failure(.hasChildren(tasks[i].childLineCount))
+        }
+        tasks.remove(at: i)
+        return .success(())
+    }
+
     func open(filePath: String) {}
+    func openWikiLink(_ link: WikiLink, vaultPath: String) {}
 }
 
 @MainActor
@@ -189,28 +262,56 @@ final class DemoGitHub: GitHubBackend {
                 title: "Keep scroll position after closing an inline backlink editor",
                 url: "https://github.com/MatsuriMW/roam-backlinks", author: "jasonjckn",
                 isExternal: true, isBot: false, isDraft: false, ciState: .success,
-                commentCount: 2, createdAt: now.addingTimeInterval(-3600 * 6), updatedAt: now.addingTimeInterval(-1800)
+                commentCount: 2, createdAt: now.addingTimeInterval(-3600 * 6), updatedAt: now.addingTimeInterval(-1800),
+                labels: ["bug"], reviewDecision: .reviewRequired, mergeable: .mergeable, reviewRequestedForViewer: true
             ),
             GitHubItem(
-                id: "own-1", repo: "MatsuriMW/goblin-translator", kind: .pr, number: 1,
+                id: "own-fail", repo: "MatsuriMW/goblin-translator", kind: .pr, number: 1,
                 title: "refactor: 哥布林语翻译器 Shift Left 下沉重构与评测门禁升级",
                 url: "https://github.com/MatsuriMW/goblin-translator/pull/1", author: "MatsuriMW",
+                isExternal: false, isBot: false, isDraft: false, ciState: .failure,
+                commentCount: 1, createdAt: now.addingTimeInterval(-900), updatedAt: now.addingTimeInterval(-600),
+                labels: ["refactor", "ci"], reviewDecision: .approved, mergeable: .mergeable
+            ),
+            GitHubItem(
+                id: "own-conflict", repo: "MatsuriMW/thread-studio", kind: .pr, number: 15,
+                title: "feat: 同步导出长图时保留引用块样式",
+                url: "https://github.com/MatsuriMW/thread-studio", author: "MatsuriMW",
                 isExternal: false, isBot: false, isDraft: false, ciState: .success,
-                commentCount: 1, createdAt: now.addingTimeInterval(-900), updatedAt: now.addingTimeInterval(-600)
+                commentCount: 3, createdAt: now.addingTimeInterval(-7200), updatedAt: now.addingTimeInterval(-2400),
+                labels: ["enhancement"], reviewDecision: .changesRequested, mergeable: .conflicting
             ),
             GitHubItem(
                 id: "bot-1", repo: "MatsuriMW/thread-studio", kind: .pr, number: 14,
                 title: "build(deps-dev): bump vitest from 5.1.2 to 5.1.3",
                 url: "https://github.com/MatsuriMW/thread-studio", author: "dependabot",
                 isExternal: true, isBot: true, isDraft: false, ciState: .pending,
-                commentCount: 0, createdAt: now.addingTimeInterval(-3600 * 12), updatedAt: now.addingTimeInterval(-3600 * 4)
+                commentCount: 0, createdAt: now.addingTimeInterval(-3600 * 12), updatedAt: now.addingTimeInterval(-3600 * 4),
+                labels: ["dependencies"]
             ),
             GitHubItem(
-                id: "iss-1", repo: "Jianing1117/notchpad", kind: .issue, number: 2,
+                id: "iss-1", repo: "MatsuriMW/obsidian-agent-deck", kind: .issue, number: 20,
+                title: "[M1] 记忆 MCP 真机工况验收与体验打磨",
+                url: "https://github.com/MatsuriMW/obsidian-agent-deck/issues/20", author: "MatsuriMW",
+                isExternal: false, isBot: false, isDraft: false, ciState: .neutral,
+                commentCount: 0, createdAt: now.addingTimeInterval(-86400 * 2), updatedAt: now.addingTimeInterval(-3600 * 8),
+                labels: ["enhancement", "area: memory"]
+            ),
+            GitHubItem(
+                id: "iss-2", repo: "MatsuriMW/obsidian-agent-deck", kind: .issue, number: 17,
+                title: "[Track W] Windows 真机 Obsidian GUI 与客户端全链路验收",
+                url: "https://github.com/MatsuriMW/obsidian-agent-deck/issues/17", author: "MatsuriMW",
+                isExternal: false, isBot: false, isDraft: false, ciState: .neutral,
+                commentCount: 1, createdAt: now.addingTimeInterval(-86400 * 3), updatedAt: now.addingTimeInterval(-3600 * 12),
+                labels: ["help wanted", "platform: windows"]
+            ),
+            GitHubItem(
+                id: "iss-3", repo: "Jianing1117/notchpad", kind: .issue, number: 2,
                 title: "Support custom panel width for 4+ tabs on notched MacBooks",
                 url: "https://github.com/Jianing1117/notchpad", author: "reviewer",
                 isExternal: true, isBot: false, isDraft: false, ciState: .neutral,
-                commentCount: 4, createdAt: now.addingTimeInterval(-86400 * 2), updatedAt: now.addingTimeInterval(-3600 * 10)
+                commentCount: 4, createdAt: now.addingTimeInterval(-86400 * 2), updatedAt: now.addingTimeInterval(-3600 * 10),
+                labels: ["enhancement"]
             ),
         ]
         return .success(GitHubFetchResult(items: items, viewerLogin: "MatsuriMW", partialWarnings: []))

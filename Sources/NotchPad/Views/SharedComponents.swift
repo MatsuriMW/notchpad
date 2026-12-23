@@ -26,9 +26,11 @@ struct CaptureField: View {
     var multiline = false
     var focusTick = 0
     var onFocusChange: (Bool) -> Void = { _ in }
+    var onCommandSubmit: (() -> Void)? = nil
     let onSubmit: () -> Void
 
     @FocusState private var focused: Bool
+    @State private var fieldID = UUID()
 
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Theme.faint),
@@ -40,11 +42,69 @@ struct CaptureField: View {
             .focused($focused)
             .onSubmit(onSubmit)
             .onChange(of: focused) { _, f in
-                model.editing = f
+                model.setFieldFocused(fieldID, f)
+                model.registerCommandReturn(id: fieldID, action: f ? onCommandSubmit : nil)
                 onFocusChange(f)
             }
             .onChange(of: focusTick) { _, _ in focused = true }
-            .onDisappear { model.editing = false }
+            .onDisappear {
+                model.setFieldFocused(fieldID, false)
+                model.unregisterCommandReturn(id: fieldID)
+            }
+    }
+}
+
+func priorityColor(_ priority: TaskPriority) -> Color {
+    switch priority {
+    case .a: return Theme.pink
+    case .b: return Theme.amber
+    case .c: return Theme.cyan
+    }
+}
+
+struct WikiLinkText: View {
+    let text: String
+    var font: Font = .system(size: 13)
+    var color: Color = Theme.text
+    var strikethrough = false
+    var strikethroughColor: Color = Theme.faint
+    var lineLimit: Int? = 2
+
+    var body: some View {
+        Text(attributedContent)
+            .lineLimit(lineLimit)
+            .truncationMode(.tail)
+    }
+
+    private var attributedContent: AttributedString {
+        let segments = WikiLinkParser.parse(text)
+        guard !segments.isEmpty else {
+            return AttributedString("")
+        }
+        var out = AttributedString()
+        for segment in segments {
+            switch segment {
+            case .plain(let chunk):
+                var part = AttributedString(chunk)
+                part.font = font
+                part.foregroundColor = color
+                if strikethrough {
+                    part.strikethroughStyle = Text.LineStyle(pattern: .solid, color: strikethroughColor)
+                }
+                out.append(part)
+            case .wikiLink(let link):
+                var part = AttributedString("\u{200A}\(link.displayText)\u{200A}")
+                part.font = font.weight(.medium)
+                part.foregroundColor = strikethrough ? Theme.violet.opacity(0.65) : Theme.violet
+                part.backgroundColor = Theme.violet.opacity(strikethrough ? 0.08 : 0.16)
+                part.underlineStyle = Text.LineStyle(pattern: .solid, color: Theme.violet.opacity(strikethrough ? 0.25 : 0.42))
+                if strikethrough {
+                    part.strikethroughStyle = Text.LineStyle(pattern: .solid, color: strikethroughColor)
+                }
+                out.append(part)
+            }
+        }
+        return out
     }
 }
 
@@ -223,16 +283,19 @@ struct ObsidianTaskRow: View {
                     .padding(.top, 2)
             }
 
-            Text(task.title)
-                .font(.system(size: 13))
-                .foregroundStyle(task.isDone ? Theme.dim : Theme.text)
-                .strikethrough(task.isDone, color: Theme.dim)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 1)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onOpen)
-                .help(L.s("在 Obsidian 中打开 \(task.fileName)", "Open \(task.fileName) in Obsidian"))
+            WikiLinkText(
+                text: task.rawTitle,
+                font: .system(size: 13),
+                color: task.isDone ? Theme.dim : Theme.text,
+                strikethrough: task.isDone,
+                strikethroughColor: Theme.dim,
+                lineLimit: 2
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 1)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onOpen)
+            .help(L.s("在 Obsidian 中打开 \(task.fileName)", "Open \(task.fileName) in Obsidian"))
 
             if showDay {
                 Text(Fmt.dayLabel(task.day))
@@ -293,17 +356,20 @@ struct TodoRow<M: View>: View {
                 EditField(reminders: reminders)
                     .padding(.top, 1)
             } else {
-                Text(item.title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(item.done ? Theme.dim : Theme.text)
-                    .strikethrough(item.done, color: Theme.dim)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 1)
-                    .overlay(TitleHitArea(text: item.title,
-                                          onClick: { reminders.beginEdit(item) },
-                                          onDragStart: { reminders.titleDragActive = true; reminders.beginDrag(item) },
-                                          onDragEnd: { reminders.clearDrag() }))
+                WikiLinkText(
+                    text: item.title,
+                    font: .system(size: 13),
+                    color: item.done ? Theme.dim : Theme.text,
+                    strikethrough: item.done,
+                    strikethroughColor: Theme.dim,
+                    lineLimit: 2
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 1)
+                .overlay(TitleHitArea(text: item.title,
+                                      onClick: { reminders.beginEdit(item) },
+                                      onDragStart: { reminders.titleDragActive = true; reminders.beginDrag(item) },
+                                      onDragEnd: { reminders.clearDrag() }))
             }
 
             if !moves.isEmpty {
@@ -338,18 +404,39 @@ struct EditField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("", text: $reminders.editDraft, axis: .vertical)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13))
-            .foregroundStyle(Theme.text)
-            .lineLimit(3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .focused($focused)
-            .onSubmit { reminders.endEdit(save: true) }
-            .onAppear { DispatchQueue.main.async { focused = true } }
-            .onChange(of: focused) { was, now in
-                if was, !now { reminders.endEdit(save: true) }
+        VStack(alignment: .trailing, spacing: 5) {
+            TextField("", text: $reminders.editDraft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1...4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.black.opacity(0.45))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Theme.hairline, lineWidth: 1))
+                )
+                .focused($focused)
+                .onSubmit { reminders.endEdit(save: true) }
+                .onAppear { DispatchQueue.main.async { focused = true } }
+
+            HStack(spacing: 6) {
+                Button(L.s("取消", "Cancel")) { reminders.endEdit(save: false) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Theme.dim)
+                Button(L.s("保存", "Save")) { reminders.endEdit(save: true) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Theme.text.opacity(0.9)))
             }
+        }
     }
 }
 
@@ -416,12 +503,14 @@ struct PinnedCell: View {
                     .lineLimit(1)
                     .frame(width: L.zh ? 24 : 50, alignment: .leading)
             }
-            Text(item.text)
-                .font(.system(size: 12))
-                .foregroundStyle(item.done ? Theme.faint : Theme.text.opacity(0.88))
-                .strikethrough(item.done, color: Theme.faint)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            WikiLinkText(
+                text: item.text,
+                font: .system(size: 12),
+                color: item.done ? Theme.faint : Theme.text.opacity(0.88),
+                strikethrough: item.done,
+                strikethroughColor: Theme.faint,
+                lineLimit: 1
+            )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(item.text)

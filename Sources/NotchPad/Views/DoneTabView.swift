@@ -60,71 +60,268 @@ struct DoneTabView: View {
         switch entry {
         case .obsidian(let task):
             DoneItemRow(
-                title: task.title,
+                model: model,
+                obsidian: obsidian,
+                reminders: reminders,
+                entry: entry,
                 badge: L.s("日记", "Diary"),
                 badgeColor: Theme.cyan,
                 onUndo: { obsidian.toggle(task, spec: model.config.obsidian) },
-                onOpen: { obsidian.open(task, demo: model.demo, collapse: model.collapse) }
+                onOpen: { obsidian.open(task, demo: model.demo, collapse: model.collapse) },
+                onOpenWikiLink: { link in
+                    obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)
+                }
             )
         case .reminder(let item, let sourceLabel, let color):
             DoneItemRow(
-                title: item.title,
+                model: model,
+                obsidian: obsidian,
+                reminders: reminders,
+                entry: entry,
                 badge: sourceLabel,
                 badgeColor: color,
                 onUndo: { reminders.toggle(item) },
-                onOpen: nil
+                onOpen: nil,
+                onOpenWikiLink: nil
             )
         }
     }
 }
 
 struct DoneItemRow: View {
-    let title: String
+    let model: AppModel
+    @ObservedObject var obsidian: ObsidianState
+    @ObservedObject var reminders: RemindersState
+    let entry: UnifiedDoneItem
     let badge: String
     let badgeColor: Color
     let onUndo: () -> Void
     let onOpen: (() -> Void)?
+    let onOpenWikiLink: ((WikiLink) -> Void)?
 
     @State private var hover = false
+    @State private var pendingDeleteChildCount: Int?
+
+    private var isEditingObsidian: Bool {
+        if case .obsidian(let task) = entry {
+            return obsidian.editingTaskID == task.id
+        }
+        return false
+    }
+
+    private var isEditingReminder: Bool {
+        if case .reminder(let item, _, _) = entry {
+            return reminders.editingItemID == item.id
+        }
+        return false
+    }
+
+    private var childLineCount: Int {
+        if case .obsidian(let task) = entry { return task.childLineCount }
+        return 0
+    }
+
+    private var wikiLinks: [WikiLink] {
+        WikiLinkParser.extractLinks(from: entry.richTitle)
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Button(action: onUndo) {
-                ZStack {
-                    Circle().strokeBorder(Theme.faint, lineWidth: 1.3)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 7, weight: .black))
-                        .foregroundStyle(Theme.dim)
+        Group {
+            if isEditingObsidian, case .obsidian(let task) = entry {
+                ItemEditorCard(
+                    model: model,
+                    sourceLabel: "\(L.s("日记", "Diary")) · \(task.fileName)",
+                    sourceColor: Theme.cyan,
+                    accent: Theme.cyan,
+                    isObsidian: true,
+                    childLineCount: task.childLineCount,
+                    isPinned: false,
+                    priority: task.priority,
+                    draft: $obsidian.editDraft,
+                    onSave: { obsidian.endEdit(save: true, spec: model.config.obsidian, pins: model.pins) },
+                    onCancel: { obsidian.endEdit(save: false, spec: model.config.obsidian, pins: model.pins) },
+                    onDelete: { includeChildren in
+                        obsidian.delete(task, includeChildren: includeChildren, spec: model.config.obsidian, pins: model.pins)
+                    },
+                    onOpenSource: onOpen,
+                    onOpenWikiLink: onOpenWikiLink
+                )
+            } else if isEditingReminder, case .reminder(let item, let sourceLabel, let color) = entry {
+                ItemEditorCard(
+                    model: model,
+                    sourceLabel: "\(sourceLabel) · \(item.list)",
+                    sourceColor: color,
+                    accent: color,
+                    isObsidian: false,
+                    childLineCount: 0,
+                    isPinned: false,
+                    priority: item.priority,
+                    draft: $reminders.editDraft,
+                    onSave: { reminders.endEdit(save: true) },
+                    onCancel: { reminders.endEdit(save: false) },
+                    onDelete: { _ in reminders.delete(item) }
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Button(action: onUndo) {
+                            ZStack {
+                                Circle().strokeBorder(Theme.faint, lineWidth: 1.3)
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 7, weight: .black))
+                                    .foregroundStyle(Theme.dim)
+                            }
+                            .frame(width: 14, height: 14)
+                            .frame(width: 20, height: 18)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(L.s("点一下恢复为未完成", "Click to undo"))
+
+                        WikiLinkText(
+                            text: entry.richTitle,
+                            font: .system(size: 13),
+                            color: Theme.dim,
+                            strikethrough: true,
+                            strikethroughColor: Theme.faint,
+                            lineLimit: 2
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 1)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: beginEdit)
+                        .help(L.s("点击编辑条目", "Click to edit"))
+
+                        if hover {
+                            HStack(spacing: 3) {
+                                Button(action: beginEdit) {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(Theme.dim)
+                                        .frame(width: 18, height: 18)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help(L.s("编辑", "Edit"))
+
+                                if let onOpen {
+                                    Button(action: onOpen) {
+                                        Image(systemName: "arrow.up.right")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(Theme.cyan.opacity(0.85))
+                                            .frame(width: 18, height: 18)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
+                                }
+
+                                Button { requestDelete() } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(Theme.pink.opacity(0.8))
+                                        .frame(width: 18, height: 18)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help(L.s("删除", "Delete"))
+                            }
+                        }
+
+                        Text(badge)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(badgeColor.opacity(0.85))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(badgeColor.opacity(0.12)))
+                            .padding(.top, 2)
+                    }
+
+                    if let count = pendingDeleteChildCount {
+                        HStack(spacing: 7) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Theme.amber)
+                            Text(L.s("含 \(count) 行子项，连同删除？", "Delete with \(count) child line(s)?"))
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.text.opacity(0.9))
+                            Spacer()
+                            Button(L.s("取消", "Cancel")) { pendingDeleteChildCount = nil }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(Theme.dim)
+                            Button(L.s("确认", "Confirm")) {
+                                pendingDeleteChildCount = nil
+                                performDelete(includeChildren: true)
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Color.black)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Theme.pink))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.pink.opacity(0.10)))
+                    }
                 }
-                .frame(width: 14, height: 14)
-                .frame(width: 20, height: 18)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L.s("点一下恢复为未完成", "Click to undo"))
-
-            Text(title)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.dim)
-                .strikethrough(true, color: Theme.faint)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 1)
-                .contentShape(Rectangle())
-                .onTapGesture { onOpen?() }
-
-            Text(badge)
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(badgeColor.opacity(0.85))
+                .padding(.vertical, 4)
                 .padding(.horizontal, 6)
-                .padding(.vertical, 1)
-                .background(Capsule().fill(badgeColor.opacity(0.12)))
-                .padding(.top, 2)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover ? Theme.hover : .clear))
+                .contentShape(Rectangle())
+                .onHover { hover = $0 }
+                .contextMenu { contextMenuItems }
+            }
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover ? Theme.hover : .clear))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
+    }
+
+    @ViewBuilder
+    private var contextMenuItems: some View {
+        Button(L.s("恢复为未完成", "Restore Open"), action: onUndo)
+        Button(L.s("编辑", "Edit"), action: beginEdit)
+        if let onOpen {
+            Button(L.s("在 Obsidian 中打开", "Open in Obsidian"), action: onOpen)
+        }
+        if let onOpenWikiLink, !wikiLinks.isEmpty {
+            Divider()
+            ForEach(wikiLinks, id: \.self) { link in
+                Button(L.s("打开双链「\(link.displayText)」", "Open link “\(link.displayText)”")) {
+                    onOpenWikiLink(link)
+                }
+            }
+        }
+        Divider()
+        Button(L.s("删除", "Delete"), role: .destructive) { requestDelete() }
+    }
+
+    private func beginEdit() {
+        switch entry {
+        case .obsidian(let task): obsidian.beginEdit(task)
+        case .reminder(let item, _, _): reminders.beginEdit(item)
+        }
+    }
+
+    private func requestDelete() {
+        if childLineCount > 0 {
+            withAnimation(.easeOut(duration: 0.14)) {
+                pendingDeleteChildCount = childLineCount
+            }
+        } else {
+            performDelete(includeChildren: false)
+        }
+    }
+
+    private func performDelete(includeChildren: Bool) {
+        switch entry {
+        case .obsidian(let task):
+            obsidian.delete(task, includeChildren: includeChildren, spec: model.config.obsidian, pins: model.pins) { count in
+                withAnimation(.easeOut(duration: 0.14)) {
+                    pendingDeleteChildCount = count
+                }
+            }
+        case .reminder(let item, _, _):
+            reminders.delete(item)
+        }
     }
 }
