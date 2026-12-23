@@ -157,11 +157,13 @@ public enum ObsidianTaskParser {
         let df = DateFormatter()
         df.locale = Locale(identifier: "en_US_POSIX")
         df.calendar = calendar
+        df.timeZone = calendar.timeZone
         df.dateFormat = swiftFmt
 
         let keyFmt = DateFormatter()
         keyFmt.locale = Locale(identifier: "en_US_POSIX")
         keyFmt.calendar = calendar
+        keyFmt.timeZone = calendar.timeZone
         keyFmt.dateFormat = "yyyy-MM-dd"
 
         let start = dayBoundary.logicalDay(for: referenceDate, calendar: calendar)

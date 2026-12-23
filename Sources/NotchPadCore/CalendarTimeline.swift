@@ -188,6 +188,7 @@ public enum CalendarTimelineBuilder {
         let keyFmt = DateFormatter()
         keyFmt.locale = Locale(identifier: "en_US_POSIX")
         keyFmt.calendar = calendar
+        keyFmt.timeZone = calendar.timeZone
         keyFmt.dateFormat = "yyyy-MM-dd"
 
         // Pre-bucket events in O(E) so 30–365 day views stay instantaneous.
