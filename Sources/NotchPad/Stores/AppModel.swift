@@ -9,12 +9,13 @@ import NotchPadCore
 final class AppModel: ObservableObject {
     @Published private(set) var config: AppConfig
     @Published private(set) var configNotice: String?
+    @Published var showingSettings = false
     @Published var tabIndex: Int {
         didSet {
             guard tabIndex != oldValue else { return }
             UserDefaults.standard.set(tabIndex, forKey: "tab")
             endEdit(save: true)
-            editing = false
+            clearFocus()
             switch tab.type {
             case .jots: notes.refresh(folder: tab.folderName)
             case .github: github.refreshIfStale(spec: githubTabSpec)
@@ -26,12 +27,14 @@ final class AppModel: ObservableObject {
     @Published var expanded = false
     /// 仅供 NotchController（AppKit 悬停判断）读取，无需 @Published，避免输入框聚焦/失焦触发整树重绘。
     var editing = false
+    var commandReturnHandler: (id: UUID, action: () -> Void)?
     @Published var pinned: [Int: PinnedState] = [:]
 
     let reminders: RemindersState
     let obsidian: ObsidianState
     let github: GitHubState
     let notes: NotesState
+    let pins: PinState
 
     var makeKey: () -> Void = {}
     var collapse: () -> Void = {}
@@ -40,23 +43,29 @@ final class AppModel: ObservableObject {
     let demo: Bool
     private let fixedPreset: String?
     private var configDate: Date?
+    private var activeFocusIDs: Set<UUID> = []
 
-    var tab: TabSpec { config.tabs[min(tabIndex, config.tabs.count - 1)] }
+    var visibleTabs: [TabSpec] { config.visibleTabs }
+
+    var tab: TabSpec {
+        let tabs = visibleTabs
+        return tabs[min(tabIndex, max(0, tabs.count - 1))]
+    }
 
     var dayPresets: [Int] {
         config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
     }
 
     var githubTabSpec: TabSpec? {
-        config.tabs.first { $0.type == .github }
+        visibleTabs.first { $0.type == .github }
     }
 
     var hasActiveInlineEdit: Bool {
-        reminders.editingItemID != nil
+        reminders.editingItemID != nil || obsidian.editingTaskID != nil
     }
 
     var isInteractionActive: Bool {
-        editing || reminders.titleDragActive || reminders.editingItemID != nil
+        editing || reminders.titleDragActive || hasActiveInlineEdit
     }
 
     init(demo: Bool, preset: String?) {
@@ -67,24 +76,67 @@ final class AppModel: ObservableObject {
         config = loaded.config
         configNotice = loaded.notice
         configDate = resolvedPreset == nil ? ConfigStore.modificationDate() : nil
-        tabIndex = min(UserDefaults.standard.integer(forKey: "tab"), max(0, loaded.config.tabs.count - 1))
+        tabIndex = min(UserDefaults.standard.integer(forKey: "tab"), max(0, loaded.config.visibleTabs.count - 1))
 
         reminders = RemindersState(backend: demo ? DemoTodos() : RemindersStore())
         notes = NotesState(backend: demo ? DemoJots() : NotesStore())
         let defaultDays = loaded.config.obsidian?.resolvedDays ?? 1
         let presets = loaded.config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
         obsidian = ObsidianState(backend: demo ? DemoObsidian() : ObsidianDiaryStore(), initialDays: defaultDays, presets: presets)
-        let initialRepos = loaded.config.tabs.first(where: { $0.type == .github })?.repos ?? []
+        let initialRepos = loaded.config.visibleTabs.first(where: { $0.type == .github })?.repos ?? []
         github = GitHubState(backend: demo ? DemoGitHub() : GitHubStore(), demo: demo, initialRepos: initialRepos)
+        pins = PinState(demo: demo)
 
         reminders.planProvider = { [weak self] in self?.listPlan ?? [] }
         reminders.onMakeKey = { [weak self] in self?.makeKey() }
-        reminders.onEditingChanged = { [weak self] flag in self?.editing = flag }
+        reminders.onEditingChanged = { [weak self] _ in self?.syncEditingFlag() }
+        reminders.onBeginEdit = { [weak self] in
+            guard let self else { return }
+            self.obsidian.endEdit(save: false, spec: self.config.obsidian, pins: self.pins)
+        }
+        obsidian.onMakeKey = { [weak self] in self?.makeKey() }
+        obsidian.onEditingChanged = { [weak self] _ in self?.syncEditingFlag() }
+        obsidian.onBeginEdit = { [weak self] in
+            self?.reminders.endEdit(save: false)
+        }
         obsidian.onDaysChanged = { [weak self] in
             guard let self else { return }
             self.obsidian.refresh(spec: self.config.obsidian, force: true)
             Task { await self.reminders.reload() }
         }
+    }
+
+    func setFieldFocused(_ id: UUID, _ focused: Bool) {
+        if focused {
+            activeFocusIDs.insert(id)
+        } else {
+            activeFocusIDs.remove(id)
+        }
+        syncEditingFlag()
+    }
+
+    func clearFocus() {
+        activeFocusIDs.removeAll()
+        commandReturnHandler = nil
+        syncEditingFlag()
+    }
+
+    func registerCommandReturn(id: UUID, action: (() -> Void)?) {
+        if let action {
+            commandReturnHandler = (id: id, action: action)
+        } else if commandReturnHandler?.id == id {
+            commandReturnHandler = nil
+        }
+    }
+
+    func unregisterCommandReturn(id: UUID) {
+        if commandReturnHandler?.id == id {
+            commandReturnHandler = nil
+        }
+    }
+
+    private func syncEditingFlag() {
+        editing = !activeFocusIDs.isEmpty || hasActiveInlineEdit
     }
 
     func start() {
@@ -114,6 +166,7 @@ final class AppModel: ObservableObject {
 
     func endEdit(save: Bool) {
         reminders.endEdit(save: save)
+        obsidian.endEdit(save: save, spec: config.obsidian, pins: pins)
     }
 
     func clearDrag() {
@@ -123,11 +176,87 @@ final class AppModel: ObservableObject {
     // MARK: 颜色
 
     func accent(_ index: Int) -> Color {
-        Color(hex: config.tabs[index].color) ?? Theme.tabAccents[index % Theme.tabAccents.count]
+        let tabs = visibleTabs
+        guard tabs.indices.contains(index) else { return Theme.tabAccents[index % Theme.tabAccents.count] }
+        return Color(hex: tabs[index].color) ?? Theme.tabAccents[index % Theme.tabAccents.count]
+    }
+
+    func accent(for tab: TabSpec, rawIndex: Int) -> Color {
+        Color(hex: tab.color) ?? Theme.tabAccents[rawIndex % Theme.tabAccents.count]
     }
 
     func sectionColor(_ tab: TabSpec, _ i: Int) -> Color {
         Color(hex: tab.sections?[i].color) ?? Theme.sectionColors[i % Theme.sectionColors.count]
+    }
+
+    // MARK: 设置与模块排序/开关
+
+    func canDisableTab(at rawIndex: Int) -> Bool {
+        guard config.tabs.indices.contains(rawIndex), config.tabs[rawIndex].isEnabled else { return true }
+        return config.tabs.filter(\.isEnabled).count > 1
+    }
+
+    func setTabEnabled(at rawIndex: Int, _ enabled: Bool) {
+        guard config.tabs.indices.contains(rawIndex) else { return }
+        if !enabled && !canDisableTab(at: rawIndex) { return }
+        let selectedRaw = activeRawTabIndex()
+        var updated = config
+        updated.tabs[rawIndex].enabled = enabled ? nil : false
+        persistConfigUpdate(updated, preserveRawTabIndex: selectedRaw)
+    }
+
+    func moveTab(from rawIndex: Int, by delta: Int) {
+        let target = rawIndex + delta
+        guard config.tabs.indices.contains(rawIndex), config.tabs.indices.contains(target) else { return }
+        let selectedRaw = activeRawTabIndex()
+        let nextSelectedRaw: Int?
+        if selectedRaw == rawIndex {
+            nextSelectedRaw = target
+        } else if selectedRaw == target {
+            nextSelectedRaw = rawIndex
+        } else {
+            nextSelectedRaw = selectedRaw
+        }
+        var updated = config
+        updated.tabs.swapAt(rawIndex, target)
+        persistConfigUpdate(updated, preserveRawTabIndex: nextSelectedRaw)
+    }
+
+    func setObsidianDefaultDays(_ days: Int) {
+        guard var obs = config.obsidian else { return }
+        let clamped = max(1, days)
+        obs.days = clamped
+        var updated = config
+        updated.obsidian = obs
+        obsidian.setDiaryDaysSilently(clamped)
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    private func activeRawTabIndex() -> Int? {
+        let enabledIndices = config.tabs.indices.filter { config.tabs[$0].isEnabled }
+        guard enabledIndices.indices.contains(tabIndex) else { return enabledIndices.first }
+        return enabledIndices[tabIndex]
+    }
+
+    private func persistConfigUpdate(_ updated: AppConfig, preserveRawTabIndex: Int?) {
+        var nextTabIndex = tabIndex
+        if let preserveRaw = preserveRawTabIndex {
+            let newEnabled = updated.tabs.indices.filter { updated.tabs[$0].isEnabled }
+            if let mapped = newEnabled.firstIndex(of: preserveRaw) {
+                nextTabIndex = mapped
+            }
+        }
+        if !demo && fixedPreset == nil {
+            do {
+                try ConfigStore.save(updated)
+                configDate = ConfigStore.modificationDate()
+                apply(ConfigStore.Loaded(config: updated, notice: nil), nextTabIndex: nextTabIndex)
+            } catch {
+                configNotice = L.s("保存配置失败：\(error.localizedDescription)", "Couldn't save config: \(error.localizedDescription)")
+            }
+        } else {
+            apply(ConfigStore.Loaded(config: updated, notice: nil), nextTabIndex: nextTabIndex)
+        }
     }
 
     // MARK: 配置
@@ -169,15 +298,22 @@ final class AppModel: ObservableObject {
         NSApp.terminate(nil)
     }
 
-    private func apply(_ loaded: ConfigStore.Loaded) {
+    private func apply(_ loaded: ConfigStore.Loaded, nextTabIndex: Int? = nil) {
         let oldPanel = config.panel
         let oldObsidian = config.obsidian
         let oldGitHub = githubTabSpec
+        let oldVisibleTabs = visibleTabs
         config = loaded.config
         configNotice = loaded.notice
-        if tabIndex >= config.tabs.count { tabIndex = 0 }
+        let newVisible = visibleTabs
+        if let nextTabIndex, newVisible.indices.contains(nextTabIndex) {
+            tabIndex = nextTabIndex
+        } else if tabIndex >= newVisible.count {
+            tabIndex = 0
+        }
         obsidian.alignDays(presets: dayPresets, defaultDays: config.obsidian?.resolvedDays ?? 1)
         reminders.configChanged()
+        if oldVisibleTabs != newVisible { pinned = [:] }
         loadPinned()
         if config.obsidian != oldObsidian { obsidian.refresh(spec: config.obsidian, force: true) }
         if githubTabSpec != oldGitHub { github.startPolling(spec: githubTabSpec, demo: demo) }
@@ -189,7 +325,8 @@ final class AppModel: ObservableObject {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let monthStart = cal.dateInterval(of: .month, for: Date())?.start ?? today
-        let hasDoneTab = config.tabs.contains { $0.type == .done }
+        let tabs = visibleTabs
+        let hasDoneTab = tabs.contains { $0.type == .done }
         let maxDoneDays = max(obsidian.diaryDays, dayPresets.max() ?? 7)
         let doneTabSince = cal.date(byAdding: .day, value: -(maxDoneDays - 1), to: today) ?? today
         let pipelineSince = min(monthStart, cal.date(byAdding: .day, value: -30, to: today) ?? today, hasDoneTab ? doneTabSince : today)
@@ -203,12 +340,21 @@ final class AppModel: ObservableObject {
                 plan.append((name, color, since))
             }
         }
-        for (i, tab) in config.tabs.enumerated() {
+        for (i, tab) in tabs.enumerated() {
             if tab.type == .pipeline {
                 for stage in tab.stages ?? [] { add(stage.listName, accent(i), pipelineSince) }
             }
-            if tab.type == .sections || tab.type == .todo {
+            if tab.type == .sections {
                 for (j, s) in (tab.sections ?? []).enumerated() { add(s.listName, sectionColor(tab, j), sectionSince) }
+            }
+            if tab.type == .todo {
+                let todoColor = accent(i)
+                for (j, listName) in tab.todoListNames.enumerated() {
+                    let c = (tab.sections?.indices.contains(j) == true && tab.list == nil)
+                        ? sectionColor(tab, j)
+                        : todoColor
+                    add(listName, c, sectionSince)
+                }
             }
         }
         return plan
@@ -227,7 +373,7 @@ final class AppModel: ObservableObject {
         }
 
         var seenIDs = Set<String>()
-        for (i, tab) in config.tabs.enumerated() {
+        for (i, tab) in visibleTabs.enumerated() {
             if tab.type == .pipeline {
                 let c = accent(i)
                 for stage in tab.stages ?? [] {
@@ -238,13 +384,23 @@ final class AppModel: ObservableObject {
                     }
                 }
             }
-            if tab.type == .sections || tab.type == .todo {
+            if tab.type == .sections {
                 for (j, s) in (tab.sections ?? []).enumerated() {
                     let c = sectionColor(tab, j)
                     for item in reminders.items(s.listName) where item.done {
                         let d = item.completed ?? item.created
                         guard d >= cutoff, seenIDs.insert(item.id).inserted else { continue }
                         out.append(.reminder(item, sourceLabel: s.title, color: c))
+                    }
+                }
+            }
+            if tab.type == .todo {
+                let c = accent(i)
+                for listName in tab.todoListNames {
+                    for item in reminders.items(listName) where item.done {
+                        let d = item.completed ?? item.created
+                        guard d >= cutoff, seenIDs.insert(item.id).inserted else { continue }
+                        out.append(.reminder(item, sourceLabel: L.s("提醒", "Reminder"), color: c))
                     }
                 }
             }
@@ -256,7 +412,7 @@ final class AppModel: ObservableObject {
     // MARK: 置顶卡片
 
     func loadPinned() {
-        for (i, tab) in config.tabs.enumerated() {
+        for (i, tab) in visibleTabs.enumerated() {
             guard let spec = tab.pinned else { continue }
             if demo {
                 pinned[i] = PinnedState(list: DemoData.pinned, error: nil)

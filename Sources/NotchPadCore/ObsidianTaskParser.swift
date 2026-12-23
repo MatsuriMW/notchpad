@@ -74,9 +74,17 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
     public var keyword: String
     public let isCheckbox: Bool
     public var isDone: Bool
-    public let title: String
+    public var priority: TaskPriority?
+    public var title: String
+    public var rawTitle: String
+    public let childLineCount: Int
     public let timePrefix: String?
     public var rawLine: String
+
+    /// Stable key for local pinning across line shifts and priority changes.
+    public var pinKey: String {
+        "obs:\(filePath)|\(title)"
+    }
 
     public init(
         id: String,
@@ -88,7 +96,10 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
         keyword: String,
         isCheckbox: Bool,
         isDone: Bool,
+        priority: TaskPriority? = nil,
         title: String,
+        rawTitle: String? = nil,
+        childLineCount: Int = 0,
         timePrefix: String?,
         rawLine: String
     ) {
@@ -101,7 +112,10 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
         self.keyword = keyword
         self.isCheckbox = isCheckbox
         self.isDone = isDone
+        self.priority = priority
         self.title = title
+        self.rawTitle = rawTitle ?? title
+        self.childLineCount = childLineCount
         self.timePrefix = timePrefix
         self.rawLine = rawLine
     }
@@ -109,12 +123,14 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
 
 public enum ObsidianWriteError: Error, Equatable, Sendable {
     case lineChanged
+    case hasChildren(Int)
     case fileUnreadable(String)
     case writeFailed(String)
 
     public var localizedMessage: String {
         switch self {
         case .lineChanged: return "原文已变更，未写入"
+        case .hasChildren(let count): return "该条目下有 \(count) 行子内容，需确认后删除"
         case .fileUnreadable(let m): return "读不到文件：\(m)"
         case .writeFailed(let m): return "写入失败：\(m)"
         }
@@ -221,14 +237,21 @@ public enum ObsidianTaskParser {
 
             // 1. Standard Markdown checkbox: - [ ] / - [x]
             if let box = matchCheckbox(rest) {
-                let afterBox = box.remainder.trimmingCharacters(in: .whitespaces)
+                var afterBox = box.remainder.trimmingCharacters(in: .whitespaces)
+                var priority: TaskPriority?
+                if let pMatch = matchPriority(afterBox) {
+                    priority = pMatch.priority
+                    afterBox = pMatch.remainder.trimmingCharacters(in: .whitespaces)
+                }
                 if afterBox.hasPrefix("🤖") {
                     aiParentIndent = indent
                     continue
                 }
                 let cleanTitle = cleanDisplayTitle(afterBox)
+                let editableTitle = cleanEditableTitle(afterBox)
                 guard !cleanTitle.isEmpty else { continue }
                 let id = "\(filePath):\(index)"
+                let childCount = countChildLines(in: lines, parentIndex: index)
                 results.append(ObsidianTask(
                     id: id,
                     filePath: filePath,
@@ -239,7 +262,10 @@ public enum ObsidianTaskParser {
                     keyword: box.done ? "DONE" : "TODO",
                     isCheckbox: true,
                     isDone: box.done,
+                    priority: priority,
                     title: cleanTitle,
+                    rawTitle: editableTitle,
+                    childLineCount: childCount,
                     timePrefix: timePrefix,
                     rawLine: rawLine
                 ))
@@ -253,15 +279,22 @@ public enum ObsidianTaskParser {
             let isDone = doneSet.contains(upper)
             guard isOpen || isDone else { continue }
 
-            let afterKw = kwMatch.remainder.trimmingCharacters(in: .whitespaces)
+            var afterKw = kwMatch.remainder.trimmingCharacters(in: .whitespaces)
+            var priority: TaskPriority?
+            if let pMatch = matchPriority(afterKw) {
+                priority = pMatch.priority
+                afterKw = pMatch.remainder.trimmingCharacters(in: .whitespaces)
+            }
             if afterKw.hasPrefix("🤖") {
                 aiParentIndent = indent
                 continue
             }
 
             let cleanTitle = cleanDisplayTitle(afterKw)
+            let editableTitle = cleanEditableTitle(afterKw)
             guard !cleanTitle.isEmpty else { continue }
             let id = "\(filePath):\(index)"
+            let childCount = countChildLines(in: lines, parentIndex: index)
             results.append(ObsidianTask(
                 id: id,
                 filePath: filePath,
@@ -272,7 +305,10 @@ public enum ObsidianTaskParser {
                 keyword: upper,
                 isCheckbox: false,
                 isDone: isDone,
+                priority: priority,
                 title: cleanTitle,
+                rawTitle: editableTitle,
+                childLineCount: childCount,
                 timePrefix: timePrefix,
                 rawLine: rawLine
             ))
@@ -289,15 +325,8 @@ public enum ObsidianTaskParser {
         restoreKeyword: String = "TODO"
     ) -> Result<(updatedText: String, updatedLine: String), ObsidianWriteError> {
         var split = splitLines(text)
-        let targetIndex: Int
-        if split.lines.indices.contains(lineIndex), split.lines[lineIndex] == expectedRawLine {
-            targetIndex = lineIndex
-        } else {
-            let matches = split.lines.enumerated().compactMap { $0.element == expectedRawLine ? $0.offset : nil }
-            guard matches.count == 1 else {
-                return .failure(.lineChanged)
-            }
-            targetIndex = matches[0]
+        guard let targetIndex = locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
+            return .failure(.lineChanged)
         }
 
         let original = split.lines[targetIndex]
@@ -310,7 +339,184 @@ public enum ObsidianTaskParser {
         return .success((updatedText: joined, updatedLine: updated))
     }
 
+    /// Safely set, update, or clear a Logseq `[#A]` / `[#B]` / `[#C]` priority token right after the task marker.
+    public static func setPriority(
+        in text: String,
+        lineIndex: Int,
+        expectedRawLine: String,
+        priority: TaskPriority?
+    ) -> Result<(updatedText: String, updatedLine: String), ObsidianWriteError> {
+        var split = splitLines(text)
+        guard let targetIndex = locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
+            return .failure(.lineChanged)
+        }
+
+        let original = split.lines[targetIndex]
+        guard let updated = replaceTaskPriority(in: original, priority: priority) else {
+            return .failure(.lineChanged)
+        }
+        split.lines[targetIndex] = updated
+        let trailing = split.hasTrailingNewline ? split.separator : ""
+        let joined = split.lines.joined(separator: split.separator) + trailing
+        return .success((updatedText: joined, updatedLine: updated))
+    }
+
+    /// Safely replace a task's title text while preserving indent, bullet, time prefix, marker, priority, trailing comments, and block ID.
+    public static func updateTitle(
+        in text: String,
+        lineIndex: Int,
+        expectedRawLine: String,
+        newTitle: String
+    ) -> Result<(updatedText: String, updatedLine: String, cleanTitle: String, rawTitle: String), ObsidianWriteError> {
+        let sanitized = sanitizeSingleLineTitle(newTitle)
+        guard !sanitized.isEmpty else {
+            return .failure(.writeFailed("标题不能为空"))
+        }
+
+        var split = splitLines(text)
+        guard let targetIndex = locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
+            return .failure(.lineChanged)
+        }
+
+        let original = split.lines[targetIndex]
+        guard let parts = replaceTaskTitle(in: original, newTitle: sanitized) else {
+            return .failure(.lineChanged)
+        }
+
+        split.lines[targetIndex] = parts.updatedLine
+        let trailing = split.hasTrailingNewline ? split.separator : ""
+        let joined = split.lines.joined(separator: split.separator) + trailing
+        return .success((
+            updatedText: joined,
+            updatedLine: parts.updatedLine,
+            cleanTitle: cleanDisplayTitle(parts.bodyWithMeta),
+            rawTitle: cleanEditableTitle(parts.bodyWithMeta)
+        ))
+    }
+
+    /// Safely delete a task line (and optionally its contiguous deeper-indented child lines).
+    public static func deleteLine(
+        in text: String,
+        lineIndex: Int,
+        expectedRawLine: String,
+        includeChildren: Bool = false
+    ) -> Result<(updatedText: String, deletedLineCount: Int), ObsidianWriteError> {
+        var split = splitLines(text)
+        guard let targetIndex = locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
+            return .failure(.lineChanged)
+        }
+
+        let childCount = countChildLines(in: split.lines, parentIndex: targetIndex)
+        if childCount > 0 && !includeChildren {
+            return .failure(.hasChildren(childCount))
+        }
+
+        let removeCount = 1 + childCount
+        split.lines.removeSubrange(targetIndex..<(targetIndex + removeCount))
+
+        if split.lines.isEmpty {
+            return .success((updatedText: "", deletedLineCount: removeCount))
+        }
+        let trailing = split.hasTrailingNewline ? split.separator : ""
+        let joined = split.lines.joined(separator: split.separator) + trailing
+        return .success((updatedText: joined, deletedLineCount: removeCount))
+    }
+
+    /// Safely append a new task line to a diary document, inserting above Agent Deck's managed section when present.
+    public static func appendTask(
+        to text: String,
+        title: String,
+        priority: TaskPriority? = nil,
+        keyword: String = "TODO"
+    ) -> Result<(updatedText: String, insertedLine: String, insertedLineIndex: Int), ObsidianWriteError> {
+        let sanitized = sanitizeSingleLineTitle(title)
+        guard !sanitized.isEmpty else {
+            return .failure(.writeFailed("待办内容不能为空"))
+        }
+
+        let normalizedKeyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let kw = normalizedKeyword.isEmpty ? "TODO" : normalizedKeyword
+        let priorityPart = priority.map { " \($0.logseqToken)" } ?? ""
+        let insertedLine = "- \(kw)\(priorityPart) \(sanitized)"
+
+        if text.isEmpty {
+            return .success((updatedText: insertedLine + "\n", insertedLine: insertedLine, insertedLineIndex: 0))
+        }
+
+        var split = splitLines(text)
+        let trailing = split.hasTrailingNewline ? split.separator : ""
+
+        if let markerIdx = split.lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "<!-- agent-deck:layout:start -->" }) {
+            let fmEnd = frontmatterEndIndex(in: split.lines)
+            var prevNonEmpty = markerIdx - 1
+            while prevNonEmpty >= 0 && split.lines[prevNonEmpty].trimmingCharacters(in: .whitespaces).isEmpty {
+                prevNonEmpty -= 1
+            }
+            let insertIdx = max(fmEnd + 1, prevNonEmpty + 1)
+            let clampedIdx = min(insertIdx, markerIdx)
+            split.lines.insert(insertedLine, at: clampedIdx)
+            if clampedIdx + 1 == markerIdx + 1 {
+                split.lines.insert("", at: clampedIdx + 1)
+            }
+            let joined = split.lines.joined(separator: split.separator) + trailing
+            return .success((updatedText: joined, insertedLine: insertedLine, insertedLineIndex: clampedIdx))
+        }
+
+        let insertIdx = split.lines.count
+        split.lines.append(insertedLine)
+        let joined = split.lines.joined(separator: split.separator) + trailing
+        return .success((updatedText: joined, insertedLine: insertedLine, insertedLineIndex: insertIdx))
+    }
+
     // MARK: - Helpers
+
+    private static func countChildLines(in lines: [String], parentIndex: Int) -> Int {
+        guard lines.indices.contains(parentIndex) else { return 0 }
+        let parentIndent = visualIndent(of: lines[parentIndex])
+        var count = 0
+        var idx = parentIndex + 1
+        while idx < lines.count {
+            let line = lines[idx]
+            if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                break
+            }
+            if visualIndent(of: line) > parentIndent {
+                count += 1
+                idx += 1
+            } else {
+                break
+            }
+        }
+        return count
+    }
+
+    private static func frontmatterEndIndex(in lines: [String]) -> Int {
+        guard let first = lines.first, first.trimmingCharacters(in: .whitespaces) == "---" else {
+            return -1
+        }
+        for idx in 1..<lines.count {
+            let trimmed = lines[idx].trimmingCharacters(in: .whitespaces)
+            if trimmed == "---" || trimmed == "..." {
+                return idx
+            }
+        }
+        return -1
+    }
+
+    private static func sanitizeSingleLineTitle(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func locateTargetLine(in split: SplitResult, lineIndex: Int, expectedRawLine: String) -> Int? {
+        if split.lines.indices.contains(lineIndex), split.lines[lineIndex] == expectedRawLine {
+            return lineIndex
+        }
+        let matches = split.lines.enumerated().compactMap { $0.element == expectedRawLine ? $0.offset : nil }
+        return matches.count == 1 ? matches[0] : nil
+    }
 
     private static func convertMomentDateFormat(_ fmt: String) -> String {
         fmt
@@ -380,6 +586,56 @@ public enum ObsidianTaskParser {
         return (String(body[range]), String(body[range.upperBound...]))
     }
 
+    private static func matchPriority(_ body: String) -> (priority: TaskPriority, remainder: String)? {
+        guard let range = body.range(of: #"^\[#([ABCabc])\](?=[ \t]|$)"#, options: .regularExpression),
+              let priority = TaskPriority.fromLogseq(String(body[range]))
+        else { return nil }
+        return (priority, String(body[range.upperBound...]))
+    }
+
+    private static func replaceTaskPriority(in line: String, priority: TaskPriority?) -> String? {
+        guard let bullet = matchBullet(line) else { return nil }
+        var prefix = bullet.prefix
+        var rest = bullet.body
+
+        if let tp = matchTimePrefix(rest) {
+            prefix += tp.raw
+            rest = tp.remainder
+        }
+
+        let markerRange: Range<String.Index>?
+        if let boxRange = rest.range(of: #"^\[([ xX])\](?=[ \t]|$)"#, options: .regularExpression) {
+            markerRange = boxRange
+        } else {
+            markerRange = rest.range(of: #"^[A-Za-z][A-Za-z0-9_-]*(?=[ \t]|$)"#, options: .regularExpression)
+        }
+        guard let markerRange else { return nil }
+
+        prefix += String(rest[markerRange])
+        let afterMarker = String(rest[markerRange.upperBound...])
+        let contentAfterSpaces = afterMarker.drop(while: { $0 == " " || $0 == "\t" })
+        let contentStr = String(contentAfterSpaces)
+
+        if let existing = contentStr.range(of: #"^\[#([ABCabc])\](?=[ \t]|$)"#, options: .regularExpression) {
+            let afterToken = String(contentStr[existing.upperBound...])
+            let tail = String(afterToken.drop(while: { $0 == " " || $0 == "\t" }))
+            if let priority {
+                let lead = afterMarker.prefix(while: { $0 == " " || $0 == "\t" })
+                let leadingSep = lead.isEmpty ? " " : String(lead)
+                return tail.isEmpty
+                    ? prefix + leadingSep + priority.logseqToken
+                    : prefix + leadingSep + priority.logseqToken + " " + tail
+            } else {
+                return tail.isEmpty ? prefix : prefix + " " + tail
+            }
+        } else {
+            guard let priority else { return line }
+            return contentStr.isEmpty
+                ? prefix + " " + priority.logseqToken
+                : prefix + " " + priority.logseqToken + " " + contentStr
+        }
+    }
+
     private static func replaceTaskMarker(in line: String, toDone: Bool, restoreKeyword: String) -> String? {
         guard let bullet = matchBullet(line) else { return nil }
         var prefix = bullet.prefix
@@ -402,12 +658,68 @@ public enum ObsidianTaskParser {
         return nil
     }
 
-    public static func cleanDisplayTitle(_ raw: String) -> String {
+    private static func replaceTaskTitle(in line: String, newTitle: String) -> (updatedLine: String, bodyWithMeta: String)? {
+        guard let bullet = matchBullet(line) else { return nil }
+        var prefix = bullet.prefix
+        var rest = bullet.body
+
+        if let tp = matchTimePrefix(rest) {
+            prefix += tp.raw
+            rest = tp.remainder
+        }
+
+        let markerRange: Range<String.Index>?
+        if let boxRange = rest.range(of: #"^\[([ xX])\](?=[ \t]|$)"#, options: .regularExpression) {
+            markerRange = boxRange
+        } else {
+            markerRange = rest.range(of: #"^[A-Za-z][A-Za-z0-9_-]*(?=[ \t]|$)"#, options: .regularExpression)
+        }
+        guard let markerRange else { return nil }
+
+        prefix += String(rest[markerRange])
+        var afterMarker = String(rest[markerRange.upperBound...])
+        let leadingSpaces = String(afterMarker.prefix(while: { $0 == " " || $0 == "\t" }))
+        afterMarker = String(afterMarker.dropFirst(leadingSpaces.count))
+
+        if let priorityRange = afterMarker.range(of: #"^\[#([ABCabc])\](?=[ \t]|$)"#, options: .regularExpression) {
+            prefix += (leadingSpaces.isEmpty ? " " : leadingSpaces) + String(afterMarker[priorityRange])
+            let afterPriority = String(afterMarker[priorityRange.upperBound...])
+            let pLead = String(afterPriority.prefix(while: { $0 == " " || $0 == "\t" }))
+            afterMarker = String(afterPriority.dropFirst(pLead.count))
+            prefix += pLead.isEmpty ? " " : pLead
+        } else {
+            prefix += leadingSpaces.isEmpty ? " " : leadingSpaces
+        }
+
+        let trailingMeta = extractTrailingMetadata(from: afterMarker)
+        let bodyWithMeta = newTitle + trailingMeta
+        return (updatedLine: prefix + bodyWithMeta, bodyWithMeta: bodyWithMeta)
+    }
+
+    /// Preserves contiguous trailing HTML comments (e.g. `<!-- ... -->`) and Obsidian block IDs (`^id`).
+    private static func extractTrailingMetadata(from content: String) -> String {
+        guard let range = content.range(
+            of: #"(?:[ \t]+(?:<!--(?:[^-]|-(?!->))*-->|\^[A-Za-z0-9_-]+))+[ \t]*$"#,
+            options: .regularExpression
+        ) else {
+            return ""
+        }
+        return String(content[range])
+    }
+
+    public static func cleanEditableTitle(_ raw: String) -> String {
         var s = raw
-        // Strip HTML comments (e.g. <!-- ... -->)
+        let trailing = extractTrailingMetadata(from: s)
+        if !trailing.isEmpty, s.hasSuffix(trailing) {
+            s.removeLast(trailing.count)
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func cleanDisplayTitle(_ raw: String) -> String {
+        var s = cleanEditableTitle(raw)
+        // Strip any remaining inline HTML comments for compact display text
         s = s.replacingOccurrences(of: #"<!--.*?-->"#, with: "", options: .regularExpression)
-        // Strip trailing Obsidian block ID (e.g. ^agy-host-chat-2b67y4008u)
-        s = s.replacingOccurrences(of: #"\s+\^[A-Za-z0-9_-]+\s*$"#, with: "", options: .regularExpression)
         // Convert [[target|alias]] -> alias
         s = s.replacingOccurrences(of: #"\[\[[^\]|]+\|([^\]]+)\]\]"#, with: "$1", options: .regularExpression)
         // Convert [[target]] -> target

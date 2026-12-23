@@ -11,6 +11,12 @@ struct AppConfig: Codable, Equatable {
     var panel: PanelSpec?
     /// Obsidian 日记任务抓取配置
     var obsidian: ObsidianSpec?
+
+    var visibleTabs: [TabSpec] {
+        let active = tabs.filter(\.isEnabled)
+        if !active.isEmpty { return active }
+        return tabs.first.map { [$0] } ?? []
+    }
 }
 
 struct PanelSpec: Codable, Equatable {
@@ -64,6 +70,7 @@ struct TabSpec: Codable, Equatable {
 
     var type: Kind
     var title: String
+    var enabled: Bool?
     var color: String?
     var placeholder: String?
     /// pipeline
@@ -72,6 +79,8 @@ struct TabSpec: Codable, Equatable {
     var showDone: Bool?
     /// sections / todo
     var sections: [ListSpec]?
+    /// todo 单列表对应的提醒事项列表名
+    var list: String?
     var pinned: PinnedSpec?
     /// github
     var repos: [String]?
@@ -83,7 +92,29 @@ struct TabSpec: Codable, Equatable {
     /// jots
     var folder: String?
 
+    var isEnabled: Bool { enabled ?? true }
     var folderName: String { folder ?? title }
+
+    var todoListNames: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        func appendIfNew(_ raw: String?) {
+            guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty,
+                  seen.insert(name).inserted
+            else { return }
+            out.append(name)
+        }
+        appendIfNew(list)
+        for s in sections ?? [] {
+            appendIfNew(s.listName)
+        }
+        return out
+    }
+
+    var primaryTodoListName: String? {
+        todoListNames.first
+    }
 }
 
 struct ListSpec: Codable, Equatable {
@@ -204,6 +235,13 @@ enum ConfigStore {
         try? text.write(to: file, atomically: true, encoding: .utf8)
     }
 
+    static func save(_ config: AppConfig) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data = try JSONEncoder.pretty.encode(normalize(config))
+        try data.write(to: file, options: .atomic)
+    }
+
     static func modificationDate() -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
     }
@@ -253,16 +291,19 @@ enum ConfigStore {
         return text
     }
 
-    /// 补上空缺，去掉放不下的：最多 5 个 tab；流水线、分段至少有一段；todo/github/done 允许为空列表
+    /// 补上空缺，去掉放不下的：最多保留 8 个 tab；至少保留 1 个启用；流水线、分段至少有一段
     private static func normalize(_ config: AppConfig) -> AppConfig {
         var c = config
-        c.tabs = Array(c.tabs.prefix(5)).map { tab in
+        c.tabs = Array(c.tabs.prefix(8)).map { tab in
             var t = tab
             if t.type == .pipeline, (t.stages ?? []).isEmpty { t.stages = [ListSpec(title: t.title)] }
             if t.type == .sections, (t.sections ?? []).isEmpty { t.sections = [ListSpec(title: t.title)] }
             return t
         }
         if c.tabs.isEmpty { c.tabs = builtIn.tabs }
+        if !c.tabs.contains(where: \.isEnabled) {
+            c.tabs[0].enabled = nil
+        }
         return c
     }
 
@@ -283,11 +324,7 @@ enum ConfigStore {
                 type: .todo,
                 title: "Todo",
                 color: "#FF61B3",
-                sections: [
-                    ListSpec(title: L.s("重要紧急", "Urgent & Important"), color: "#FF61B3"),
-                    ListSpec(title: L.s("重要不紧急", "Important, Not Urgent"), color: "#FFCC47"),
-                    ListSpec(title: L.s("紧急不重要", "Urgent, Not Important"), color: "#B399FF"),
-                ],
+                list: L.s("待办", "To Do"),
                 pinned: PinnedSpec(title: L.s("本月重点", "This Month"), file: "goals.md", heading: L.s("本月重点", "This Month"))
             ),
             TabSpec(
@@ -323,7 +360,7 @@ enum ConfigStore {
                 days: 3
             ),
         ],
-        obsidian: ObsidianSpec(vault: "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/马自立", diaryFolder: "日记", dateFormat: "YYYY_MM_DD", days: 1, dayPresets: [1, 3, 7])
+        obsidian: ObsidianSpec(vault: "~/Documents/DemoVault", diaryFolder: "日记", dateFormat: "YYYY_MM_DD", days: 1, dayPresets: [1, 3, 7])
     )
 
     private static let builtIn = AppConfig(tabs: [

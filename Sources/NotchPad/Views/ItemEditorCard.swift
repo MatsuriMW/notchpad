@@ -1,0 +1,264 @@
+import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
+
+/// 统一条目行内编辑卡片：用于 Obsidian 日记任务与 Apple 提醒事项的精细编辑、双链预览与安全删除。
+struct ItemEditorCard: View {
+    let model: AppModel
+    let sourceLabel: String
+    let sourceColor: Color
+    let accent: Color
+    let isObsidian: Bool
+    let childLineCount: Int
+    let isPinned: Bool
+    let priority: TaskPriority?
+    @Binding var draft: String
+    let onSave: () -> Void
+    let onCancel: () -> Void
+    let onDelete: (_ includeChildren: Bool) -> Void
+    var onTogglePin: (() -> Void)? = nil
+    var onSetPriority: ((TaskPriority?) -> Void)? = nil
+    var onOpenSource: (() -> Void)? = nil
+    var onOpenWikiLink: ((WikiLink) -> Void)? = nil
+
+    @FocusState private var focused: Bool
+    @State private var fieldID = UUID()
+    @State private var confirmingDeleteChildren = false
+
+    private var canSave: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var links: [WikiLink] {
+        WikiLinkParser.extractLinks(from: draft)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // 顶部信息与快捷栏
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(sourceColor)
+                        .frame(width: 5, height: 5)
+                    Text(sourceLabel)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(sourceColor)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(sourceColor.opacity(0.13)))
+
+                Spacer(minLength: 4)
+
+                if let onSetPriority {
+                    HStack(spacing: 3) {
+                        ForEach(TaskPriority.allCases, id: \.self) { p in
+                            let on = priority == p
+                            let c = priorityColor(p)
+                            Button { onSetPriority(on ? nil : p) } label: {
+                                Text(p.label)
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(on ? Color.black : c.opacity(0.85))
+                                    .frame(width: 18, height: 17)
+                                    .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                        .fill(on ? c : c.opacity(0.14)))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(on
+                                ? L.s("取消优先级 \(p.label)", "Clear priority \(p.label)")
+                                : L.s("设为优先级 \(p.label)", "Set priority \(p.label)"))
+                        }
+                    }
+                }
+
+                if let onTogglePin {
+                    Button(action: onTogglePin) {
+                        Image(systemName: isPinned ? "pin.fill" : "pin")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(isPinned ? Theme.amber : Theme.dim)
+                            .frame(width: 20, height: 18)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(isPinned ? Theme.amber.opacity(0.15) : Theme.field))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(isPinned ? L.s("取消置顶", "Unpin") : L.s("置顶", "Pin"))
+                }
+
+                if isObsidian, let onOpenSource {
+                    Button(action: onOpenSource) {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(Theme.dim)
+                            .frame(width: 20, height: 18)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.field))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L.s("在 Obsidian 中打开原文件", "Open source file in Obsidian"))
+                }
+            }
+
+            // 中部多行输入框
+            TextField(
+                "",
+                text: $draft,
+                prompt: Text(isObsidian
+                    ? L.s("编辑任务（支持 [[双链]] 与 [[笔记|别名]]）", "Edit task (supports [[WikiLink]] and [[Note|Alias]])")
+                    : L.s("编辑提醒事项内容", "Edit reminder title"))
+                    .foregroundColor(Theme.faint),
+                axis: .vertical
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.text)
+            .lineLimit(1...4)
+            .focused($focused)
+            .onSubmit {
+                if canSave { onSave() }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.black.opacity(0.48))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(accent.opacity(0.45), lineWidth: 1)
+                    )
+            )
+            .onChange(of: focused) { _, f in
+                model.setFieldFocused(fieldID, f)
+                model.registerCommandReturn(id: fieldID, action: f ? {
+                    if canSave { onSave() }
+                } : nil)
+            }
+            .onAppear {
+                DispatchQueue.main.async { focused = true }
+            }
+            .onDisappear {
+                model.setFieldFocused(fieldID, false)
+                model.unregisterCommandReturn(id: fieldID)
+            }
+
+            // 实时双链预览条
+            if !links.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 5) {
+                        ForEach(links, id: \.self) { link in
+                            Button { onOpenWikiLink?(link) } label: {
+                                HStack(spacing: 3.5) {
+                                    Image(systemName: "link")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                    Text(link.displayText)
+                                        .lineLimit(1)
+                                }
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(Theme.violet)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(Capsule().fill(Theme.violet.opacity(0.16)))
+                                .overlay(Capsule().strokeBorder(Theme.violet.opacity(0.3), lineWidth: 0.7))
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(onOpenWikiLink == nil)
+                            .help(isObsidian
+                                ? L.s("在 Obsidian 中打开「\(link.obsidianTarget)」", "Open “\(link.obsidianTarget)” in Obsidian")
+                                : link.raw)
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+            }
+
+            // 底部操作栏
+            HStack(spacing: 8) {
+                if confirmingDeleteChildren {
+                    Button {
+                        confirmingDeleteChildren = false
+                        onDelete(true)
+                    } label: {
+                        Text(L.s("含 \(childLineCount) 行子项 · 确认删除", "Delete with \(childLineCount) child line(s)"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Color.black)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Theme.pink))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(L.s("取消", "Cancel")) {
+                        confirmingDeleteChildren = false
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Theme.dim)
+                } else {
+                    Button {
+                        if childLineCount > 0 {
+                            confirmingDeleteChildren = true
+                        } else {
+                            onDelete(false)
+                        }
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 9.5, weight: .medium))
+                            Text(L.s("删除", "Delete"))
+                                .font(.system(size: 10.5, weight: .medium))
+                        }
+                        .foregroundStyle(Theme.pink.opacity(0.88))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.pink.opacity(0.10)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 4)
+
+                if !confirmingDeleteChildren {
+                    Text(L.s("Esc 取消 · ⏎ 保存", "Esc Cancel · ⏎ Save"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.faint)
+                }
+
+                Button(L.s("取消", "Cancel"), action: onCancel)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.dim)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+
+                Button(action: onSave) {
+                    Text(L.s("保存", "Save"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(canSave ? Color.black : Theme.faint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(canSave ? accent : Theme.field))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSave)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.white.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(accent.opacity(0.28), lineWidth: 1)
+                )
+        )
+    }
+}

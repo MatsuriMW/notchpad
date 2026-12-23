@@ -8,13 +8,18 @@ import NotchPadCore
 @MainActor
 final class GitHubState: ObservableObject {
     @Published var items: [GitHubItem] = []
+    @Published private(set) var viewerLogin: String = ""
     @Published var state: SourceState = .idle
     @Published var updatedAt: Date?
     @Published var loading = false
     @Published var notice: String?
 
+    var attentionCount: Int {
+        items.filter(\.needsAttention).count
+    }
+
     var externalPRCount: Int {
-        items.filter { $0.kind == .pr && $0.isExternal && !$0.isBot }.count
+        items.filter(\.isExternalHumanPR).count
     }
 
     private let backend: GitHubBackend
@@ -30,6 +35,7 @@ final class GitHubState: ObservableObject {
             let store = DiskSnapshotCache<GitHubFetchResult>(fileURL: DiskSnapshotCache<GitHubFetchResult>.defaultURL(name: "github-snapshot"))
             cache = store
             if let cached = store.load() {
+                viewerLogin = cached.value.viewerLogin
                 let valid = GitHubGraphQL.filterByRepos(cached.value.items, repos: initialRepos)
                 if !valid.isEmpty {
                     items = valid
@@ -87,6 +93,7 @@ final class GitHubState: ObservableObject {
                 cache?.save(fetched, at: now)
                 withAnimation(.easeOut(duration: 0.2)) {
                     items = fetched.items
+                    viewerLogin = fetched.viewerLogin
                     state = .ready
                     updatedAt = now
                     notice = fetched.partialWarnings.isEmpty
@@ -104,6 +111,14 @@ final class GitHubState: ObservableObject {
 
     func open(_ item: GitHubItem, collapse: () -> Void) {
         guard let url = URL(string: item.url) else { return }
+        collapse()
+        NSWorkspace.shared.open(url)
+    }
+
+    func openRepo(_ repo: String, collapse: () -> Void) {
+        guard let urlString = GitHubRepoRef(fullName: repo)?.htmlURL,
+              let url = URL(string: urlString)
+        else { return }
         collapse()
         NSWorkspace.shared.open(url)
     }

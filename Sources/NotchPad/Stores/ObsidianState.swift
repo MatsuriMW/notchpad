@@ -9,19 +9,27 @@ final class ObsidianState: ObservableObject {
     @Published var tasks: [ObsidianTask] = []
     @Published var state: SourceState = .idle
     @Published var writeNotice: String?
+    @Published var editingTaskID: String?
+    @Published var editDraft = ""
     @Published var diaryDays: Int {
         didSet {
             guard diaryDays != oldValue else { return }
             UserDefaults.standard.set(diaryDays, forKey: "diaryDays")
-            onDaysChanged()
+            if !suppressDaysChangedCallback {
+                onDaysChanged()
+            }
         }
     }
 
     var onDaysChanged: () -> Void = {}
+    var onMakeKey: () -> Void = {}
+    var onEditingChanged: (Bool) -> Void = { _ in }
+    var onBeginEdit: () -> Void = {}
 
     private let backend: ObsidianBackend
     private var previousKeywords: [String: String] = [:]
     private var lastLoad = Date.distantPast
+    private var suppressDaysChangedCallback = false
 
     var openTasks: [ObsidianTask] {
         tasks.filter { !$0.isDone }
@@ -37,6 +45,12 @@ final class ObsidianState: ObservableObject {
         if !presets.contains(diaryDays) {
             diaryDays = presets.contains(defaultDays) ? defaultDays : (presets.first ?? 1)
         }
+    }
+
+    func setDiaryDaysSilently(_ days: Int) {
+        suppressDaysChangedCallback = true
+        diaryDays = days
+        suppressDaysChangedCallback = false
     }
 
     func refresh(spec: ObsidianSpec?, force: Bool = false) {
@@ -88,9 +102,116 @@ final class ObsidianState: ObservableObject {
         }
     }
 
+    func setPriority(_ task: ObsidianTask, to priority: TaskPriority?, spec: ObsidianSpec?) {
+        guard task.priority != priority else { return }
+        writeNotice = nil
+        Task {
+            switch await backend.setPriority(task: task, priority: priority) {
+            case .success(let updated):
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
+                        tasks[idx] = updated
+                    }
+                }
+            case .failure(let err):
+                writeNotice = err.localizedMessage
+                refresh(spec: spec, force: true)
+            }
+        }
+    }
+
+    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, onSuccess: (() -> Void)? = nil) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let spec else { return }
+        writeNotice = nil
+        Task {
+            switch await backend.appendTask(spec: spec, title: trimmed, priority: priority) {
+            case .success(let created):
+                withAnimation(.snappy) {
+                    tasks.insert(created, at: 0)
+                }
+                refresh(spec: spec, force: true)
+                onSuccess?()
+            case .failure(let err):
+                writeNotice = err.localizedMessage
+            }
+        }
+    }
+
+    func beginEdit(_ task: ObsidianTask) {
+        onBeginEdit()
+        onMakeKey()
+        editDraft = task.rawTitle
+        editingTaskID = task.id
+        onEditingChanged(true)
+    }
+
+    func endEdit(save: Bool, spec: ObsidianSpec?, pins: PinState) {
+        guard let id = editingTaskID else { return }
+        editingTaskID = nil
+        onEditingChanged(false)
+        guard save, let task = tasks.first(where: { $0.id == id }) else { return }
+        updateTitle(task, to: editDraft, spec: spec, pins: pins)
+    }
+
+    func updateTitle(_ task: ObsidianTask, to newTitle: String, spec: ObsidianSpec?, pins: PinState) {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != task.rawTitle else { return }
+        writeNotice = nil
+        Task {
+            switch await backend.updateTitle(task: task, newTitle: trimmed) {
+            case .success(let updated):
+                pins.renameKey(from: task.pinKey, to: updated.pinKey)
+                withAnimation(.easeOut(duration: 0.16)) {
+                    if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
+                        tasks[idx] = updated
+                    }
+                }
+            case .failure(let err):
+                writeNotice = err.localizedMessage
+                refresh(spec: spec, force: true)
+            }
+        }
+    }
+
+    func delete(
+        _ task: ObsidianTask,
+        includeChildren: Bool,
+        spec: ObsidianSpec?,
+        pins: PinState,
+        onNeedsChildrenConfirm: ((Int) -> Void)? = nil
+    ) {
+        writeNotice = nil
+        Task {
+            switch await backend.delete(task: task, includeChildren: includeChildren) {
+            case .success:
+                if editingTaskID == task.id {
+                    editingTaskID = nil
+                    onEditingChanged(false)
+                }
+                pins.unpin(task.pinKey)
+                withAnimation(.snappy) {
+                    tasks.removeAll { $0.id == task.id }
+                }
+                refresh(spec: spec, force: true)
+            case .failure(.hasChildren(let count)):
+                onNeedsChildrenConfirm?(count)
+            case .failure(let err):
+                writeNotice = err.localizedMessage
+                refresh(spec: spec, force: true)
+            }
+        }
+    }
+
     func open(_ task: ObsidianTask, demo: Bool, collapse: () -> Void) {
         guard !demo else { return }
         collapse()
         backend.open(filePath: task.filePath)
+    }
+
+    func openWikiLink(_ link: WikiLink, spec: ObsidianSpec?, demo: Bool, collapse: () -> Void) {
+        guard !demo, let spec else { return }
+        collapse()
+        backend.openWikiLink(link, vaultPath: spec.resolvedVaultPath)
     }
 }

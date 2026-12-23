@@ -107,7 +107,8 @@ final class NotchController {
         if force { pinned = false }
         guard model.expanded, !pinned else { return }
         model.endEdit(save: true)   // 收起前把正在改的标题存好 / save an in-progress edit before closing
-        model.editing = false
+        model.showingSettings = false
+        model.clearFocus()
         model.clearDrag()
         panel.makeFirstResponder(nil)
         panel.ignoresMouseEvents = true
@@ -176,12 +177,26 @@ final class NotchController {
                 model.endEdit(save: false)
                 return nil
             }
+            if model.showingSettings {
+                model.showingSettings = false
+                return nil
+            }
             collapse(force: true)
             return nil
         }
+        // ⌘ + Return：记录到提醒事项（或保存当前编辑器）/ ⌘+Return secondary submit
+        let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if (event.keyCode == 36 || event.keyCode == 76) && mods == .command {
+            if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return event }
+            if let handler = model.commandReturnHandler {
+                handler.action()
+                return nil
+            }
+        }
         // ⌘1、⌘2… 切换 tab / ⌘1, ⌘2… switch tabs
         if event.modifierFlags.contains(.command),
-           let c = event.charactersIgnoringModifiers, let n = Int(c), (1...model.config.tabs.count).contains(n) {
+           let c = event.charactersIgnoringModifiers, let n = Int(c), (1...model.visibleTabs.count).contains(n) {
+            model.showingSettings = false
             model.tabIndex = n - 1
             return nil
         }

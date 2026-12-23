@@ -5,6 +5,7 @@ public struct GitHubRepoRef: Equatable, Hashable, Sendable {
     public let name: String
 
     public var fullName: String { "\(owner)/\(name)" }
+    public var htmlURL: String { "https://github.com/\(fullName)" }
 
     public init?(fullName: String) {
         let trimmed = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,6 +38,53 @@ public enum GitHubCIState: String, Codable, Sendable {
     case neutral
 }
 
+public enum GitHubReviewDecision: String, Codable, Sendable {
+    case approved
+    case changesRequested
+    case reviewRequired
+    case none
+}
+
+public enum GitHubMergeableState: String, Codable, Sendable {
+    case mergeable
+    case conflicting
+    case unknown
+}
+
+public enum GitHubAttentionReason: String, Equatable, Sendable {
+    case externalPR
+    case ciFailed
+    case conflict
+    case changesRequested
+    case reviewRequired
+}
+
+public struct GitHubRepoGroup: Identifiable, Equatable, Sendable {
+    public let repo: String
+    public let items: [GitHubItem]
+
+    public var id: String { repo.lowercased() }
+    public var repoURL: String { GitHubRepoRef(fullName: repo)?.htmlURL ?? "https://github.com/\(repo)" }
+    public var prCount: Int { items.filter { $0.kind == .pr }.count }
+    public var issueCount: Int { items.filter { $0.kind == .issue }.count }
+    public var attentionCount: Int { items.filter(\.needsAttention).count }
+    public var latestUpdate: Date { items.map(\.updatedAt).max() ?? .distantPast }
+
+    public init(repo: String, items: [GitHubItem]) {
+        self.repo = repo
+        self.items = items
+    }
+
+    public func displayName(viewerLogin: String) -> String {
+        let parts = repo.split(separator: "/", maxSplits: 1)
+        guard parts.count == 2 else { return repo }
+        if !viewerLogin.isEmpty && parts[0].lowercased() == viewerLogin.lowercased() {
+            return String(parts[1])
+        }
+        return repo
+    }
+}
+
 public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
     public let id: String
     public let repo: String
@@ -53,6 +101,9 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
     public let createdAt: Date
     public let updatedAt: Date
     public let labels: [String]
+    public let reviewDecision: GitHubReviewDecision
+    public let mergeable: GitHubMergeableState
+    public let reviewRequestedForViewer: Bool
 
     public init(
         id: String,
@@ -69,7 +120,10 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
         commentCount: Int,
         createdAt: Date,
         updatedAt: Date,
-        labels: [String] = []
+        labels: [String] = [],
+        reviewDecision: GitHubReviewDecision = .none,
+        mergeable: GitHubMergeableState = .unknown,
+        reviewRequestedForViewer: Bool = false
     ) {
         self.id = id
         self.repo = repo
@@ -86,10 +140,81 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.labels = labels
+        self.reviewDecision = reviewDecision
+        self.mergeable = mergeable
+        self.reviewRequestedForViewer = reviewRequestedForViewer
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, repo, kind, number, title, url, author
+        case isExternal, isBot, isDraft, ciState, commentCount
+        case createdAt, updatedAt, labels
+        case reviewDecision, mergeable, reviewRequestedForViewer
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        repo = try c.decode(String.self, forKey: .repo)
+        kind = try c.decode(GitHubItemKind.self, forKey: .kind)
+        number = try c.decode(Int.self, forKey: .number)
+        title = try c.decode(String.self, forKey: .title)
+        url = try c.decode(String.self, forKey: .url)
+        author = try c.decode(String.self, forKey: .author)
+        isExternal = try c.decode(Bool.self, forKey: .isExternal)
+        isBot = try c.decode(Bool.self, forKey: .isBot)
+        isDraft = try c.decode(Bool.self, forKey: .isDraft)
+        ciState = try c.decode(GitHubCIState.self, forKey: .ciState)
+        commentCount = try c.decode(Int.self, forKey: .commentCount)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        labels = try c.decodeIfPresent([String].self, forKey: .labels) ?? []
+        reviewDecision = try c.decodeIfPresent(GitHubReviewDecision.self, forKey: .reviewDecision) ?? .none
+        mergeable = try c.decodeIfPresent(GitHubMergeableState.self, forKey: .mergeable) ?? .unknown
+        reviewRequestedForViewer = try c.decodeIfPresent(Bool.self, forKey: .reviewRequestedForViewer) ?? false
     }
 
     public var shortRepo: String {
         repo.split(separator: "/").last.map(String.init) ?? repo
+    }
+
+    public var isExternalHumanPR: Bool {
+        kind == .pr && isExternal && !isBot
+    }
+
+    public var hasFailingCI: Bool {
+        kind == .pr && ciState == .failure
+    }
+
+    public var hasMergeConflict: Bool {
+        kind == .pr && mergeable == .conflicting
+    }
+
+    public var isNeedsReview: Bool {
+        kind == .pr && !isDraft && !isBot && (
+            reviewRequestedForViewer
+            || reviewDecision == .reviewRequired
+            || reviewDecision == .changesRequested
+        )
+    }
+
+    public var needsAttention: Bool {
+        !isBot && (isExternalHumanPR || hasFailingCI || hasMergeConflict || isNeedsReview)
+    }
+
+    public var attentionReasons: [GitHubAttentionReason] {
+        guard !isBot else { return [] }
+        var reasons: [GitHubAttentionReason] = []
+        if isExternalHumanPR { reasons.append(.externalPR) }
+        if hasFailingCI { reasons.append(.ciFailed) }
+        if hasMergeConflict { reasons.append(.conflict) }
+        if kind == .pr && !isDraft && reviewDecision == .changesRequested {
+            reasons.append(.changesRequested)
+        }
+        if kind == .pr && !isDraft && (reviewRequestedForViewer || reviewDecision == .reviewRequired) {
+            reasons.append(.reviewRequired)
+        }
+        return reasons
     }
 }
 
@@ -126,11 +251,20 @@ public enum GitHubGraphQL {
                     title
                     url
                     isDraft
+                    reviewDecision
+                    mergeable
                     createdAt
                     updatedAt
                     author { login __typename }
                     comments { totalCount }
                     labels(first: 5) { nodes { name } }
+                    reviewRequests(first: 5) {
+                      nodes {
+                        requestedReviewer {
+                          ... on User { login }
+                        }
+                      }
+                    }
                     commits(last: 1) {
                       nodes {
                         commit {
@@ -163,6 +297,29 @@ public enum GitHubGraphQL {
         let allowed = Set(repos.compactMap(GitHubRepoRef.init(fullName:)).map { $0.fullName.lowercased() })
         guard !allowed.isEmpty else { return [] }
         return items.filter { allowed.contains($0.repo.lowercased()) }
+    }
+
+    /// Group non-empty repositories with attention groups first, then latest update desc, then configured order.
+    public static func groupByRepo(_ items: [GitHubItem], configuredRepos: [String]) -> [GitHubRepoGroup] {
+        let orderIndex = Dictionary(
+            configuredRepos.enumerated().map { ($0.element.lowercased(), $0.offset) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let buckets = Dictionary(grouping: items, by: { $0.repo.lowercased() })
+        let groups = buckets.compactMap { _, bucket -> GitHubRepoGroup? in
+            guard let first = bucket.first else { return nil }
+            return GitHubRepoGroup(repo: first.repo, items: bucket)
+        }
+        return groups.sorted { lhs, rhs in
+            let lAtt = lhs.attentionCount > 0
+            let rAtt = rhs.attentionCount > 0
+            if lAtt != rAtt { return lAtt }
+            if lhs.latestUpdate != rhs.latestUpdate { return lhs.latestUpdate > rhs.latestUpdate }
+            let lIdx = orderIndex[lhs.id] ?? Int.max
+            let rIdx = orderIndex[rhs.id] ?? Int.max
+            if lIdx != rIdx { return lIdx < rIdx }
+            return lhs.id < rhs.id
+        }
     }
 
     public static func decodeResponse(_ data: Data, repos: [GitHubRepoRef]) -> Result<GitHubFetchResult, GitHubGraphQLError> {
@@ -202,11 +359,10 @@ public enum GitHubGraphQL {
             }
         }
 
-        // External human PRs pinned first, then everything else by updatedAt descending
+        // External human PRs pinned first, then other attention items, then everything else by updatedAt descending
         items.sort { lhs, rhs in
-            let lPri = lhs.kind == .pr && lhs.isExternal && !lhs.isBot
-            let rPri = rhs.kind == .pr && rhs.isExternal && !rhs.isBot
-            if lPri != rPri { return lPri }
+            if lhs.isExternalHumanPR != rhs.isExternalHumanPR { return lhs.isExternalHumanPR }
+            if lhs.needsAttention != rhs.needsAttention { return lhs.needsAttention }
             return lhs.updatedAt > rhs.updatedAt
         }
 
@@ -239,16 +395,48 @@ public enum GitHubGraphQL {
             .compactMap { $0["name"] as? String }
 
         var ciState: GitHubCIState = .neutral
-        if kind == .pr,
-           let commits = (node["commits"] as? [String: Any])?["nodes"] as? [[String: Any]],
-           let commitObj = commits.last?["commit"] as? [String: Any],
-           let rollup = commitObj["statusCheckRollup"] as? [String: Any],
-           let stateStr = (rollup["state"] as? String)?.uppercased() {
-            switch stateStr {
-            case "SUCCESS": ciState = .success
-            case "FAILURE", "ERROR": ciState = .failure
-            case "PENDING", "EXPECTED": ciState = .pending
-            default: ciState = .neutral
+        var reviewDecision: GitHubReviewDecision = .none
+        var mergeable: GitHubMergeableState = .unknown
+        var reviewRequestedForViewer = false
+
+        if kind == .pr {
+            if let commits = (node["commits"] as? [String: Any])?["nodes"] as? [[String: Any]],
+               let commitObj = commits.last?["commit"] as? [String: Any],
+               let rollup = commitObj["statusCheckRollup"] as? [String: Any],
+               let stateStr = (rollup["state"] as? String)?.uppercased() {
+                switch stateStr {
+                case "SUCCESS": ciState = .success
+                case "FAILURE", "ERROR": ciState = .failure
+                case "PENDING", "EXPECTED": ciState = .pending
+                default: ciState = .neutral
+                }
+            }
+
+            if let decisionStr = (node["reviewDecision"] as? String)?.uppercased() {
+                switch decisionStr {
+                case "APPROVED": reviewDecision = .approved
+                case "CHANGES_REQUESTED": reviewDecision = .changesRequested
+                case "REVIEW_REQUIRED": reviewDecision = .reviewRequired
+                default: reviewDecision = .none
+                }
+            }
+
+            if let mergeStr = (node["mergeable"] as? String)?.uppercased() {
+                switch mergeStr {
+                case "MERGEABLE": mergeable = .mergeable
+                case "CONFLICTING": mergeable = .conflicting
+                default: mergeable = .unknown
+                }
+            }
+
+            if !viewerLower.isEmpty,
+               let reqNodes = (node["reviewRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
+                reviewRequestedForViewer = reqNodes.contains { req in
+                    guard let reviewer = req["requestedReviewer"] as? [String: Any],
+                          let login = reviewer["login"] as? String
+                    else { return false }
+                    return login.lowercased() == viewerLower
+                }
             }
         }
 
@@ -267,7 +455,10 @@ public enum GitHubGraphQL {
             commentCount: commentCount,
             createdAt: createdAt,
             updatedAt: updatedAt,
-            labels: labels
+            labels: labels,
+            reviewDecision: reviewDecision,
+            mergeable: mergeable,
+            reviewRequestedForViewer: reviewRequestedForViewer
         )
     }
 

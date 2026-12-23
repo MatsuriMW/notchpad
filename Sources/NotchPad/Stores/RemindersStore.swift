@@ -1,6 +1,9 @@
 import AppKit
 import EventKit
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 /// 流水线和分段清单都存在「提醒事项」里（iCloud），手机上用自带的提醒事项 app 就能看到和勾选。
 /// 配置里用到的列表不存在时会自动建好。
@@ -47,22 +50,29 @@ final class RemindersStore: TodoBackend {
         return a + b
     }
 
-    func add(_ title: String, list: String) async -> TodoItem? {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil) async -> TodoItem? {
         guard let cal = calendar(named: list) else { return nil }
         let r = EKReminder(eventStore: store)
         r.title = title
         r.calendar = cal
+        r.priority = priority?.eventKitPriority ?? 0
         do { try store.save(r, commit: true) } catch {
             NSLog("NotchPad: save reminder failed \(error)")
             return nil
         }
         return TodoItem(id: r.calendarItemIdentifier, title: title, done: false,
-                        created: r.creationDate ?? Date(), completed: nil, list: list)
+                        created: r.creationDate ?? Date(), completed: nil, list: list, priority: priority)
     }
 
     func setDone(id: String, _ done: Bool) async {
         guard let r = reminder(id) else { return }
         r.isCompleted = done
+        try? store.save(r, commit: true)
+    }
+
+    func setPriority(id: String, _ priority: TaskPriority?) async {
+        guard let r = reminder(id) else { return }
+        r.priority = priority?.eventKitPriority ?? 0
         try? store.save(r, commit: true)
     }
 
@@ -95,7 +105,8 @@ final class RemindersStore: TodoBackend {
                 let items = (reminders ?? []).map { r in
                     TodoItem(id: r.calendarItemIdentifier, title: r.title ?? "",
                              done: r.isCompleted, created: r.creationDate ?? .distantPast,
-                             completed: r.completionDate, list: list)
+                             completed: r.completionDate, list: list,
+                             priority: TaskPriority.fromEventKit(r.priority))
                 }
                 cont.resume(returning: items)
             }

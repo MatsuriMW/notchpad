@@ -143,4 +143,245 @@ final class ObsidianTaskParserTests: XCTestCase {
         XCTAssertTrue(parsedDone[0].isDone)
         XCTAssertTrue(parsedDone[1].isDone)
     }
+
+    func testParsesAndSetsLogseqPrioritiesSafely() {
+        let path = "/vault/日记/2026_12_23.md"
+        let doc = """
+        - TODO [#A] 紧急口播 ^blk-1
+        - [ ] [#b] 买咖啡豆
+        - **09:30** TOREVIEW [#C] 检查 PR <!-- comment -->
+        - TODO 无优先级
+        """
+        let tasks = ObsidianTaskParser.parse(text: doc, filePath: path, day: sampleDay, dayKey: "2026-12-23")
+        XCTAssertEqual(tasks.count, 4)
+        XCTAssertEqual(tasks[0].priority, .a)
+        XCTAssertEqual(tasks[0].title, "紧急口播")
+        XCTAssertEqual(tasks[1].priority, .b)
+        XCTAssertEqual(tasks[1].title, "买咖啡豆")
+        XCTAssertEqual(tasks[2].priority, .c)
+        XCTAssertEqual(tasks[2].title, "检查 PR")
+        XCTAssertEqual(tasks[2].timePrefix, "09:30")
+        XCTAssertNil(tasks[3].priority)
+
+        // Add priority to plain task
+        guard case .success(let added) = ObsidianTaskParser.setPriority(
+            in: doc, lineIndex: 3, expectedRawLine: "- TODO 无优先级", priority: .a
+        ) else { return XCTFail("Expected add priority success") }
+        XCTAssertEqual(added.updatedLine, "- TODO [#A] 无优先级")
+
+        // Change priority while preserving block ID
+        guard case .success(let changed) = ObsidianTaskParser.setPriority(
+            in: added.updatedText, lineIndex: 0, expectedRawLine: "- TODO [#A] 紧急口播 ^blk-1", priority: .c
+        ) else { return XCTFail("Expected change priority success") }
+        XCTAssertEqual(changed.updatedLine, "- TODO [#C] 紧急口播 ^blk-1")
+
+        // Toggle DONE preserves priority token
+        guard case .success(let toggled) = ObsidianTaskParser.toggleLine(
+            in: changed.updatedText, lineIndex: 0, expectedRawLine: changed.updatedLine, toDone: true
+        ) else { return XCTFail("Expected toggle with priority success") }
+        XCTAssertEqual(toggled.updatedLine, "- DONE [#C] 紧急口播 ^blk-1")
+
+        // Clear priority on checkbox line
+        guard case .success(let cleared) = ObsidianTaskParser.setPriority(
+            in: toggled.updatedText, lineIndex: 1, expectedRawLine: "- [ ] [#b] 买咖啡豆", priority: nil
+        ) else { return XCTFail("Expected clear priority success") }
+        XCTAssertEqual(cleared.updatedLine, "- [ ] 买咖啡豆")
+
+        // Time prefix line keeps **09:30** and comment
+        guard case .success(let timeChanged) = ObsidianTaskParser.setPriority(
+            in: cleared.updatedText, lineIndex: 2, expectedRawLine: "- **09:30** TOREVIEW [#C] 检查 PR <!-- comment -->", priority: .a
+        ) else { return XCTFail("Expected time prefix priority update success") }
+        XCTAssertEqual(timeChanged.updatedLine, "- **09:30** TOREVIEW [#A] 检查 PR <!-- comment -->")
+
+        // Stale or duplicate line returns .lineChanged
+        let stale = ObsidianTaskParser.setPriority(in: doc, lineIndex: 3, expectedRawLine: "- TODO 已被改", priority: .b)
+        guard case .failure(.lineChanged) = stale else { return XCTFail("Expected .lineChanged") }
+
+        let dupDoc = "- TODO 重复\n- TODO 重复\n"
+        let dup = ObsidianTaskParser.setPriority(in: dupDoc, lineIndex: 5, expectedRawLine: "- TODO 重复", priority: .a)
+        guard case .failure(.lineChanged) = dup else { return XCTFail("Expected .lineChanged on duplicate") }
+
+        // pinKey stays stable across priority update and line index shift
+        let shifted = "\n" + changed.updatedText
+        let reparsed = ObsidianTaskParser.parse(text: shifted, filePath: path, day: sampleDay, dayKey: "2026-12-23")
+        XCTAssertEqual(reparsed[0].pinKey, tasks[0].pinKey)
+        XCTAssertNotEqual(reparsed[0].lineIndex, tasks[0].lineIndex)
+    }
+
+    func testRawTitlePreservesWikiLinksWhileTitleAndPinKeyStayCompatible() {
+        let path = "/vault/日记/2026_12_23.md"
+        let doc = """
+        - TODO 优化 [[刘海记]] 的 [[outline sidebar|Outline Sidebar]] 双链 <!-- note --> ^id-1
+        \t- 子项 1
+        \t- 子项 2
+        - TODO 普通待办
+        """
+        let tasks = ObsidianTaskParser.parse(text: doc, filePath: path, day: sampleDay, dayKey: "2026-12-23")
+        XCTAssertEqual(tasks.count, 2)
+        XCTAssertEqual(tasks[0].title, "优化 刘海记 的 Outline Sidebar 双链")
+        XCTAssertEqual(tasks[0].rawTitle, "优化 [[刘海记]] 的 [[outline sidebar|Outline Sidebar]] 双链")
+        XCTAssertEqual(tasks[0].pinKey, "obs:\(path)|优化 刘海记 的 Outline Sidebar 双链")
+        XCTAssertEqual(tasks[0].childLineCount, 2)
+        XCTAssertEqual(tasks[1].childLineCount, 0)
+    }
+
+    func testUpdateTitlePreservesMetadataLineEndingsAndRejectsInvalid() {
+        let lfDoc = "\t- **09:30** TOREVIEW [#B] 旧标题 [[笔记]] <!-- keep --> ^blk-9\n- [ ] 买咖啡\n"
+        guard case .success(let updated) = ObsidianTaskParser.updateTitle(
+            in: lfDoc,
+            lineIndex: 0,
+            expectedRawLine: "\t- **09:30** TOREVIEW [#B] 旧标题 [[笔记]] <!-- keep --> ^blk-9",
+            newTitle: "新标题\n[[刘海记|NotchPad]]"
+        ) else {
+            return XCTFail("Expected updateTitle success")
+        }
+        XCTAssertEqual(updated.updatedLine, "\t- **09:30** TOREVIEW [#B] 新标题 [[刘海记|NotchPad]] <!-- keep --> ^blk-9")
+        XCTAssertEqual(updated.rawTitle, "新标题 [[刘海记|NotchPad]]")
+        XCTAssertEqual(updated.cleanTitle, "新标题 NotchPad")
+        XCTAssertTrue(updated.updatedText.hasSuffix("\n- [ ] 买咖啡\n"))
+
+        // CRLF preservation
+        let crlfDoc = "- TODO 原文\r\n- TODO 其他\r\n"
+        guard case .success(let crlfUpdated) = ObsidianTaskParser.updateTitle(
+            in: crlfDoc,
+            lineIndex: 0,
+            expectedRawLine: "- TODO 原文",
+            newTitle: "新原文"
+        ) else {
+            return XCTFail("Expected CRLF updateTitle success")
+        }
+        XCTAssertEqual(crlfUpdated.updatedText, "- TODO 新原文\r\n- TODO 其他\r\n")
+
+        // Empty title rejected
+        let empty = ObsidianTaskParser.updateTitle(in: lfDoc, lineIndex: 1, expectedRawLine: "- [ ] 买咖啡", newTitle: "  \n ")
+        guard case .failure(.writeFailed) = empty else {
+            return XCTFail("Expected empty title rejection, got \(empty)")
+        }
+
+        // Stale or duplicate line rejected
+        let stale = ObsidianTaskParser.updateTitle(in: lfDoc, lineIndex: 1, expectedRawLine: "- [ ] 过期", newTitle: "改")
+        guard case .failure(.lineChanged) = stale else {
+            return XCTFail("Expected .lineChanged")
+        }
+
+        let dup = "- TODO 重复\n- TODO 重复\n"
+        let dupRes = ObsidianTaskParser.updateTitle(in: dup, lineIndex: 4, expectedRawLine: "- TODO 重复", newTitle: "改")
+        guard case .failure(.lineChanged) = dupRes else {
+            return XCTFail("Expected .lineChanged on duplicate")
+        }
+
+        // Non-trailing inline HTML comment stays preserved in rawTitle and across updateTitle
+        let inlineCommentDoc = "- TODO 整理方案 <!-- meta:v1 --> 补充细节 <!-- tail --> ^blk-2\n"
+        let parsedInline = ObsidianTaskParser.parse(
+            text: inlineCommentDoc,
+            filePath: "/vault/日记/2026_12_23.md",
+            day: sampleDay,
+            dayKey: "2026-12-23"
+        )
+        XCTAssertEqual(parsedInline.count, 1)
+        XCTAssertEqual(parsedInline[0].rawTitle, "整理方案 <!-- meta:v1 --> 补充细节")
+        XCTAssertEqual(parsedInline[0].title, "整理方案  补充细节")
+        guard case .success(let inlineUpdated) = ObsidianTaskParser.updateTitle(
+            in: inlineCommentDoc,
+            lineIndex: 0,
+            expectedRawLine: parsedInline[0].rawLine,
+            newTitle: parsedInline[0].rawTitle + "（已更新）"
+        ) else {
+            return XCTFail("Expected inline comment updateTitle success")
+        }
+        XCTAssertEqual(inlineUpdated.updatedLine, "- TODO 整理方案 <!-- meta:v1 --> 补充细节（已更新） <!-- tail --> ^blk-2")
+    }
+
+    func testDeleteLineWithAndWithoutChildren() {
+        let doc = "- TODO 父任务\n\t- 子项1\n\t\t- 孙项\n\n- TODO 独立任务\n"
+        // Default refuses deleting parent with children
+        let blocked = ObsidianTaskParser.deleteLine(in: doc, lineIndex: 0, expectedRawLine: "- TODO 父任务", includeChildren: false)
+        guard case .failure(.hasChildren(2)) = blocked else {
+            return XCTFail("Expected .hasChildren(2), got \(blocked)")
+        }
+
+        // Explicit includeChildren deletes parent + contiguous child lines only
+        guard case .success(let deletedTree) = ObsidianTaskParser.deleteLine(
+            in: doc, lineIndex: 0, expectedRawLine: "- TODO 父任务", includeChildren: true
+        ) else {
+            return XCTFail("Expected delete with children success")
+        }
+        XCTAssertEqual(deletedTree.deletedLineCount, 3)
+        XCTAssertEqual(deletedTree.updatedText, "\n- TODO 独立任务\n")
+
+        // Single line deletion
+        guard case .success(let single) = ObsidianTaskParser.deleteLine(
+            in: deletedTree.updatedText, lineIndex: 1, expectedRawLine: "- TODO 独立任务"
+        ) else {
+            return XCTFail("Expected single line delete success")
+        }
+        XCTAssertEqual(single.deletedLineCount, 1)
+        XCTAssertEqual(single.updatedText, "\n")
+
+        // CRLF preservation
+        let crlf = "- TODO A\r\n- TODO B\r\n"
+        guard case .success(let crlfDel) = ObsidianTaskParser.deleteLine(in: crlf, lineIndex: 0, expectedRawLine: "- TODO A") else {
+            return XCTFail("Expected CRLF delete success")
+        }
+        XCTAssertEqual(crlfDel.updatedText, "- TODO B\r\n")
+
+        // Stale line
+        let stale = ObsidianTaskParser.deleteLine(in: doc, lineIndex: 4, expectedRawLine: "- TODO 不存在")
+        guard case .failure(.lineChanged) = stale else {
+            return XCTFail("Expected .lineChanged")
+        }
+    }
+
+    func testAppendTaskRespectsAgentDeckBoundaryAndEmptyFiles() {
+        // Empty file
+        guard case .success(let emptyRes) = ObsidianTaskParser.appendTask(to: "", title: "第一条", priority: .a) else {
+            return XCTFail("Expected append to empty success")
+        }
+        XCTAssertEqual(emptyRes.insertedLine, "- TODO [#A] 第一条")
+        XCTAssertEqual(emptyRes.insertedLineIndex, 0)
+        XCTAssertEqual(emptyRes.updatedText, "- TODO [#A] 第一条\n")
+
+        // File with Agent Deck managed section and blank line gap
+        let withAD = """
+        ---
+        journal: 每日
+        ---
+        - TODO 已有任务
+
+        <!-- agent-deck:layout:start -->
+        ## 正在做
+        <!-- agent-deck:layout:end -->
+        """
+        guard case .success(let adRes) = ObsidianTaskParser.appendTask(to: withAD, title: "新任务\n补充") else {
+            return XCTFail("Expected append above Agent Deck success")
+        }
+        XCTAssertEqual(adRes.insertedLine, "- TODO 新任务 补充")
+        XCTAssertEqual(adRes.insertedLineIndex, 4)
+        XCTAssertEqual(adRes.updatedText, """
+        ---
+        journal: 每日
+        ---
+        - TODO 已有任务
+        - TODO 新任务 补充
+
+        <!-- agent-deck:layout:start -->
+        ## 正在做
+        <!-- agent-deck:layout:end -->
+        """)
+
+        // File where Agent Deck marker immediately follows frontmatter (no gap)
+        let tightAD = "---\njournal: 每日\n---\n<!-- agent-deck:layout:start -->\n## 正在做\n"
+        guard case .success(let tightRes) = ObsidianTaskParser.appendTask(to: tightAD, title: "首条") else {
+            return XCTFail("Expected tight Agent Deck append success")
+        }
+        XCTAssertEqual(tightRes.updatedText, "---\njournal: 每日\n---\n- TODO 首条\n\n<!-- agent-deck:layout:start -->\n## 正在做\n")
+
+        // File without Agent Deck marker appends at end
+        let plain = "- TODO A\n- TODO B\n"
+        guard case .success(let plainRes) = ObsidianTaskParser.appendTask(to: plain, title: "C", priority: .c) else {
+            return XCTFail("Expected plain append success")
+        }
+        XCTAssertEqual(plainRes.insertedLineIndex, 2)
+        XCTAssertEqual(plainRes.updatedText, "- TODO A\n- TODO B\n- TODO [#C] C\n")
+    }
 }
