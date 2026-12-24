@@ -54,8 +54,9 @@ final class WikiLinkParserTests: XCTestCase {
             .plain(" 思考"),
         ])
 
-        let malformed = "未闭合 [[abc 和空 [[]] 以及换行 [[foo\nbar]] 保留"
+        let malformed = "未闭合 [[abc 和空 [[]] 以及换行 [[foo\nbar]] 和 [[baz\r\nqux]] 保留"
         XCTAssertEqual(WikiLinkParser.parse(malformed), [.plain(malformed)])
+        XCTAssertEqual(WikiLinkParser.extractLinks(from: "[[crlf\r\nline]] [[cr\rline]]"), [])
 
         let nestedOpen = "前面 [[未完 [[正常链接]] 后面"
         XCTAssertEqual(WikiLinkParser.parse(nestedOpen), [

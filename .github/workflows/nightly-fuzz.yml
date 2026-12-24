@@ -1,0 +1,38 @@
+name: Nightly Fuzz
+
+on:
+  schedule:
+    - cron: '23 19 * * *'
+  workflow_dispatch:
+    inputs:
+      fuzz_seed:
+        description: 'Optional uint64 seed for reproducible fuzz runs'
+        required: false
+        default: ''
+        type: string
+      fuzz_iters:
+        description: 'Iterations per fuzz test method'
+        required: false
+        default: '400'
+        type: string
+
+jobs:
+  fuzz:
+    timeout-minutes: 20
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run core parser and policy fuzz tests
+        env:
+          INPUT_SEED: ${{ inputs.fuzz_seed }}
+          INPUT_ITERS: ${{ inputs.fuzz_iters }}
+        run: |
+          SEED="$INPUT_SEED"
+          if [ -z "$SEED" ]; then
+            SEED="$(python3 -c 'import secrets; print(secrets.randbits(63))')"
+          fi
+          ITERS="${INPUT_ITERS:-400}"
+          echo "Running CoreParsersAndPolicyFuzzTests with FUZZ_SEED=$SEED FUZZ_ITERS=$ITERS"
+          echo "Repro: FUZZ_SEED=$SEED FUZZ_ITERS=$ITERS swift test --filter CoreParsersAndPolicyFuzzTests"
+          FUZZ_SEED="$SEED" FUZZ_ITERS="$ITERS" swift test --filter CoreParsersAndPolicyFuzzTests
