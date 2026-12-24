@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -11,6 +14,8 @@ final class NotchPanel: NSPanel {
 struct NotchGeometry: Equatable {
     var screen: NSRect
     var notch: CGSize
+    var headerHeight: CGFloat
+    var hasPhysicalNotch: Bool
     var size: CGSize
     /// 窗口比黑色面板大一圈，留给阴影 / room around the panel for its shadow
     static let margin: CGFloat = 28
@@ -34,25 +39,97 @@ struct NotchGeometry: Equatable {
     }
 
     static func current(panel: PanelSpec? = nil) -> NotchGeometry {
-        let s = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
-        // 没有刘海的屏幕（外接显示器）：在菜单栏正中假装有一个
-        // No notch (external display): pretend there is one in the middle of the menu bar
-        var notch = CGSize(width: 200, height: max(24, s.frame.maxY - s.visibleFrame.maxY))
-        if s.safeAreaInsets.top > 0, let l = s.auxiliaryTopLeftArea, let r = s.auxiliaryTopRightArea {
-            notch = CGSize(width: s.frame.width - l.width - r.width, height: s.safeAreaInsets.top)
-        }
+        defaultHover(panel: panel)
+    }
+
+    static func defaultHover(panel: PanelSpec? = nil) -> NotchGeometry {
+        let screens = NSScreen.screens
+        let descriptors = descriptors(from: screens)
+        let chosen = ScreenSelector.defaultHoverScreen(from: descriptors)
+            .flatMap { d in screens.first { screenID($0) == d.id } }
+            ?? NSScreen.main
+            ?? screens[0]
+        return from(chosen, panel: panel)
+    }
+
+    static func forHotKey(mouseLocation: NSPoint, panel: PanelSpec? = nil) -> NotchGeometry {
+        let screens = NSScreen.screens
+        let descriptors = descriptors(from: screens)
+        let chosen = ScreenSelector.hotKeyScreen(
+            from: descriptors,
+            mouseX: Double(mouseLocation.x),
+            mouseY: Double(mouseLocation.y)
+        )
+        .flatMap { d in screens.first { screenID($0) == d.id } }
+        ?? NSScreen.main
+        ?? screens[0]
+        return from(chosen, panel: panel)
+    }
+
+    static func containing(center: NSPoint, panel: PanelSpec? = nil) -> NotchGeometry? {
+        let screens = NSScreen.screens
+        let descriptors = descriptors(from: screens)
+        guard let matched = ScreenSelector.screenContaining(
+            centerX: Double(center.x),
+            centerY: Double(center.y),
+            from: descriptors
+        ),
+              let screen = screens.first(where: { screenID($0) == matched.id })
+        else { return nil }
+        return from(screen, panel: panel)
+    }
+
+    static func from(_ screen: NSScreen, panel: PanelSpec? = nil) -> NotchGeometry {
+        let descriptor = descriptor(from: screen)
+        let metrics = ScreenSelector.notchMetrics(for: descriptor)
+        let notch = CGSize(width: metrics.notchWidth, height: metrics.hotZoneHeight)
         let width = panel?.width.map { CGFloat($0) } ?? 740
         let height = panel?.height.map { CGFloat($0) } ?? 460
-        let size = CGSize(width: max(width, notch.width + 380), height: min(max(height, 200), s.frame.height - 40))
-        return NotchGeometry(screen: s.frame, notch: notch, size: size)
+        let size = CGSize(width: max(width, notch.width + 380), height: min(max(height, 200), screen.frame.height - 40))
+        return NotchGeometry(
+            screen: screen.frame,
+            notch: notch,
+            headerHeight: CGFloat(metrics.headerHeight),
+            hasPhysicalNotch: metrics.hasPhysicalNotch,
+            size: size
+        )
+    }
+
+    private static func descriptors(from screens: [NSScreen]) -> [DisplayDescriptor] {
+        screens.map(descriptor(from:))
+    }
+
+    private static func descriptor(from screen: NSScreen) -> DisplayDescriptor {
+        let frame = screen.frame
+        let visible = screen.visibleFrame
+        return DisplayDescriptor(
+            id: screenID(screen),
+            frame: DisplayRect(x: frame.origin.x, y: frame.origin.y, width: frame.width, height: frame.height),
+            visibleFrame: DisplayRect(x: visible.origin.x, y: visible.origin.y, width: visible.width, height: visible.height),
+            safeAreaTop: Double(screen.safeAreaInsets.top),
+            auxTopLeftWidth: screen.auxiliaryTopLeftArea.map { Double($0.width) },
+            auxTopRightWidth: screen.auxiliaryTopRightArea.map { Double($0.width) },
+            isMain: screen === NSScreen.main
+        )
+    }
+
+    private static func screenID(_ screen: NSScreen) -> String {
+        if let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+            return num.stringValue
+        }
+        let f = screen.frame
+        return "\(Int(f.origin.x)),\(Int(f.origin.y)),\(Int(f.width))x\(Int(f.height))"
     }
 }
 
-/// 管窗口和鼠标：碰到刘海展开，移开收起 / owns the window: hover the notch to expand, leave to collapse
+/// 管窗口和鼠标：碰到刘海展开，移开收起；支持全局热键在鼠标所在屏幕顶部居中唤醒
+/// owns the window: hover the notch to expand, leave to collapse, or summon via global hotkey on the active display
 @MainActor
 final class NotchController {
     private let model: AppModel
     private let panel: NotchPanel
+    private let globalHotKey = GlobalHotKey()
+    private var hoverGeometry: NotchGeometry
     private var geometry: NotchGeometry
     private var monitors: [Any] = []
     private var expandTask: Task<Void, Never>?
@@ -63,7 +140,8 @@ final class NotchController {
 
     init(model: AppModel) {
         self.model = model
-        geometry = .current(panel: model.config.panel)
+        hoverGeometry = .defaultHover(panel: model.config.panel)
+        geometry = hoverGeometry
         panel = NotchPanel(contentRect: geometry.panelFrame,
                            styleMask: [.borderless, .nonactivatingPanel],
                            backing: .buffered, defer: false)
@@ -77,11 +155,15 @@ final class NotchController {
         panel.becomesKeyOnlyIfNeeded = true   // 点按钮不抢键盘，点输入框才接管
         panel.isReleasedWhenClosed = false
         panel.appearance = NSAppearance(named: .darkAqua)
-        mountContent()
+        mountContent(display: false)
 
         model.makeKey = { [weak self] in self?.panel.makeKey() }
         model.collapse = { [weak self] in self?.collapse(force: true) }
         model.panelChanged = { [weak self] in self?.screensChanged() }
+        model.hotKeyChanged = { [weak self] in self?.syncGlobalHotKey() }
+        model.hotKeyRecordingChanged = { [weak self] recording in self?.setHotKeyRecording(recording) }
+        globalHotKey.onTrigger = { [weak self] in self?.toggleFromHotKey() }
+        syncGlobalHotKey()
         installMonitors()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -90,13 +172,24 @@ final class NotchController {
         }
     }
 
-    func expand(pin: Bool = false) {
+    func expand(pin: Bool = false, makeKey: Bool = false) {
         expandTask?.cancel(); expandTask = nil
         hideTask?.cancel(); hideTask = nil
         if pin { pinned = true }
-        guard !model.expanded else { return }
+        if !pin && geometry != hoverGeometry {
+            geometry = hoverGeometry
+            mountContent(display: false)
+        }
+        guard !model.expanded else {
+            if makeKey {
+                panel.orderFrontRegardless()
+                panel.makeKey()
+            }
+            return
+        }
         panel.ignoresMouseEvents = false
         panel.orderFrontRegardless()
+        if makeKey { panel.makeKey() }
         log("expand")
         withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { model.expanded = true }
         model.didExpand()
@@ -106,6 +199,7 @@ final class NotchController {
         collapseTask?.cancel(); collapseTask = nil
         if force { pinned = false }
         guard model.expanded, !pinned else { return }
+        model.stopRecordingHotKey()
         model.endEdit(save: true)   // 收起前把正在改的标题存好 / save an in-progress edit before closing
         model.showingSettings = false
         model.clearFocus()
@@ -115,17 +209,78 @@ final class NotchController {
         panel.ignoresMouseEvents = true
         log("collapse")
         withAnimation(.spring(response: 0.3, dampingFraction: 0.92)) { model.expanded = false }
-        // 收完再把窗口撤掉：不占渲染，键盘焦点也自然回到原来的 app
-        // Order the window out once collapsed: nothing to render, and keyboard focus returns to the previous app
-        hideTask = later(.milliseconds(380)) { $0.panel.orderOut(nil) }
+        // 收完再把窗口撤掉：不占渲染，键盘焦点也自然回到原来的 app；若在副屏唤出则归位回悬停屏
+        // Order the window out once collapsed and restore hover screen geometry if summoned elsewhere
+        hideTask = later(.milliseconds(380)) { controller in
+            controller.panel.orderOut(nil)
+            if controller.geometry != controller.hoverGeometry {
+                controller.geometry = controller.hoverGeometry
+                controller.mountContent(display: false)
+            }
+        }
     }
 
     // MARK: -
 
-    private func mountContent() {
-        panel.setFrame(geometry.panelFrame, display: false)
+    private func toggleFromHotKey() {
+        expandTask?.cancel(); expandTask = nil
+        collapseTask?.cancel(); collapseTask = nil
+        hideTask?.cancel(); hideTask = nil
+
+        let target = NotchGeometry.forHotKey(mouseLocation: NSEvent.mouseLocation, panel: model.config.panel)
+        if model.expanded {
+            if target.screen != geometry.screen {
+                geometry = target
+                mountContent(display: true)
+                pinned = true
+                panel.orderFrontRegardless()
+                panel.makeKey()
+                log("move-hotkey")
+                return
+            }
+            collapse(force: true)
+            return
+        }
+
+        if geometry != target {
+            geometry = target
+            mountContent(display: false)
+        }
+        expand(pin: true, makeKey: true)
+    }
+
+    private func syncGlobalHotKey() {
+        switch model.config.resolvedHotKey {
+        case .enabled(let shortcut):
+            let ok = globalHotKey.apply(shortcut)
+            model.hotKeyRegistrationFailed = !ok
+        case .disabled, .invalid:
+            _ = globalHotKey.apply(nil)
+            model.hotKeyRegistrationFailed = false
+        }
+    }
+
+    private func setHotKeyRecording(_ recording: Bool) {
+        let ok = globalHotKey.setSuspended(recording)
+        if !recording {
+            if case .enabled = model.config.resolvedHotKey {
+                model.hotKeyRegistrationFailed = !ok
+            } else {
+                model.hotKeyRegistrationFailed = false
+            }
+        }
+    }
+
+    private func mountContent(display: Bool) {
+        panel.setFrame(geometry.panelFrame, display: display)
         let host = NSHostingView(rootView: NotchRootView(
-            model: model, notch: geometry.notch, size: geometry.size, margin: NotchGeometry.margin))
+            model: model,
+            notch: geometry.notch,
+            headerHeight: geometry.headerHeight,
+            hasPhysicalNotch: geometry.hasPhysicalNotch,
+            size: geometry.size,
+            margin: NotchGeometry.margin
+        ))
         host.sizingOptions = []
         panel.contentView = host
     }
@@ -162,7 +317,7 @@ final class NotchController {
             } else if collapseTask == nil {
                 collapseTask = later(.milliseconds(300)) { $0.collapse() }
             }
-        } else if geometry.hotZone.contains(p) {
+        } else if hoverGeometry.hotZone.contains(p) {
             if expandTask == nil { expandTask = later(.milliseconds(90)) { $0.expand() } }
         } else {
             expandTask?.cancel(); expandTask = nil
@@ -171,6 +326,22 @@ final class NotchController {
 
     private func handleKey(_ event: NSEvent) -> Bool {
         guard model.expanded else { return false }
+        if model.recordingHotKey {
+            let code = UInt32(event.keyCode)
+            if HotKeyShortcut.isModifierKeyCode(code) { return true }
+            let mods = shortcutModifiers(from: event.modifierFlags)
+            if event.keyCode == 53 && !mods.contains(.command) && !mods.contains(.option) && !mods.contains(.control) {
+                model.stopRecordingHotKey()
+                return true
+            }
+            let shortcut = HotKeyShortcut(keyCode: code, modifiers: mods)
+            if shortcut.isValidGlobalHotKey {
+                model.applyRecordedHotKey(shortcut)
+            } else {
+                model.hotKeyNotice = L.s("请至少搭配 ⌘ / ⌥ / ⌃，或使用 F1–F12", "Include ⌘, ⌥, or ⌃ (or use F1–F12)")
+            }
+            return true
+        }
         if event.keyCode == 53 { // Esc
             // 输入法还在选字时，Esc 留给输入法 / let the input method use Esc while composing
             if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
@@ -211,11 +382,28 @@ final class NotchController {
         fflush(stdout)
     }
 
+    private func shortcutModifiers(from flags: NSEvent.ModifierFlags) -> HotKeyShortcut.Modifiers {
+        var mods: HotKeyShortcut.Modifiers = []
+        if flags.contains(.control) { mods.insert(.control) }
+        if flags.contains(.option) { mods.insert(.option) }
+        if flags.contains(.shift) { mods.insert(.shift) }
+        if flags.contains(.command) { mods.insert(.command) }
+        return mods
+    }
+
     private func screensChanged() {
-        let g = NotchGeometry.current(panel: model.config.panel)
-        guard g != geometry else { return }
-        geometry = g
-        mountContent()
+        hoverGeometry = NotchGeometry.defaultHover(panel: model.config.panel)
+        if model.expanded {
+            let center = NSPoint(x: geometry.screen.midX, y: geometry.screen.midY)
+            let next = NotchGeometry.containing(center: center, panel: model.config.panel) ?? hoverGeometry
+            guard next != geometry else { return }
+            geometry = next
+            mountContent(display: true)
+        } else {
+            guard hoverGeometry != geometry else { return }
+            geometry = hoverGeometry
+            mountContent(display: false)
+        }
     }
 
     private func later(_ delay: Duration, _ action: @escaping (NotchController) -> Void) -> Task<Void, Never> {

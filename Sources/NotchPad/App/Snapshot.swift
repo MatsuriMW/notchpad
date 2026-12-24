@@ -43,7 +43,14 @@ enum Snapshot {
         to url: URL
     ) async {
         let rootView: AnyView = transparent
-            ? AnyView(NotchRootView(model: model, notch: g.notch, size: g.size, margin: NotchGeometry.margin)
+            ? AnyView(NotchRootView(
+                model: model,
+                notch: g.notch,
+                headerHeight: g.headerHeight,
+                hasPhysicalNotch: g.hasPhysicalNotch,
+                size: g.size,
+                margin: NotchGeometry.margin
+            )
                 .frame(width: canvas.width, height: canvas.height, alignment: .top))
             : AnyView(Backdrop(model: model, geometry: g)
                 .frame(width: canvas.width, height: canvas.height))
@@ -86,7 +93,14 @@ enum Snapshot {
                 Rectangle().fill(Color.white.opacity(0.45)).frame(height: geometry.notch.height)
                 NotchShape(top: 6, bottom: 10).fill(Color.black)
                     .frame(width: geometry.notch.width, height: geometry.notch.height)
-                NotchRootView(model: model, notch: geometry.notch, size: geometry.size, margin: NotchGeometry.margin)
+                NotchRootView(
+                    model: model,
+                    notch: geometry.notch,
+                    headerHeight: geometry.headerHeight,
+                    hasPhysicalNotch: geometry.hasPhysicalNotch,
+                    size: geometry.size,
+                    margin: NotchGeometry.margin
+                )
             }
         }
     }

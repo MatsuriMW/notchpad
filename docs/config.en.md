@@ -13,6 +13,7 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 ```json
 {
   "language": "en",
+  "hotkey": "option+shift+n",
   "obsidian": { ... },
   "tabs": [ ... ],
   "panel": { "width": 740, "height": 460 }
@@ -20,6 +21,7 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 ```
 
 - `language` (optional): UI language, `"zh"` or `"en"`. Follows the system when absent. You can also switch it in Settings or under **⋯ › Language**, which relaunches the app.
+- `hotkey` (optional): Global wake/collapse shortcut, defaults to **`"option+shift+n"`** (`⌥⇧N`) and can be recorded in Settings; set to `""`, `"off"`, or `"none"` to disable it.
 - `obsidian` (optional): Obsidian daily note task settings used by `todo` and `done` tabs.
 - `tabs`: tabs from left to right, up to **8** (at least **1** remains enabled; reorder and toggle them in Settings).
 - `panel` (optional): size of the open panel in points. Default **`740 × 460`**.

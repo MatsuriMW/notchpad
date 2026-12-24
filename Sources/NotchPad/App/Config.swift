@@ -10,10 +10,16 @@ import NotchPadCore
 struct AppConfig: Codable, Equatable {
     /// "zh" 或 "en"；不写就跟系统
     var language: String?
+    /// 全局唤醒快捷键（例如 "option+shift+n"；"" 或 "off" 表示关闭；省略则使用默认 ⌥⇧N）
+    var hotkey: String?
     var tabs: [TabSpec]
     var panel: PanelSpec?
     /// Obsidian 日记任务抓取配置
     var obsidian: ObsidianSpec?
+
+    var resolvedHotKey: HotKeyShortcut.ConfigResolution {
+        HotKeyShortcut.resolveConfig(hotkey)
+    }
 
     var diaryDayBoundary: DayBoundary {
         obsidian?.resolvedDayBoundary ?? .midnight

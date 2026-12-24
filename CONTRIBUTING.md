@@ -13,8 +13,9 @@ Paths are organized so directory layout expresses dependency boundaries:
   - `Policy/`: `DayRangePolicy`, `TodoPriority`
   - `Runtime/`: `DiskSnapshotCache`, `ShellRunner`
   - `Theme/`: `ThemeColorTone`
+  - `Window/`: `HotKeyShortcut`, `ScreenGeometrySelection`
 - **Native macOS App (`Sources/NotchPad/`)**:
-  - `App/`: Entry point (`main`, `AppDelegate`), `Config`, `NotchController`, and CLI `Snapshot`.
+  - `App/`: Entry point (`main`, `AppDelegate`), `Config`, `GlobalHotKey`, `NotchController`, and CLI `Snapshot`.
   - `Infrastructure/`: Shared app primitives (`L10n`, `Models`, `Theme`, `EventKitHub`, `RefreshGate`, `PinnedFile`).
   - `Backends/`: Concrete OS/IO adapters (`CalendarStore`, `GitHubStore`, `NotesStore`, `ObsidianDiaryStore`, `RemindersStore`) and `Demo/` memory backends.
   - `State/`: `AppModel` coordinator (`+Config`, `+Projections`) and independent domain slices (`CalendarState`, `GitHubState`, `NotesState`, `ObsidianState`, `PinState`, `RemindersState`).

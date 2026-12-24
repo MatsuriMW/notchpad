@@ -5,6 +5,29 @@ import NotchPadCore
 #endif
 
 extension AppModel {
+    // MARK: 全局快捷键配置
+
+    func applyRecordedHotKey(_ shortcut: HotKeyShortcut) {
+        var updated = config
+        updated.hotkey = (shortcut == .defaultToggle) ? nil : shortcut.configString
+        stopRecordingHotKey()
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func resetHotKeyToDefault() {
+        var updated = config
+        updated.hotkey = nil
+        stopRecordingHotKey()
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func disableHotKey() {
+        var updated = config
+        updated.hotkey = ""
+        stopRecordingHotKey()
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
     // MARK: 模块顺序与开关
 
     func canDisableTab(at rawIndex: Int) -> Bool {
@@ -198,6 +221,7 @@ extension AppModel {
 
     func applyLoadedConfig(_ loaded: ConfigStore.Loaded, nextTabIndex: Int? = nil) {
         let oldPanel = config.panel
+        let oldHotkey = config.hotkey
         let oldObsidian = config.obsidian
         let oldGitHub = githubTabSpec
         let oldCalendar = calendarTabSpec
@@ -230,5 +254,6 @@ extension AppModel {
         }
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
         if config.panel != oldPanel { panelChanged() }
+        if config.hotkey != oldHotkey { hotKeyChanged() }
     }
 }
