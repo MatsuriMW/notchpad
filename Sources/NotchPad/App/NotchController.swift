@@ -335,10 +335,17 @@ final class NotchController {
                 return true
             }
             let shortcut = HotKeyShortcut(keyCode: code, modifiers: mods)
-            if shortcut.isValidGlobalHotKey {
-                model.applyRecordedHotKey(shortcut)
+            if let error = shortcut.validationError {
+                switch error {
+                case .escapeForbidden:
+                    model.hotKeyNotice = L.s("Esc 不可作为全局快捷键", "Esc cannot be used as a global shortcut")
+                case .unsupportedKey:
+                    model.hotKeyNotice = L.s("不支持该按键，请改用字母、数字、常用符号或 F1–F20", "Unsupported key; use letters, digits, common symbols, or F1–F20")
+                case .missingModifier, .modifierOnly:
+                    model.hotKeyNotice = L.s("请至少搭配 ⌘ / ⌥ / ⌃，或直接使用 F1–F20", "Include ⌘, ⌥, or ⌃ (or use F1–F20)")
+                }
             } else {
-                model.hotKeyNotice = L.s("请至少搭配 ⌘ / ⌥ / ⌃，或使用 F1–F12", "Include ⌘, ⌥, or ⌃ (or use F1–F12)")
+                model.applyRecordedHotKey(shortcut)
             }
             return true
         }

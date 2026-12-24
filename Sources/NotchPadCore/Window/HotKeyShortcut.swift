@@ -163,15 +163,25 @@ public struct HotKeyShortcut: Equatable, Hashable, Sendable {
         functionKeyCodes.contains(keyCode)
     }
 
-    public var isValidGlobalHotKey: Bool {
-        guard keyCode != Self.escapeKeyCode,
-              !Self.isModifierKeyCode(keyCode),
-              Self.entryByCode[keyCode] != nil
-        else { return false }
+    public enum ValidationError: Equatable, Sendable {
+        case escapeForbidden
+        case modifierOnly
+        case unsupportedKey
+        case missingModifier
+    }
+
+    public var validationError: ValidationError? {
+        if keyCode == Self.escapeKeyCode { return .escapeForbidden }
+        if Self.isModifierKeyCode(keyCode) { return .modifierOnly }
+        guard Self.entryByCode[keyCode] != nil else { return .unsupportedKey }
         let hasPrimaryModifier = modifiers.contains(.command)
             || modifiers.contains(.control)
             || modifiers.contains(.option)
-        return hasPrimaryModifier || Self.isFunctionKey(keyCode)
+        return (hasPrimaryModifier || Self.isFunctionKey(keyCode)) ? nil : .missingModifier
+    }
+
+    public var isValidGlobalHotKey: Bool {
+        validationError == nil
     }
 
     public var configString: String {

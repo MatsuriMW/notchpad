@@ -49,7 +49,13 @@ final class HotKeyShortcutTests: XCTestCase {
         XCTAssertNil(HotKeyShortcut.parse("cmd+"))
         XCTAssertNil(HotKeyShortcut.parse("option+shift"))
         XCTAssertFalse(HotKeyShortcut(keyCode: 53, modifiers: [.command]).isValidGlobalHotKey)
+        XCTAssertEqual(HotKeyShortcut(keyCode: 53, modifiers: [.command]).validationError, .escapeForbidden)
         XCTAssertFalse(HotKeyShortcut(keyCode: 55, modifiers: [.command]).isValidGlobalHotKey)
+        XCTAssertEqual(HotKeyShortcut(keyCode: 55, modifiers: [.command]).validationError, .modifierOnly)
+        XCTAssertEqual(HotKeyShortcut(keyCode: 999, modifiers: [.command]).validationError, .unsupportedKey)
+        XCTAssertEqual(HotKeyShortcut(keyCode: 45, modifiers: [.shift]).validationError, .missingModifier)
+        XCTAssertNil(HotKeyShortcut(keyCode: 105, modifiers: []).validationError) // F13
+        XCTAssertNil(HotKeyShortcut(keyCode: 90, modifiers: []).validationError) // F20
         XCTAssertTrue(HotKeyShortcut.isModifierKeyCode(55))
         XCTAssertTrue(HotKeyShortcut.isModifierKeyCode(63))
         XCTAssertFalse(HotKeyShortcut.isModifierKeyCode(45))
