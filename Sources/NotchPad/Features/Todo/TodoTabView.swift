@@ -25,6 +25,8 @@ struct TodoTabView: View {
                     placeholder: resolvedPlaceholder(hasObsidian: hasObsidian, targetList: spec.primaryTodoListName),
                     dotColor: hasObsidian ? Theme.cyan : accent,
                     showPriority: true,
+                    focusTick: model.todoFocusTick,
+                    consumeAutoFocus: { model.consumePendingTodoFocus() },
                     primaryPillLabel: hasObsidian ? L.s("⏎ 日记", "⏎ Diary") : L.s("⏎ 提醒", "⏎ Rem"),
                     primaryPillColor: hasObsidian ? Theme.cyan : Theme.pink,
                     secondaryPillLabel: (hasObsidian && spec.primaryTodoListName != nil) ? L.s("⌘⏎ 提醒", "⌘⏎ Rem") : nil,

@@ -64,6 +64,22 @@ final class DemoGitHub: GitHubBackend {
                 commentCount: 4, createdAt: now.addingTimeInterval(-86400 * 2), updatedAt: now.addingTimeInterval(-3600 * 10),
                 labels: ["enhancement"]
             ),
+            GitHubItem(
+                id: "done-merged-1", repo: "MatsuriMW/notchpad", kind: .pr, number: 14,
+                title: "feat: 落地 Antigravity 仓库级默认 verify 闭环与快照清单",
+                url: "https://github.com/MatsuriMW/notchpad/pull/14", author: "MatsuriMW",
+                isExternal: false, isBot: false, isDraft: false, ciState: .success,
+                commentCount: 0, createdAt: now.addingTimeInterval(-1800), updatedAt: now.addingTimeInterval(-300),
+                labels: ["chore"], state: .merged, handledAt: now.addingTimeInterval(-300), mergedBy: "MatsuriMW"
+            ),
+            GitHubItem(
+                id: "done-closed-1", repo: "MatsuriMW/notchpad", kind: .pr, number: 12,
+                title: "feat: 适度降低界面饱和度、兼容旧版配色并补齐色板静态门禁",
+                url: "https://github.com/MatsuriMW/notchpad/pull/12", author: "MatsuriMW",
+                isExternal: false, isBot: false, isDraft: false, ciState: .neutral,
+                commentCount: 1, createdAt: now.addingTimeInterval(-3600 * 2), updatedAt: now.addingTimeInterval(-900),
+                labels: ["theme"], state: .closed, handledAt: now.addingTimeInterval(-900)
+            ),
         ]
         let filtered = GitHubGraphQL.filterItems(items, config: config)
         return .success(GitHubFetchResult(

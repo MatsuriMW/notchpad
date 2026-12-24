@@ -22,12 +22,14 @@ struct CaptureField: View {
     @Binding var text: String
     var multiline = false
     var focusTick = 0
+    var consumeAutoFocus: (() -> Bool)? = nil
     var onFocusChange: (Bool) -> Void = { _ in }
     var onCommandSubmit: (() -> Void)? = nil
     let onSubmit: () -> Void
 
     @FocusState private var focused: Bool
     @State private var fieldID = UUID()
+    @State private var focusRetryTask: Task<Void, Never>?
 
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Theme.faint),
@@ -43,11 +45,43 @@ struct CaptureField: View {
                 model.registerCommandReturn(id: fieldID, action: f ? onCommandSubmit : nil)
                 onFocusChange(f)
             }
-            .onChange(of: focusTick) { _, _ in focused = true }
+            .onAppear {
+                if consumeAutoFocus?() == true {
+                    requestFocus()
+                }
+            }
+            .onChange(of: focusTick) { _, newValue in
+                if newValue > 0 {
+                    _ = consumeAutoFocus?()
+                    requestFocus()
+                }
+            }
             .onDisappear {
+                focusRetryTask?.cancel()
+                focusRetryTask = nil
                 model.setFieldFocused(fieldID, false)
                 model.unregisterCommandReturn(id: fieldID)
             }
+    }
+
+    private func requestFocus() {
+        focusRetryTask?.cancel()
+        DispatchQueue.main.async {
+            guard model.expanded else { return }
+            model.makeKey()
+            focused = true
+        }
+        focusRetryTask = Task {
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled,
+                  model.expanded,
+                  !focused,
+                  !model.showingSettings,
+                  !model.hasActiveInlineEdit
+            else { return }
+            model.makeKey()
+            focused = true
+        }
     }
 }
 

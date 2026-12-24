@@ -482,4 +482,151 @@ final class GitHubModelsTests: XCTestCase {
         XCTAssertEqual(upstream.displayRepo(viewerLogin: "matsurimw"), "Jianing1117/notchpad")
         XCTAssertEqual(ownFork.displayRepo(viewerLogin: ""), "MatsuriMW/notchpad")
     }
+
+    func testClosedPullRequestsQueryDecodingAndAttentionExclusion() {
+        let repos = [GitHubRepoRef(fullName: "MatsuriMW/notchpad")!]
+        let q = GitHubGraphQL.buildQuery(repos: repos)
+        XCTAssertTrue(q.contains("closedPullRequests: pullRequests(states: [MERGED, CLOSED]"))
+        XCTAssertTrue(q.contains("mergedAt"))
+        XCTAssertTrue(q.contains("closedAt"))
+        XCTAssertTrue(q.contains("mergedBy { login }"))
+
+        let json = """
+        {
+          "data": {
+            "viewer": { "login": "MatsuriMW" },
+            "r0": {
+              "nameWithOwner": "MatsuriMW/notchpad",
+              "pullRequests": {
+                "nodes": [
+                  {
+                    "number": 20,
+                    "title": "Open PR",
+                    "url": "https://github.com/MatsuriMW/notchpad/pull/20",
+                    "isDraft": false,
+                    "createdAt": "2026-12-24T01:00:00Z",
+                    "updatedAt": "2026-12-24T02:00:00Z",
+                    "author": { "login": "MatsuriMW", "__typename": "User" },
+                    "comments": { "totalCount": 0 },
+                    "labels": { "nodes": [] }
+                  }
+                ]
+              },
+              "closedPullRequests": {
+                "nodes": [
+                  {
+                    "number": 14,
+                    "title": "Merged external PR",
+                    "url": "https://github.com/MatsuriMW/notchpad/pull/14",
+                    "state": "MERGED",
+                    "isDraft": false,
+                    "createdAt": "2026-12-24T00:00:00Z",
+                    "updatedAt": "2026-12-24T05:00:00Z",
+                    "mergedAt": "2026-12-24T04:55:00Z",
+                    "closedAt": "2026-12-24T04:55:00Z",
+                    "author": { "login": "alice", "__typename": "User" },
+                    "mergedBy": { "login": "MatsuriMW" },
+                    "comments": { "totalCount": 1 },
+                    "labels": { "nodes": [] }
+                  },
+                  {
+                    "number": 12,
+                    "title": "Closed PR",
+                    "url": "https://github.com/MatsuriMW/notchpad/pull/12",
+                    "state": "CLOSED",
+                    "isDraft": false,
+                    "createdAt": "2026-12-23T12:00:00Z",
+                    "updatedAt": "2026-12-24T03:00:00Z",
+                    "mergedAt": null,
+                    "closedAt": "2026-12-24T02:50:00Z",
+                    "author": { "login": "bob", "__typename": "User" },
+                    "comments": { "totalCount": 0 },
+                    "labels": { "nodes": [] }
+                  }
+                ]
+              },
+              "issues": { "nodes": [] }
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        guard case .success(let res) = GitHubGraphQL.decodeResponse(json, repos: repos) else {
+            return XCTFail("Expected success")
+        }
+        XCTAssertEqual(res.items.count, 3)
+        // Open PR sorts before closed/merged PRs
+        XCTAssertEqual(res.items[0].number, 20)
+        XCTAssertTrue(res.items[0].isOpen)
+
+        let merged = res.items.first { $0.number == 14 }!
+        XCTAssertEqual(merged.state, .merged)
+        XCTAssertTrue(merged.isHandledPR)
+        XCTAssertEqual(merged.mergedBy, "MatsuriMW")
+        XCTAssertFalse(merged.isExternalHumanPR)
+        XCTAssertFalse(merged.needsAttention)
+        XCTAssertTrue(merged.attentionReasons.isEmpty)
+
+        let closed = res.items.first { $0.number == 12 }!
+        XCTAssertEqual(closed.state, .closed)
+        XCTAssertTrue(closed.isHandledPR)
+        XCTAssertFalse(closed.needsAttention)
+
+        XCTAssertEqual(GitHubGraphQL.openItems(res.items).map(\.number), [20])
+    }
+
+    func testHandledPRsTodayRespectsDayBoundaryAndPruning() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        func makeDate(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int) -> Date {
+            cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+        }
+
+        let boundary = DayBoundary(hour: 7, minute: 0)
+        let ref = makeDate(2026, 12, 24, 23, 0) // Logical day 2026-12-24: [12-24 07:00, 12-25 07:00)
+
+        let openItem = GitHubItem(id: "o#1", repo: "a/b", kind: .pr, number: 1, title: "Open", url: "u", author: "u", isExternal: false, isBot: false, isDraft: false, ciState: .success, commentCount: 0, createdAt: ref, updatedAt: ref)
+        let todayMerged = GitHubItem(id: "m#2", repo: "a/b", kind: .pr, number: 2, title: "Today Merged", url: "u", author: "u", isExternal: false, isBot: false, isDraft: false, ciState: .neutral, commentCount: 0, createdAt: ref, updatedAt: makeDate(2026, 12, 24, 8, 0), state: .merged, handledAt: makeDate(2026, 12, 24, 8, 0))
+        let beforeCutoff = GitHubItem(id: "c#3", repo: "a/b", kind: .pr, number: 3, title: "Before 07:00", url: "u", author: "u", isExternal: false, isBot: false, isDraft: false, ciState: .neutral, commentCount: 0, createdAt: ref, updatedAt: makeDate(2026, 12, 24, 6, 30), state: .closed, handledAt: makeDate(2026, 12, 24, 6, 30))
+        let oldClosed = GitHubItem(id: "old#4", repo: "a/b", kind: .pr, number: 4, title: "Old", url: "u", author: "u", isExternal: false, isBot: false, isDraft: false, ciState: .neutral, commentCount: 0, createdAt: ref, updatedAt: makeDate(2026, 12, 20, 10, 0), state: .closed, handledAt: makeDate(2026, 12, 20, 10, 0))
+
+        let all = [openItem, todayMerged, beforeCutoff, oldClosed]
+
+        // With 07:00 day boundary: only #2 is today; #3 belongs to 12-23
+        XCTAssertEqual(GitHubGraphQL.handledPRsToday(all, referenceDate: ref, dayBoundary: boundary, calendar: cal).map(\.number), [2])
+
+        // With 00:00 natural day: both #2 and #3 are today
+        XCTAssertEqual(GitHubGraphQL.handledPRsToday(all, referenceDate: ref, dayBoundary: .midnight, calendar: cal).map(\.number), [2, 3])
+
+        // Prune keeps open + recent closed (<48h), drops oldClosed
+        let pruned = GitHubGraphQL.pruneStaleClosedPRs(all, referenceDate: ref)
+        XCTAssertEqual(pruned.map(\.number), [1, 2, 3])
+    }
+
+    func testDecodeLegacyItemJSONDefaultsStateFields() throws {
+        let legacy = """
+        {
+          "id": "MatsuriMW/app#pr-9",
+          "repo": "MatsuriMW/app",
+          "kind": "pr",
+          "number": 9,
+          "title": "Legacy open PR",
+          "url": "https://github.com/MatsuriMW/app/pull/9",
+          "author": "MatsuriMW",
+          "isExternal": false,
+          "isBot": false,
+          "isDraft": false,
+          "ciState": "success",
+          "commentCount": 0,
+          "createdAt": 1798000000,
+          "updatedAt": 1798000000
+        }
+        """.data(using: .utf8)!
+
+        let item = try JSONDecoder().decode(GitHubItem.self, from: legacy)
+        XCTAssertEqual(item.state, .open)
+        XCTAssertNil(item.handledAt)
+        XCTAssertNil(item.mergedBy)
+        XCTAssertTrue(item.isOpen)
+    }
 }

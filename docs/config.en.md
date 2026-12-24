@@ -21,7 +21,7 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 ```
 
 - `language` (optional): UI language, `"zh"` or `"en"`. Follows the system when absent. You can also switch it in Settings or under **⋯ › Language**, which relaunches the app.
-- `hotkey` (optional): Global wake/collapse shortcut, defaults to **`"option+shift+n"`** (`⌥⇧N`) and can be recorded in Settings; set to `""`, `"off"`, or `"none"` to disable it.
+- `hotkey` (optional): Global wake/collapse shortcut, defaults to **`"option+shift+n"`** (`⌥⇧N`) and can be recorded in Settings; set to `""`, `"off"`, or `"none"` to disable it. Summoning via the global shortcut automatically closes Settings, switches to the enabled `todo` tab, and focuses its input bar (hovering the notch keeps the last tab without stealing focus).
 - `obsidian` (optional): Obsidian daily note task settings used by `todo` and `done` tabs.
 - `tabs`: tabs from left to right, up to **8** (at least **1** remains enabled; reorder and toggle them in Settings).
 - `panel` (optional): size of the open panel in points. Default **`740 × 460`**.
@@ -90,7 +90,7 @@ Reuses your local signed-in `gh` CLI to fetch open PRs and issues across configu
 | `refreshInterval` | `300` | Background refresh interval in seconds (minimum `60`) |
 | `hideBots` | `false` | Whether to hide bot-authored PRs/issues by default |
 
-> Disabling the tab stops background polling immediately. Right-click or `Control+Click` an item to open its PR/Issue URL, or a repo header / filter pill to open the repository homepage.
+> Disabling the tab stops background polling immediately. The filter bar includes a **Done Today** pill showing PRs merged or closed within the current logical day (using `obsidian.dayStart` when configured) without affecting open counts or badge dots. Right-click or `Control+Click` an item to open its PR/Issue URL, or a repo header / filter pill to open the repository homepage.
 
 ## Completed aggregate `done`
 
@@ -106,6 +106,7 @@ Stages you move items through, top to bottom; after the last stage comes "done".
 
 | Field | Meaning |
 |---|---|
+| `file` | Optional custom Markdown file path (supports `/`, `~`, or relative to the Obsidian Vault / config directory). When set, stages sync against `## Heading` sections (and flat bullet lists remain supported); leave empty to use Apple Reminders. Manage via **Pipeline File Binding** in Settings |
 | `stages` | The stages, each `{ "title": "Shown name", "list": "Reminders list name" }`. `list` defaults to `title` |
 | `doneTitle` | Name of the done section, e.g. `"Filmed"`. Shows the last 10, plus how many were done this month |
 | `showDone` | Boolean, defaults to `true`. Set to `false` to hide the done section |

@@ -29,13 +29,16 @@ final class AppModel: ObservableObject {
             case .github: github.refreshIfStale(spec: githubTabSpec)
             case .calendar: calendar.refresh()
             case .todo, .done: obsidian.refresh(spec: config.obsidian)
+            case .pipeline: refreshPipelineFile(for: tab)
             default: break
             }
         }
     }
     @Published var expanded = false
+    @Published var todoFocusTick = 0
     /// 仅供 NotchController（AppKit 悬停判断）读取，无需 @Published，避免输入框聚焦/失焦触发整树重绘。
     private(set) var editing = false
+    var pickingFile = false
     var commandReturnHandler: (id: UUID, action: () -> Void)?
     @Published var pinned: [Int: PinnedState] = [:]
 
@@ -45,6 +48,7 @@ final class AppModel: ObservableObject {
     let obsidian: ObsidianState
     let github: GitHubState
     let notes: NotesState
+    let pipelineFiles: MarkdownPipelineState
     let pins: PinState
 
     var makeKey: () -> Void = {}
@@ -57,6 +61,7 @@ final class AppModel: ObservableObject {
     let fixedPreset: String?
     var configDate: Date?
     private var activeFocusIDs: Set<UUID> = []
+    var pendingTodoFocus = false
 
     var visibleTabs: [TabSpec] { config.visibleTabs }
 
@@ -96,11 +101,11 @@ final class AppModel: ObservableObject {
     }
 
     var hasActiveInlineEdit: Bool {
-        reminders.editingItemID != nil || obsidian.editingTaskID != nil
+        reminders.editingItemID != nil || obsidian.editingTaskID != nil || pipelineFiles.editingItemID != nil
     }
 
     var isInteractionActive: Bool {
-        editing || reminders.titleDragActive || hasActiveInlineEdit || recordingHotKey
+        editing || reminders.titleDragActive || pipelineFiles.titleDragActive || hasActiveInlineEdit || recordingHotKey || pickingFile
     }
 
     var activeHotKey: HotKeyShortcut? {
@@ -126,6 +131,7 @@ final class AppModel: ObservableObject {
             presets: calTab?.resolvedCalendarDayPresets ?? [1, 3, 7]
         )
         notes = NotesState(backend: demo ? DemoJots() : NotesStore())
+        pipelineFiles = MarkdownPipelineState(backend: demo ? DemoMarkdownPipeline() : MarkdownPipelineStore())
         let defaultDays = loaded.config.obsidian?.resolvedDays ?? 1
         let presets = loaded.config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
         obsidian = ObsidianState(backend: demo ? DemoObsidian() : ObsidianDiaryStore(), initialDays: defaultDays, presets: presets)
@@ -144,11 +150,20 @@ final class AppModel: ObservableObject {
         reminders.onBeginEdit = { [weak self] in
             guard let self else { return }
             self.obsidian.endEdit(save: false, spec: self.config.obsidian, pins: self.pins)
+            self.pipelineFiles.endEdit(save: false, spec: nil)
         }
         obsidian.onMakeKey = { [weak self] in self?.makeKey() }
         obsidian.onEditingChanged = { [weak self] _ in self?.syncEditingFlag() }
         obsidian.onBeginEdit = { [weak self] in
             self?.reminders.endEdit(save: false)
+            self?.pipelineFiles.endEdit(save: false, spec: nil)
+        }
+        pipelineFiles.onMakeKey = { [weak self] in self?.makeKey() }
+        pipelineFiles.onEditingChanged = { [weak self] _ in self?.syncEditingFlag() }
+        pipelineFiles.onBeginEdit = { [weak self] in
+            guard let self else { return }
+            self.reminders.endEdit(save: false)
+            self.obsidian.endEdit(save: false, spec: self.config.obsidian, pins: self.pins)
         }
         obsidian.onDaysChanged = { [weak self] in
             guard let self else { return }
@@ -186,7 +201,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func syncEditingFlag() {
+    func syncEditingFlag() {
         editing = !activeFocusIDs.isEmpty || hasActiveInlineEdit
     }
 
@@ -197,6 +212,9 @@ final class AppModel: ObservableObject {
         Task { await reminders.connect() }
         if config.tabs.contains(where: { $0.type == .calendar }) {
             Task { await calendar.connect() }
+        }
+        for spec in visibleTabs where spec.type == .pipeline {
+            refreshPipelineFile(for: spec, force: true)
         }
     }
 
@@ -225,6 +243,8 @@ final class AppModel: ObservableObject {
             github.refreshIfStale(spec: githubTabSpec, maxAge: 60)
         case .jots:
             notes.refresh(folder: tab.folderName)
+        case .pipeline:
+            refreshPipelineFile(for: tab)
         default:
             break
         }
@@ -244,15 +264,20 @@ final class AppModel: ObservableObject {
         obsidian.refresh(spec: config.obsidian, force: true)
         github.refresh(spec: githubTabSpec, force: true)
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
+        for spec in visibleTabs where spec.type == .pipeline {
+            refreshPipelineFile(for: spec, force: true)
+        }
     }
 
     func endEdit(save: Bool) {
         reminders.endEdit(save: save)
         obsidian.endEdit(save: save, spec: config.obsidian, pins: pins)
+        pipelineFiles.endEdit(save: save, spec: activePipelineSpecForEditing())
     }
 
     func clearDrag() {
         reminders.clearDrag()
+        pipelineFiles.clearDrag()
     }
 
     // MARK: 颜色

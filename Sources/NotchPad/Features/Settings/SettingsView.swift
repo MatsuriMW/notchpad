@@ -41,6 +41,7 @@ struct SettingsView: View {
                 VStack(spacing: 10) {
                     SettingsModulesCard(model: model, github: github)
                     SettingsCaptureCard(model: model)
+                    SettingsPipelineCard(model: model)
                     SettingsCalendarCard(model: model, calendar: calendar)
                     if model.githubRawTabIndex != nil {
                         SettingsGitHubCard(model: model, github: github)

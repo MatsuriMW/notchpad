@@ -213,3 +213,12 @@ protocol CalendarBackend: AnyObject {
     func addEvent(_ draft: CalendarEventDraft, calendarID: String?) async -> Result<CalendarEvent, BackendError>
     func openEvent(_ event: CalendarEvent)
 }
+
+@MainActor
+protocol MarkdownPipelineBackend: AnyObject {
+    func load(filePath: String, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>
+    func append(filePath: String, title: String, stageIndex: Int, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>
+    func move(item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>
+    func updateTitle(item: MarkdownPipelineItem, newTitle: String, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>
+    func delete(item: MarkdownPipelineItem, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>
+}

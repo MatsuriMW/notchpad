@@ -26,7 +26,7 @@ extension AppModel {
             }
         }
         for (i, tab) in tabs.enumerated() {
-            if tab.type == .pipeline {
+            if tab.type == .pipeline, tab.boundFile == nil {
                 for stage in tab.stages ?? [] { add(stage.listName, accent(i), pipelineSince) }
             }
             if tab.type == .sections {
@@ -62,7 +62,7 @@ extension AppModel {
 
         var seenIDs = Set<String>()
         for (i, tab) in visibleTabs.enumerated() {
-            if tab.type == .pipeline {
+            if tab.type == .pipeline, tab.boundFile == nil {
                 let c = accent(i)
                 for stage in tab.stages ?? [] {
                     for item in reminders.items(stage.listName) where item.done {
@@ -129,8 +129,12 @@ extension AppModel {
 
     func openPinned(_ spec: PinnedSpec) {
         guard !demo else { return }
+        openLocalOrObsidianFile(spec.path)
+    }
+
+    func openLocalOrObsidianFile(_ path: String) {
+        guard !demo else { return }
         collapse()
-        let path = spec.path
         var dir = URL(fileURLWithPath: path).deletingLastPathComponent()
         while dir.path != "/" {
             if FileManager.default.fileExists(atPath: dir.appendingPathComponent(".obsidian").path) {
@@ -143,5 +147,18 @@ extension AppModel {
             dir = dir.deletingLastPathComponent()
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
+    }
+
+    func refreshPipelineFile(for spec: TabSpec, force: Bool = false) {
+        guard let filePath = spec.resolvedPipelineFilePath(obsidian: config.obsidian) else { return }
+        pipelineFiles.refresh(filePath: filePath, spec: spec, force: force)
+    }
+
+    func activePipelineSpecForEditing() -> TabSpec? {
+        guard let id = pipelineFiles.editingItemID else { return nil }
+        return visibleTabs.first { spec in
+            guard spec.type == .pipeline, let path = spec.resolvedPipelineFilePath(obsidian: config.obsidian) else { return false }
+            return id.hasPrefix(path + ":")
+        }
     }
 }

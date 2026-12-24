@@ -105,6 +105,12 @@ public enum GitHubItemKind: String, Codable, Sendable {
     case issue
 }
 
+public enum GitHubItemState: String, Codable, Equatable, Sendable {
+    case open
+    case merged
+    case closed
+}
+
 public enum GitHubCIState: String, Codable, Sendable {
     case success
     case failure
@@ -142,7 +148,7 @@ public struct GitHubRepoGroup: Identifiable, Equatable, Sendable {
     public var prCount: Int { items.filter { $0.kind == .pr }.count }
     public var issueCount: Int { items.filter { $0.kind == .issue }.count }
     public var attentionCount: Int { items.filter(\.needsAttention).count }
-    public var latestUpdate: Date { items.map(\.updatedAt).max() ?? .distantPast }
+    public var latestUpdate: Date { items.map(\.activityDate).max() ?? .distantPast }
 
     public init(repo: String, items: [GitHubItem]) {
         self.repo = repo
@@ -178,6 +184,9 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
     public let reviewDecision: GitHubReviewDecision
     public let mergeable: GitHubMergeableState
     public let reviewRequestedForViewer: Bool
+    public let state: GitHubItemState
+    public let handledAt: Date?
+    public let mergedBy: String?
 
     public init(
         id: String,
@@ -197,7 +206,10 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
         labels: [String] = [],
         reviewDecision: GitHubReviewDecision = .none,
         mergeable: GitHubMergeableState = .unknown,
-        reviewRequestedForViewer: Bool = false
+        reviewRequestedForViewer: Bool = false,
+        state: GitHubItemState = .open,
+        handledAt: Date? = nil,
+        mergedBy: String? = nil
     ) {
         self.id = id
         self.repo = repo
@@ -217,6 +229,9 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
         self.reviewDecision = reviewDecision
         self.mergeable = mergeable
         self.reviewRequestedForViewer = reviewRequestedForViewer
+        self.state = state
+        self.handledAt = handledAt
+        self.mergedBy = mergedBy
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -224,6 +239,7 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
         case isExternal, isBot, isDraft, ciState, commentCount
         case createdAt, updatedAt, labels
         case reviewDecision, mergeable, reviewRequestedForViewer
+        case state, handledAt, mergedBy
     }
 
     public init(from decoder: Decoder) throws {
@@ -246,6 +262,30 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
         reviewDecision = try c.decodeIfPresent(GitHubReviewDecision.self, forKey: .reviewDecision) ?? .none
         mergeable = try c.decodeIfPresent(GitHubMergeableState.self, forKey: .mergeable) ?? .unknown
         reviewRequestedForViewer = try c.decodeIfPresent(Bool.self, forKey: .reviewRequestedForViewer) ?? false
+        state = try c.decodeIfPresent(GitHubItemState.self, forKey: .state) ?? .open
+        handledAt = try c.decodeIfPresent(Date.self, forKey: .handledAt)
+        mergedBy = try c.decodeIfPresent(String.self, forKey: .mergedBy)
+    }
+
+    public var isOpen: Bool { state == .open }
+
+    public var isHandledPR: Bool {
+        kind == .pr && (state == .merged || state == .closed)
+    }
+
+    public var activityDate: Date {
+        handledAt ?? updatedAt
+    }
+
+    public func isHandledToday(
+        referenceDate: Date = Date(),
+        dayBoundary: DayBoundary = .midnight,
+        calendar: Calendar = .current
+    ) -> Bool {
+        guard isHandledPR, let handledAt else { return false }
+        let today = dayBoundary.logicalDay(for: referenceDate, calendar: calendar)
+        let window = dayBoundary.interval(forLogicalDay: today, calendar: calendar)
+        return handledAt >= window.start && handledAt < window.end
     }
 
     public var shortRepo: String {
@@ -262,19 +302,19 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
     }
 
     public var isExternalHumanPR: Bool {
-        kind == .pr && isExternal && !isBot
+        isOpen && kind == .pr && isExternal && !isBot
     }
 
     public var hasFailingCI: Bool {
-        kind == .pr && ciState == .failure
+        isOpen && kind == .pr && ciState == .failure
     }
 
     public var hasMergeConflict: Bool {
-        kind == .pr && mergeable == .conflicting
+        isOpen && kind == .pr && mergeable == .conflicting
     }
 
     public var isNeedsReview: Bool {
-        kind == .pr && !isDraft && !isBot && (
+        isOpen && kind == .pr && !isDraft && !isBot && (
             reviewRequestedForViewer
             || reviewDecision == .reviewRequired
             || reviewDecision == .changesRequested
@@ -282,11 +322,11 @@ public struct GitHubItem: Identifiable, Equatable, Codable, Sendable {
     }
 
     public var needsAttention: Bool {
-        !isBot && (isExternalHumanPR || hasFailingCI || hasMergeConflict || isNeedsReview)
+        isOpen && !isBot && (isExternalHumanPR || hasFailingCI || hasMergeConflict || isNeedsReview)
     }
 
     public var attentionReasons: [GitHubAttentionReason] {
-        guard !isBot else { return [] }
+        guard isOpen, !isBot else { return [] }
         var reasons: [GitHubAttentionReason] = []
         if isExternalHumanPR { reasons.append(.externalPR) }
         if hasFailingCI { reasons.append(.ciFailed) }
@@ -372,6 +412,23 @@ public enum GitHubGraphQL {
                     labels(first: 5) { nodes { name } }
                   }
                 }
+                closedPullRequests: pullRequests(states: [MERGED, CLOSED], first: 15, orderBy: {field: UPDATED_AT, direction: DESC}) {
+                  nodes {
+                    number
+                    title
+                    url
+                    state
+                    isDraft
+                    createdAt
+                    updatedAt
+                    mergedAt
+                    closedAt
+                    author { login __typename }
+                    mergedBy { login }
+                    comments { totalCount }
+                    labels(first: 5) { nodes { name } }
+                  }
+                }
     """
 
     public static func buildQuery(repos: [GitHubRepoRef]) -> String {
@@ -452,6 +509,32 @@ public enum GitHubGraphQL {
             let excluded = config.excludedRepoKeys
             guard !excluded.isEmpty else { return items }
             return items.filter { !excluded.contains($0.repo.lowercased()) }
+        }
+    }
+
+    public static func openItems(_ items: [GitHubItem]) -> [GitHubItem] {
+        items.filter(\.isOpen)
+    }
+
+    public static func handledPRsToday(
+        _ items: [GitHubItem],
+        referenceDate: Date = Date(),
+        dayBoundary: DayBoundary = .midnight,
+        calendar: Calendar = .current
+    ) -> [GitHubItem] {
+        items
+            .filter { $0.isHandledToday(referenceDate: referenceDate, dayBoundary: dayBoundary, calendar: calendar) }
+            .sorted { $0.activityDate > $1.activityDate }
+    }
+
+    public static func pruneStaleClosedPRs(
+        _ items: [GitHubItem],
+        referenceDate: Date = Date(),
+        maxAge: TimeInterval = 48 * 3600
+    ) -> [GitHubItem] {
+        let cutoff = referenceDate.addingTimeInterval(-maxAge)
+        return items.filter { item in
+            item.isOpen || item.activityDate >= cutoff
         }
     }
 
@@ -615,13 +698,19 @@ public enum GitHubGraphQL {
         var items: [GitHubItem] = []
         if let prs = (repoObj["pullRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
             for node in prs {
-                guard let item = parseNode(node, repo: fullName, kind: .pr, viewerLower: viewerLower) else { continue }
+                guard let item = parseNode(node, repo: fullName, kind: .pr, viewerLower: viewerLower, isClosedPRQuery: false) else { continue }
+                items.append(item)
+            }
+        }
+        if let closedPRs = (repoObj["closedPullRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
+            for node in closedPRs {
+                guard let item = parseNode(node, repo: fullName, kind: .pr, viewerLower: viewerLower, isClosedPRQuery: true) else { continue }
                 items.append(item)
             }
         }
         if let issues = (repoObj["issues"] as? [String: Any])?["nodes"] as? [[String: Any]] {
             for node in issues {
-                guard let item = parseNode(node, repo: fullName, kind: .issue, viewerLower: viewerLower) else { continue }
+                guard let item = parseNode(node, repo: fullName, kind: .issue, viewerLower: viewerLower, isClosedPRQuery: false) else { continue }
                 items.append(item)
             }
         }
@@ -629,11 +718,12 @@ public enum GitHubGraphQL {
     }
 
     private static func sortItems(_ items: [GitHubItem]) -> [GitHubItem] {
-        // External human PRs pinned first, then other attention items, then everything else by updatedAt descending
+        // Open items first (external human PRs, then attention), then handled PRs by activityDate descending
         items.sorted { lhs, rhs in
+            if lhs.isOpen != rhs.isOpen { return lhs.isOpen }
             if lhs.isExternalHumanPR != rhs.isExternalHumanPR { return lhs.isExternalHumanPR }
             if lhs.needsAttention != rhs.needsAttention { return lhs.needsAttention }
-            return lhs.updatedAt > rhs.updatedAt
+            return lhs.activityDate > rhs.activityDate
         }
     }
 
@@ -641,7 +731,8 @@ public enum GitHubGraphQL {
         _ node: [String: Any],
         repo: String,
         kind: GitHubItemKind,
-        viewerLower: String
+        viewerLower: String,
+        isClosedPRQuery: Bool
     ) -> GitHubItem? {
         guard let number = node["number"] as? Int,
               let title = node["title"] as? String,
@@ -666,44 +757,56 @@ public enum GitHubGraphQL {
         var reviewDecision: GitHubReviewDecision = .none
         var mergeable: GitHubMergeableState = .unknown
         var reviewRequestedForViewer = false
+        var itemState: GitHubItemState = .open
+        var handledAt: Date?
+        var mergedBy: String?
 
         if kind == .pr {
-            if let commits = (node["commits"] as? [String: Any])?["nodes"] as? [[String: Any]],
-               let commitObj = commits.last?["commit"] as? [String: Any],
-               let rollup = commitObj["statusCheckRollup"] as? [String: Any],
-               let stateStr = (rollup["state"] as? String)?.uppercased() {
-                switch stateStr {
-                case "SUCCESS": ciState = .success
-                case "FAILURE", "ERROR": ciState = .failure
-                case "PENDING", "EXPECTED": ciState = .pending
-                default: ciState = .neutral
+            if isClosedPRQuery {
+                let stateStr = (node["state"] as? String)?.uppercased() ?? "CLOSED"
+                itemState = (stateStr == "MERGED") ? .merged : .closed
+                let mergedDate = parseDate(node["mergedAt"] as? String)
+                let closedDate = parseDate(node["closedAt"] as? String)
+                handledAt = (itemState == .merged ? mergedDate : nil) ?? closedDate ?? updatedAt
+                mergedBy = (node["mergedBy"] as? [String: Any])?["login"] as? String
+            } else {
+                if let commits = (node["commits"] as? [String: Any])?["nodes"] as? [[String: Any]],
+                   let commitObj = commits.last?["commit"] as? [String: Any],
+                   let rollup = commitObj["statusCheckRollup"] as? [String: Any],
+                   let stateStr = (rollup["state"] as? String)?.uppercased() {
+                    switch stateStr {
+                    case "SUCCESS": ciState = .success
+                    case "FAILURE", "ERROR": ciState = .failure
+                    case "PENDING", "EXPECTED": ciState = .pending
+                    default: ciState = .neutral
+                    }
                 }
-            }
 
-            if let decisionStr = (node["reviewDecision"] as? String)?.uppercased() {
-                switch decisionStr {
-                case "APPROVED": reviewDecision = .approved
-                case "CHANGES_REQUESTED": reviewDecision = .changesRequested
-                case "REVIEW_REQUIRED": reviewDecision = .reviewRequired
-                default: reviewDecision = .none
+                if let decisionStr = (node["reviewDecision"] as? String)?.uppercased() {
+                    switch decisionStr {
+                    case "APPROVED": reviewDecision = .approved
+                    case "CHANGES_REQUESTED": reviewDecision = .changesRequested
+                    case "REVIEW_REQUIRED": reviewDecision = .reviewRequired
+                    default: reviewDecision = .none
+                    }
                 }
-            }
 
-            if let mergeStr = (node["mergeable"] as? String)?.uppercased() {
-                switch mergeStr {
-                case "MERGEABLE": mergeable = .mergeable
-                case "CONFLICTING": mergeable = .conflicting
-                default: mergeable = .unknown
+                if let mergeStr = (node["mergeable"] as? String)?.uppercased() {
+                    switch mergeStr {
+                    case "MERGEABLE": mergeable = .mergeable
+                    case "CONFLICTING": mergeable = .conflicting
+                    default: mergeable = .unknown
+                    }
                 }
-            }
 
-            if !viewerLower.isEmpty,
-               let reqNodes = (node["reviewRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
-                reviewRequestedForViewer = reqNodes.contains { req in
-                    guard let reviewer = req["requestedReviewer"] as? [String: Any],
-                          let login = reviewer["login"] as? String
-                    else { return false }
-                    return login.lowercased() == viewerLower
+                if !viewerLower.isEmpty,
+                   let reqNodes = (node["reviewRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
+                    reviewRequestedForViewer = reqNodes.contains { req in
+                        guard let reviewer = req["requestedReviewer"] as? [String: Any],
+                              let login = reviewer["login"] as? String
+                        else { return false }
+                        return login.lowercased() == viewerLower
+                    }
                 }
             }
         }
@@ -726,7 +829,10 @@ public enum GitHubGraphQL {
             labels: labels,
             reviewDecision: reviewDecision,
             mergeable: mergeable,
-            reviewRequestedForViewer: reviewRequestedForViewer
+            reviewRequestedForViewer: reviewRequestedForViewer,
+            state: itemState,
+            handledAt: handledAt,
+            mergedBy: mergedBy
         )
     }
 

@@ -10,6 +10,8 @@ struct QuickCaptureBar: View {
     let placeholder: String
     let dotColor: Color
     var showPriority = true
+    var focusTick = 0
+    var consumeAutoFocus: (() -> Bool)? = nil
     var primaryPillLabel: String?
     var primaryPillColor: Color = Theme.cyan
     var secondaryPillLabel: String?
@@ -37,6 +39,8 @@ struct QuickCaptureBar: View {
                     model: model,
                     placeholder: placeholder,
                     text: $draft,
+                    focusTick: focusTick,
+                    consumeAutoFocus: consumeAutoFocus,
                     onCommandSubmit: onSecondarySubmit != nil ? triggerSecondary : nil,
                     onSubmit: triggerPrimary
                 )

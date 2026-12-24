@@ -202,6 +202,7 @@ final class NotchController {
         model.stopRecordingHotKey()
         model.endEdit(save: true)   // 收起前把正在改的标题存好 / save an in-progress edit before closing
         model.showingSettings = false
+        model.clearPendingTodoFocus()
         model.clearFocus()
         model.clearDrag()
         model.didCollapse()
@@ -230,6 +231,7 @@ final class NotchController {
         let target = NotchGeometry.forHotKey(mouseLocation: NSEvent.mouseLocation, panel: model.config.panel)
         if model.expanded {
             if target.screen != geometry.screen {
+                model.prepareForHotKeySummon()
                 geometry = target
                 mountContent(display: true)
                 pinned = true
@@ -246,6 +248,7 @@ final class NotchController {
             geometry = target
             mountContent(display: false)
         }
+        model.prepareForHotKeySummon()
         expand(pin: true, makeKey: true)
     }
 
@@ -296,7 +299,10 @@ final class NotchController {
         })
         // 点了别的 app → 收起 / a click in another app collapses
         add(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.collapse(force: true) }
+            MainActor.assumeIsolated {
+                guard let self, !self.model.pickingFile else { return }
+                self.collapse(force: true)
+            }
         })
         add(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let consumed = MainActor.assumeIsolated { self?.handleKey(event) ?? false }

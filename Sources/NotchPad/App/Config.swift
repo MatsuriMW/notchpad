@@ -91,6 +91,8 @@ struct TabSpec: Codable, Equatable {
     var enabled: Bool?
     var color: String?
     var placeholder: String?
+    /// pipeline：可选绑定的 Markdown 文件路径（支持 /、~，或相对于 Obsidian Vault / 配置目录）
+    var file: String?
     /// pipeline
     var stages: [ListSpec]?
     var doneTitle: String?
@@ -118,6 +120,34 @@ struct TabSpec: Codable, Equatable {
 
     var isEnabled: Bool { enabled ?? true }
     var folderName: String { folder ?? title }
+
+    var boundFile: String? {
+        guard let raw = file?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        return raw
+    }
+
+    func resolvedPipelineFilePath(obsidian: ObsidianSpec?) -> String? {
+        guard let raw = boundFile else { return nil }
+        if raw.hasPrefix("/") || raw.hasPrefix("~") {
+            return NSString(string: raw).expandingTildeInPath
+        }
+        if let vault = obsidian?.resolvedVaultPath {
+            return URL(fileURLWithPath: vault, isDirectory: true).appendingPathComponent(raw).path
+        }
+        return ConfigStore.dir.appendingPathComponent(raw).path
+    }
+
+    var pipelineStages: [MarkdownPipelineStage] {
+        (stages ?? []).map {
+            MarkdownPipelineStage(title: $0.title, aliases: $0.listName == $0.title ? [] : [$0.listName])
+        }
+    }
+
+    var resolvedDoneTitle: String {
+        doneTitle ?? L.s("完成", "Done")
+    }
 
     var resolvedGitHubScope: GitHubTrackScope { scope ?? .repos }
     var resolvedGitHubIncludeForks: Bool { includeForks ?? true }
