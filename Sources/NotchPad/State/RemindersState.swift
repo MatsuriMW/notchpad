@@ -156,8 +156,9 @@ final class RemindersState: ObservableObject {
     }
 
     func beginEdit(_ item: TodoItem) {
-        onBeginEdit()
+        // Save any previously edited reminder before notifying the coordinator for this session.
         endEdit(save: true)
+        onBeginEdit()
         onMakeKey()
         editDraft = item.title
         editingItemID = item.id

@@ -172,26 +172,6 @@ extension AppModel {
         persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
     }
 
-    func prepareForHotKeySummon() {
-        showingSettings = false
-        if let todoIdx = visibleTabs.firstIndex(where: { $0.type == .todo }) {
-            tabIndex = todoIdx
-        }
-        // Set after tabIndex because tabIndex.didSet calls clearFocus().
-        pendingTodoFocus = true
-        todoFocusTick += 1
-    }
-
-    func consumePendingTodoFocus() -> Bool {
-        guard pendingTodoFocus else { return false }
-        pendingTodoFocus = false
-        return true
-    }
-
-    func clearPendingTodoFocus() {
-        pendingTodoFocus = false
-    }
-
     // MARK: 配置文件读写与语言切换
 
     func reloadConfigIfChanged(force: Bool = false) {

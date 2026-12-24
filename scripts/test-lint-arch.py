@@ -188,6 +188,11 @@ class LintArchTests(unittest.TestCase):
                 "Sources/NotchPad/State/HugeState.swift",
                 "\n".join(["let x = 1"] * 355) + "\n",
             )
+            write_file(
+                root,
+                "Sources/NotchPadCore/Huge/HugeCore.swift",
+                "import Foundation\n" + "\n".join(["public let x = 1"] * 605) + "\n",
+            )
             pairs = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
             self.assertNotIn(("Sources/NotchPad/Features/Settings/SettingsModulesCard.swift", "visible-tabs-boundary"), pairs)
             self.assertIn(("Sources/NotchPad/Features/Todo/Bad.swift", "visible-tabs-boundary"), pairs)
@@ -195,6 +200,7 @@ class LintArchTests(unittest.TestCase):
             self.assertIn(("Sources/NotchPad/Features/Todo/Bad.swift", "no-monospaced-keycap"), pairs)
             self.assertIn(("Sources/NotchPad/Features/Todo/Huge.swift", "file-size-guard"), pairs)
             self.assertIn(("Sources/NotchPad/State/HugeState.swift", "file-size-guard"), pairs)
+            self.assertIn(("Sources/NotchPadCore/Huge/HugeCore.swift", "file-size-guard"), pairs)
 
     def test_build_sh_hygiene(self) -> None:
         cases = [

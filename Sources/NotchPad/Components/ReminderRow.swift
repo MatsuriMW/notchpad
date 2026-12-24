@@ -37,8 +37,12 @@ struct TodoRow<M: View>: View {
             .help(hint ?? "")
 
             if reminders.editingItemID == item.id {
-                EditField(reminders: reminders)
-                    .padding(.top, 1)
+                EditField(
+                    text: $reminders.editDraft,
+                    onCancel: { reminders.endEdit(save: false) },
+                    onSave: { reminders.endEdit(save: true) }
+                )
+                .padding(.top, 1)
             } else {
                 WikiLinkText(
                     text: item.title,

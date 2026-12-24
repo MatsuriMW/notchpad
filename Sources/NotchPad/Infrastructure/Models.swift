@@ -36,6 +36,13 @@ enum SourceState: Equatable {
     case failed(String)
 }
 
+enum SettingsSection: String, CaseIterable {
+    case modules
+    case capture
+    case sync
+    case general
+}
+
 struct BackendError: Error {
     var message: String
     var denied = false

@@ -207,7 +207,6 @@ private struct FilePipelineRow<M: View>: View {
     @ViewBuilder let menu: () -> M
 
     @State private var hover = false
-    @FocusState private var editFocused: Bool
 
     var body: some View {
         let isEditing = store.editingItemID == item.id
@@ -230,39 +229,11 @@ private struct FilePipelineRow<M: View>: View {
             .help(hint ?? "")
 
             if isEditing {
-                VStack(alignment: .trailing, spacing: 5) {
-                    TextField("", text: $store.editDraft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1...4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.black.opacity(0.45))
-                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(Theme.hairline, lineWidth: 1))
-                        )
-                        .focused($editFocused)
-                        .onSubmit { store.endEdit(save: true, spec: spec) }
-                        .onAppear { DispatchQueue.main.async { editFocused = true } }
-
-                    HStack(spacing: 6) {
-                        Button(L.s("取消", "Cancel")) { store.endEdit(save: false, spec: spec) }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Theme.dim)
-                        Button(L.s("保存", "Save")) { store.endEdit(save: true, spec: spec) }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(Color.black)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Theme.text.opacity(0.9)))
-                    }
-                }
+                EditField(
+                    text: $store.editDraft,
+                    onCancel: { store.endEdit(save: false, spec: spec) },
+                    onSave: { store.endEdit(save: true, spec: spec) }
+                )
                 .padding(.top, 1)
             } else {
                 HStack(spacing: 6) {

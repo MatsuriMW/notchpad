@@ -1,0 +1,138 @@
+import Foundation
+
+public struct ObsidianKeywordConfig: Equatable, Sendable {
+    public var openKeywords: [String]
+    public var doneKeywords: [String]
+
+    public init(openKeywords: [String], doneKeywords: [String]) {
+        self.openKeywords = Self.normalize(openKeywords)
+        self.doneKeywords = Self.normalize(doneKeywords)
+    }
+
+    public static let `default` = ObsidianKeywordConfig(
+        openKeywords: [
+            "TODO", "DOING", "NOW", "LATER", "WAITING",
+            "PAUSED", "TOREVIEW", "NEEDOK", "HITLIMIT",
+            "ERRORED", "QUEUED", "DELEGATED", "SUSPENDED", "MAYBE",
+            "TODOFORAI", "TODO4AI", "TODO2AI", "TODOTOAI",
+        ],
+        doneKeywords: [
+            "DONE", "CANCELED", "CANCELLED", "FAILED",
+        ]
+    )
+
+    public var openSet: Set<String> { Set(openKeywords) }
+    public var doneSet: Set<String> { Set(doneKeywords) }
+
+    /// Merge custom keywords from `.obsidian/plugins/logseq-style-tasks/data.json`.
+    /// Generic YES/NO completed keywords are excluded to avoid false positives in notes.
+    public static func mergingLogseqData(_ data: Data, base: ObsidianKeywordConfig = .default) -> ObsidianKeywordConfig {
+        struct LogseqData: Decodable {
+            var additionalInactiveKeywords: [String]?
+            var additionalActiveKeywords: [String]?
+            var additionalWaitingKeywords: [String]?
+            var additionalCompletedKeywords: [String]?
+        }
+        guard let parsed = try? JSONDecoder().decode(LogseqData.self, from: data) else {
+            return base
+        }
+        let excludedDone: Set<String> = ["YES", "NO"]
+        var open = base.openKeywords
+        open.append(contentsOf: parsed.additionalInactiveKeywords ?? [])
+        open.append(contentsOf: parsed.additionalActiveKeywords ?? [])
+        open.append(contentsOf: parsed.additionalWaitingKeywords ?? [])
+
+        var done = base.doneKeywords
+        for kw in parsed.additionalCompletedKeywords ?? [] {
+            let up = kw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if !up.isEmpty && !excludedDone.contains(up) {
+                done.append(up)
+            }
+        }
+        return ObsidianKeywordConfig(openKeywords: open, doneKeywords: done)
+    }
+
+    private static func normalize(_ list: [String]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for raw in list {
+            let up = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard !up.isEmpty, seen.insert(up).inserted else { continue }
+            out.append(up)
+        }
+        return out
+    }
+}
+
+public struct ObsidianTask: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let filePath: String
+    public let fileName: String
+    public let day: Date
+    public let dayKey: String
+    public let lineIndex: Int
+    public var keyword: String
+    public let isCheckbox: Bool
+    public var isDone: Bool
+    public var priority: TaskPriority?
+    public var title: String
+    public var rawTitle: String
+    public let childLineCount: Int
+    public let timePrefix: String?
+    public var rawLine: String
+
+    /// Stable key for local pinning across line shifts and priority changes.
+    public var pinKey: String {
+        "obs:\(filePath)|\(title)"
+    }
+
+    public init(
+        id: String,
+        filePath: String,
+        fileName: String,
+        day: Date,
+        dayKey: String,
+        lineIndex: Int,
+        keyword: String,
+        isCheckbox: Bool,
+        isDone: Bool,
+        priority: TaskPriority? = nil,
+        title: String,
+        rawTitle: String? = nil,
+        childLineCount: Int = 0,
+        timePrefix: String?,
+        rawLine: String
+    ) {
+        self.id = id
+        self.filePath = filePath
+        self.fileName = fileName
+        self.day = day
+        self.dayKey = dayKey
+        self.lineIndex = lineIndex
+        self.keyword = keyword
+        self.isCheckbox = isCheckbox
+        self.isDone = isDone
+        self.priority = priority
+        self.title = title
+        self.rawTitle = rawTitle ?? title
+        self.childLineCount = childLineCount
+        self.timePrefix = timePrefix
+        self.rawLine = rawLine
+    }
+}
+
+public enum ObsidianWriteError: Error, Equatable, Sendable {
+    case lineChanged
+    case hasChildren(Int)
+    case fileUnreadable(String)
+    case writeFailed(String)
+
+    public var localizedMessage: String {
+        switch self {
+        case .lineChanged: return "原文已变更，未写入"
+        case .hasChildren(let count): return "该条目下有 \(count) 行子内容，需确认后删除"
+        case .fileUnreadable(let m): return "读不到文件：\(m)"
+        case .writeFailed(let m): return "写入失败：\(m)"
+        }
+    }
+}

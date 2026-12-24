@@ -94,12 +94,14 @@ func priorityColor(_ priority: TaskPriority) -> Color {
 }
 
 struct EditField: View {
-    @ObservedObject var reminders: RemindersState
+    @Binding var text: String
+    let onCancel: () -> Void
+    let onSave: () -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 5) {
-            TextField("", text: $reminders.editDraft, axis: .vertical)
+            TextField("", text: $text, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.text)
@@ -114,15 +116,15 @@ struct EditField: View {
                             .strokeBorder(Theme.hairline, lineWidth: 1))
                 )
                 .focused($focused)
-                .onSubmit { reminders.endEdit(save: true) }
+                .onSubmit(onSave)
                 .onAppear { DispatchQueue.main.async { focused = true } }
 
             HStack(spacing: 6) {
-                Button(L.s("取消", "Cancel")) { reminders.endEdit(save: false) }
+                Button(L.s("取消", "Cancel"), action: onCancel)
                     .buttonStyle(.plain)
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Theme.dim)
-                Button(L.s("保存", "Save")) { reminders.endEdit(save: true) }
+                Button(L.s("保存", "Save"), action: onSave)
                     .buttonStyle(.plain)
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Color.black)
