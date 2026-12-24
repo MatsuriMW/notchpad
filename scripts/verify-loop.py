@@ -222,6 +222,34 @@ def _read_shot_manifest(snapshot_dir: str | None) -> dict[str, object] | None:
         return None
 
 
+def _manifest_mtime_ns(snapshot_dir: str | None) -> int | None:
+    if not snapshot_dir:
+        return None
+    manifest_path = Path(snapshot_dir) / "last-run-shots.json"
+    if not manifest_path.is_file():
+        return None
+    try:
+        return manifest_path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _read_fresh_shot_manifest(
+    snapshot_dir: str | None,
+    step_results: list[dict[str, object]],
+    before_mtime_ns: int | None,
+) -> dict[str, object] | None:
+    if not snapshot_dir:
+        return None
+    verify_passed = any(item.get("id") == "verify-sh" and item.get("status") == "PASS" for item in step_results)
+    if not verify_passed:
+        return None
+    after_mtime_ns = _manifest_mtime_ns(snapshot_dir)
+    if after_mtime_ns is None or after_mtime_ns == before_mtime_ns:
+        return None
+    return _read_shot_manifest(snapshot_dir)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Diff-routed verification runner for NotchPad.")
     parser.add_argument("--mode", choices=("fast", "full"), default="fast")
@@ -262,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
 
     step_results: list[dict[str, object]] = []
     failed = False
+    manifest_mtime_before = _manifest_mtime_ns(opts.snapshot)
 
     for idx, step in enumerate(plan["steps"], start=1):  # type: ignore[arg-type]
         if step["skipReason"]:
@@ -326,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         if not ok:
             failed = True
 
-    shot_manifest = _read_shot_manifest(opts.snapshot)
+    shot_manifest = _read_fresh_shot_manifest(opts.snapshot, step_results, manifest_mtime_before)
     summary = {
         "repo": "notchpad",
         "ok": not failed,

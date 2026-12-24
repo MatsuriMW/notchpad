@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 SCRIPT_PATH = Path(__file__).resolve().parent / "verify-loop.py"
@@ -77,6 +79,35 @@ class VerifyLoopTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in plan["steps"]], ["verify-sh", "git-diff-check", "git-diff-cached-check"])
         self.assertIn("--snapshot", plan["steps"][0]["cmd"])
         self.assertIn("/tmp/notchpad-snap", plan["steps"][0]["cmd"])
+
+    def test_read_fresh_shot_manifest_rejects_stale_or_unrun(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            snap_dir = Path(tmp)
+            manifest_path = snap_dir / "last-run-shots.json"
+            manifest_path.write_text(
+                json.dumps({"generatedAt": "2026-01-01T00:00:00Z", "outDir": tmp, "shots": [{"name": "old", "path": "old.png", "bytes": 1}]}),
+                encoding="utf-8",
+            )
+            before_ns = verify_loop._manifest_mtime_ns(tmp)
+            self.assertIsNotNone(before_ns)
+
+            # Fast mode did not run verify-sh
+            self.assertIsNone(
+                verify_loop._read_fresh_shot_manifest(tmp, [{"id": "verify-fast", "status": "PASS"}], None)
+            )
+            # verify-sh failed
+            self.assertIsNone(
+                verify_loop._read_fresh_shot_manifest(tmp, [{"id": "verify-sh", "status": "FAIL"}], before_ns)
+            )
+            # verify-sh passed but manifest mtime unchanged (stale)
+            self.assertIsNone(
+                verify_loop._read_fresh_shot_manifest(tmp, [{"id": "verify-sh", "status": "PASS"}], before_ns)
+            )
+            # verify-sh passed and manifest was newly created/updated
+            loaded = verify_loop._read_fresh_shot_manifest(tmp, [{"id": "verify-sh", "status": "PASS"}], (before_ns or 0) - 1)
+            self.assertIsNotNone(loaded)
+            assert loaded is not None
+            self.assertEqual(loaded["shots"][0]["name"], "old")
 
 
 if __name__ == "__main__":
