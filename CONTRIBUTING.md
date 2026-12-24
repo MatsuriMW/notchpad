@@ -50,7 +50,7 @@ Run the unified gate before marking a PR ready:
 ./scripts/verify.sh
 ```
 
-It runs `test-lint-arch.py`, `lint-arch.py`, `swift test`, `./build.sh`, and verifies `build/NotchPad.app/Contents/Resources/LICENSE`.
+It runs `test-lint-arch.py`, `test-verify-loop.py`, `lint-arch.py`, `swift test`, `./build.sh`, and verifies `build/NotchPad.app/Contents/Resources/LICENSE`.
 
 For UI changes, pass `--snapshot` to capture and inspect demo screenshots:
 
@@ -64,3 +64,10 @@ For UI changes, pass `--snapshot` to capture and inspect demo screenshots:
 - Fill out the PR template with the change summary and exact verification commands run.
 - Address review feedback with follow-up commits on the same branch (briefly explain any non-blocking suggestion you choose not to take).
 - Never push directly to `main` or merge without passing CI.
+
+## Review Focus
+
+- **Dual build compatibility**: Cross-target symbols in `Sources/NotchPadCore/` must be `public` (zero `AppKit`/`SwiftUI`/`EventKit`/`Carbon` imports); `Sources/NotchPad/` files referencing core types must keep `#if canImport(NotchPadCore)` so both `swift test` and single-module `./build.sh` succeed.
+- **Obsidian writeback & boundary contracts**: Serialize reads/writes inside `ObsidianDiaryStore`'s actor cache, match `expectedRawLine` uniquely, preserve LF/CRLF and metadata, confirm `deleteLine(includeChildren:)` in two steps when children exist, migrate pins via `pins.renameKey`, skip `🤖`/`<!-- ad-turn:` lines, insert above `<!-- agent-deck:layout:start -->`, and apply `dayStart` only to Todo/Done (Calendar stays `00:00–24:00`).
+- **UI state, subprocess & IME**: Read `visibleTabs` rather than raw `config.tabs` (never disabling the last enabled tab); keep `ItemEditorCard` open on blur; report focus via `setFieldFocused`; check `NSTextView.hasMarkedText()` before intercepting `Esc`/`⌘+Return`; route external CLI calls through `ShellRunner.run(...)`.
+- **Skip during review**: Tracked showcase screenshots (`docs/screenshots/*.png`) unless the PR updates screenshots.
