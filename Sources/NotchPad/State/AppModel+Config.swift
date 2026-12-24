@@ -1,0 +1,234 @@
+import AppKit
+import Foundation
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
+
+extension AppModel {
+    // MARK: 模块顺序与开关
+
+    func canDisableTab(at rawIndex: Int) -> Bool {
+        guard config.tabs.indices.contains(rawIndex), config.tabs[rawIndex].isEnabled else { return true }
+        return config.tabs.filter(\.isEnabled).count > 1
+    }
+
+    func setTabEnabled(at rawIndex: Int, _ enabled: Bool) {
+        guard config.tabs.indices.contains(rawIndex) else { return }
+        if !enabled && !canDisableTab(at: rawIndex) { return }
+        let selectedRaw = activeRawTabIndex()
+        var updated = config
+        updated.tabs[rawIndex].enabled = enabled ? nil : false
+        persistConfigUpdate(updated, preserveRawTabIndex: selectedRaw)
+    }
+
+    func moveTab(from rawIndex: Int, by delta: Int) {
+        let target = rawIndex + delta
+        guard config.tabs.indices.contains(rawIndex), config.tabs.indices.contains(target) else { return }
+        let selectedRaw = activeRawTabIndex()
+        let nextSelectedRaw: Int?
+        if selectedRaw == rawIndex {
+            nextSelectedRaw = target
+        } else if selectedRaw == target {
+            nextSelectedRaw = rawIndex
+        } else {
+            nextSelectedRaw = selectedRaw
+        }
+        var updated = config
+        updated.tabs.swapAt(rawIndex, target)
+        persistConfigUpdate(updated, preserveRawTabIndex: nextSelectedRaw)
+    }
+
+    // MARK: 模块偏好
+
+    func setObsidianDefaultDays(_ days: Int) {
+        guard var obs = config.obsidian else { return }
+        let clamped = DayRangePolicy.diary.clamp(days)
+        obs.days = clamped
+        var updated = config
+        updated.obsidian = obs
+        obsidian.setDiaryDaysSilently(clamped)
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func setObsidianDayStart(_ boundary: DayBoundary) {
+        guard var obs = config.obsidian else { return }
+        obs.dayStart = boundary.isCustom ? boundary.formatted : nil
+        var updated = config
+        updated.obsidian = obs
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func toggleTrackedCalendar(_ cal: CalendarSourceInfo) {
+        guard let rawIdx = calendarRawTabIndex else { return }
+        var updated = config
+        let titleTrimmed = cal.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasDuplicateTitle = calendar.availableCalendars.filter {
+            $0.title.trimmingCharacters(in: .whitespacesAndNewlines) == titleTrimmed
+        }.count > 1
+        let preferredSelector = hasDuplicateTitle ? cal.id : titleTrimmed
+
+        var current = updated.tabs[rawIdx].calendars ?? []
+        let matchedIndices = current.indices.filter { idx in
+            let sel = current[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+            return sel == cal.id || (!hasDuplicateTitle && sel == titleTrimmed)
+        }
+        if !matchedIndices.isEmpty {
+            for idx in matchedIndices.reversed() {
+                current.remove(at: idx)
+            }
+        } else {
+            current.append(preferredSelector)
+        }
+        updated.tabs[rawIdx].calendars = current
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func setGitHubScope(_ scope: GitHubTrackScope) {
+        guard let rawIdx = githubRawTabIndex else { return }
+        var updated = config
+        updated.tabs[rawIdx].scope = scope == .repos ? nil : scope
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func setGitHubIncludeForks(_ includeForks: Bool) {
+        guard let rawIdx = githubRawTabIndex else { return }
+        var updated = config
+        updated.tabs[rawIdx].includeForks = includeForks ? nil : false
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func setCalendarDefaultDays(_ days: Int) {
+        guard let rawIdx = calendarRawTabIndex else { return }
+        let clamped = DayRangePolicy.calendar.clamp(days)
+        var updated = config
+        updated.tabs[rawIdx].days = clamped
+        calendar.setRangeDaysSilently(clamped)
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func addCalendarTab() {
+        guard calendarRawTabIndex == nil, config.tabs.count < 8 else { return }
+        var updated = config
+        let defaultName = calendar.availableCalendars.first(where: { $0.title == "日历" })?.title
+            ?? calendar.availableCalendars.first(where: { !$0.isSubscribed })?.title
+            ?? L.s("日历", "Calendar")
+        let newTab = TabSpec(
+            type: .calendar,
+            title: L.s("日程", "Calendar"),
+            color: "#B399FF",
+            calendars: [defaultName],
+            dayPresets: DayRangePolicy.calendar.defaultPresets,
+            days: 1
+        )
+        let insertIdx = min(1, updated.tabs.count)
+        updated.tabs.insert(newTab, at: insertIdx)
+        let selectedRaw = activeRawTabIndex().map { $0 >= insertIdx ? $0 + 1 : $0 }
+        persistConfigUpdate(updated, preserveRawTabIndex: selectedRaw)
+        Task { await calendar.connect() }
+    }
+
+    // MARK: 配置文件读写与语言切换
+
+    func reloadConfigIfChanged(force: Bool = false) {
+        guard fixedPreset == nil && !demo else { return }
+        let date = ConfigStore.modificationDate()
+        guard force || date != configDate else { return }
+        configDate = date
+        applyLoadedConfig(ConfigStore.load())
+    }
+
+    func applyPreset(_ name: String) {
+        guard fixedPreset == nil && !demo else { return }
+        ConfigStore.write(preset: name)
+        reloadConfigIfChanged(force: true)
+    }
+
+    func editConfig() {
+        guard fixedPreset == nil else { return }
+        collapse()
+        _ = ConfigStore.load()
+        let file = ConfigStore.file
+        if NSWorkspace.shared.urlForApplication(toOpen: file) != nil {
+            NSWorkspace.shared.open(file)
+        } else {
+            NSWorkspace.shared.open([file], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"),
+                                    configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
+    func setLanguage(_ code: String) {
+        guard fixedPreset == nil, code.hasPrefix("zh") != L.zh else { return }
+        ConfigStore.setLanguage(code)
+        // lint-allow: safe-subprocess -- detached /bin/sh relaunch after language switch, no piped I/O
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = ["-c", "sleep 0.6; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        try? relaunch.run()
+        NSApp.terminate(nil)
+    }
+
+    // MARK: 配置持久化与热更新应用
+
+    func activeRawTabIndex() -> Int? {
+        let enabledIndices = config.tabs.indices.filter { config.tabs[$0].isEnabled }
+        guard enabledIndices.indices.contains(tabIndex) else { return enabledIndices.first }
+        return enabledIndices[tabIndex]
+    }
+
+    func persistConfigUpdate(_ updated: AppConfig, preserveRawTabIndex: Int?) {
+        var nextTabIndex = tabIndex
+        if let preserveRaw = preserveRawTabIndex {
+            let newEnabled = updated.tabs.indices.filter { updated.tabs[$0].isEnabled }
+            if let mapped = newEnabled.firstIndex(of: preserveRaw) {
+                nextTabIndex = mapped
+            }
+        }
+        if !demo && fixedPreset == nil {
+            do {
+                try ConfigStore.save(updated)
+                configDate = ConfigStore.modificationDate()
+                applyLoadedConfig(ConfigStore.Loaded(config: updated, notice: nil), nextTabIndex: nextTabIndex)
+            } catch {
+                setConfigNotice(L.s("保存配置失败：\(error.localizedDescription)", "Couldn't save config: \(error.localizedDescription)"))
+            }
+        } else {
+            applyLoadedConfig(ConfigStore.Loaded(config: updated, notice: nil), nextTabIndex: nextTabIndex)
+        }
+    }
+
+    func applyLoadedConfig(_ loaded: ConfigStore.Loaded, nextTabIndex: Int? = nil) {
+        let oldPanel = config.panel
+        let oldObsidian = config.obsidian
+        let oldGitHub = githubTabSpec
+        let oldCalendar = calendarTabSpec
+        let oldVisibleTabs = visibleTabs
+        setConfig(loaded.config)
+        setConfigNotice(loaded.notice)
+        let newVisible = visibleTabs
+        if let nextTabIndex, newVisible.indices.contains(nextTabIndex) {
+            tabIndex = nextTabIndex
+        } else if tabIndex >= newVisible.count {
+            tabIndex = 0
+        }
+        obsidian.alignDays(presets: dayPresets, defaultDays: config.obsidian?.resolvedDays ?? 1)
+        if let calSpec = calendarTabSpec {
+            calendar.alignDays(presets: calSpec.resolvedCalendarDayPresets, defaultDays: calSpec.resolvedCalendarDays)
+        }
+        reminders.configChanged()
+        if oldVisibleTabs != newVisible { pinned = [:] }
+        loadPinned()
+        if config.obsidian != oldObsidian { obsidian.refresh(spec: config.obsidian, force: true) }
+        if githubTabSpec != oldGitHub { github.startPolling(spec: githubTabSpec, demo: demo) }
+        if calendarTabSpec != oldCalendar {
+            if calendarTabSpec != nil {
+                if calendar.state == .ready {
+                    calendar.refresh(force: true)
+                } else {
+                    Task { await calendar.connect() }
+                }
+            }
+        }
+        if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
+        if config.panel != oldPanel { panelChanged() }
+    }
+}

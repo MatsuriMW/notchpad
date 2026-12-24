@@ -81,14 +81,15 @@ struct QuickCaptureBar: View {
 
     private func targetPill(label: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label)
-                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(color)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(Capsule().fill(color.opacity(0.14)))
-                .overlay(Capsule().strokeBorder(color.opacity(0.32), lineWidth: 0.7))
-                .contentShape(Capsule())
+            KeycapBadge(
+                text: label,
+                color: color,
+                border: color.opacity(0.32),
+                pill: true,
+                compact: true,
+                tracking: 0.4
+            )
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }

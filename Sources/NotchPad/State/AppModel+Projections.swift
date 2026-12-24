@@ -1,0 +1,147 @@
+import AppKit
+import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
+
+extension AppModel {
+    var listPlan: [(name: String, color: Color, doneSince: Date)] {
+        let cal = Calendar.current
+        let boundary = diaryDayBoundary
+        let today = cal.startOfDay(for: Date())
+        let monthStart = cal.dateInterval(of: .month, for: Date())?.start ?? today
+        let tabs = visibleTabs
+        let hasDoneTab = tabs.contains { $0.type == .done }
+        let maxDoneDays = max(obsidian.diaryDays, dayPresets.max() ?? 7)
+        let doneTabSince = boundary.lookbackInterval(days: maxDoneDays).realStart
+        let pipelineSince = min(monthStart, cal.date(byAdding: .day, value: -30, to: today) ?? today, hasDoneTab ? doneTabSince : today)
+        let sectionSince = hasDoneTab ? min(today, doneTabSince) : today
+
+        var plan: [(name: String, color: Color, doneSince: Date)] = []
+        func add(_ name: String, _ color: Color, _ since: Date) {
+            if let i = plan.firstIndex(where: { $0.name == name }) {
+                plan[i].doneSince = min(plan[i].doneSince, since)
+            } else {
+                plan.append((name, color, since))
+            }
+        }
+        for (i, tab) in tabs.enumerated() {
+            if tab.type == .pipeline {
+                for stage in tab.stages ?? [] { add(stage.listName, accent(i), pipelineSince) }
+            }
+            if tab.type == .sections {
+                for (j, s) in (tab.sections ?? []).enumerated() { add(s.listName, sectionColor(tab, j), sectionSince) }
+            }
+            if tab.type == .todo {
+                let todoColor = accent(i)
+                for (j, listName) in tab.todoListNames.enumerated() {
+                    let c = (tab.sections?.indices.contains(j) == true && tab.list == nil)
+                        ? sectionColor(tab, j)
+                        : todoColor
+                    add(listName, c, sectionSince)
+                }
+            }
+            if tab.type == .done, let listName = tab.list?.trimmingCharacters(in: .whitespacesAndNewlines), !listName.isEmpty {
+                add(listName, accent(i), sectionSince)
+            }
+        }
+        return plan
+    }
+
+    // MARK: Done 跨源汇总投影
+
+    func unifiedDoneItems(days: Int) -> [UnifiedDoneItem] {
+        let cal = Calendar.current
+        let boundary = diaryDayBoundary
+        let bounds = boundary.lookbackInterval(days: days, calendar: cal)
+
+        var out: [UnifiedDoneItem] = []
+        for task in obsidian.tasks where task.isDone && cal.startOfDay(for: task.day) >= bounds.oldestLogicalDay {
+            out.append(.obsidian(task))
+        }
+
+        var seenIDs = Set<String>()
+        for (i, tab) in visibleTabs.enumerated() {
+            if tab.type == .pipeline {
+                let c = accent(i)
+                for stage in tab.stages ?? [] {
+                    for item in reminders.items(stage.listName) where item.done {
+                        let d = item.completed ?? item.created
+                        guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
+                        out.append(.reminder(item, sourceLabel: stage.title, color: c))
+                    }
+                }
+            }
+            if tab.type == .sections {
+                for (j, s) in (tab.sections ?? []).enumerated() {
+                    let c = sectionColor(tab, j)
+                    for item in reminders.items(s.listName) where item.done {
+                        let d = item.completed ?? item.created
+                        guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
+                        out.append(.reminder(item, sourceLabel: s.title, color: c))
+                    }
+                }
+            }
+            if tab.type == .todo {
+                let c = accent(i)
+                for listName in tab.todoListNames {
+                    for item in reminders.items(listName) where item.done {
+                        let d = item.completed ?? item.created
+                        guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
+                        out.append(.reminder(item, sourceLabel: L.s("提醒", "Reminder"), color: c))
+                    }
+                }
+            }
+            if tab.type == .done, let listName = tab.list?.trimmingCharacters(in: .whitespacesAndNewlines), !listName.isEmpty {
+                let c = accent(i)
+                for item in reminders.items(listName) where item.done {
+                    let d = item.completed ?? item.created
+                    guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
+                    out.append(.reminder(item, sourceLabel: L.s("提醒", "Reminder"), color: c))
+                }
+            }
+        }
+
+        return out.sorted { $0.date > $1.date }
+    }
+
+    // MARK: 置顶卡片
+
+    func loadPinned() {
+        for (i, tab) in visibleTabs.enumerated() {
+            guard let spec = tab.pinned else { continue }
+            if demo {
+                pinned[i] = PinnedState(list: DemoData.pinned, error: nil)
+                continue
+            }
+            let path = spec.path, heading = spec.heading
+            Task {
+                let result = await Task.detached { PinnedFile.load(path, heading: heading) }.value
+                let state: PinnedState
+                switch result {
+                case .success(let list): state = PinnedState(list: list, error: nil)
+                case .failure(let e): state = PinnedState(list: nil, error: e.message)
+                }
+                if pinned[i] != state { withAnimation(.easeOut(duration: 0.2)) { pinned[i] = state } }
+            }
+        }
+    }
+
+    func openPinned(_ spec: PinnedSpec) {
+        guard !demo else { return }
+        collapse()
+        let path = spec.path
+        var dir = URL(fileURLWithPath: path).deletingLastPathComponent()
+        while dir.path != "/" {
+            if FileManager.default.fileExists(atPath: dir.appendingPathComponent(".obsidian").path) {
+                var c = URLComponents()
+                c.scheme = "obsidian"
+                c.host = "open"
+                c.queryItems = [URLQueryItem(name: "path", value: path)]
+                if let url = c.url { NSWorkspace.shared.open(url); return }
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+    }
+}

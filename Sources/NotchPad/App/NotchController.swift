@@ -144,7 +144,8 @@ final class NotchController {
             MainActor.assumeIsolated { self?.collapse(force: true) }
         })
         add(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            MainActor.assumeIsolated { self?.handleKey(event) ?? event }
+            let consumed = MainActor.assumeIsolated { self?.handleKey(event) ?? false }
+            return consumed ? nil : event
         })
     }
 
@@ -168,30 +169,30 @@ final class NotchController {
         }
     }
 
-    private func handleKey(_ event: NSEvent) -> NSEvent? {
-        guard model.expanded else { return event }
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard model.expanded else { return false }
         if event.keyCode == 53 { // Esc
             // 输入法还在选字时，Esc 留给输入法 / let the input method use Esc while composing
-            if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return event }
+            if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
             // 正在改某一条的标题：Esc 只取消这次修改 / while editing a title, Esc only cancels the edit
             if model.hasActiveInlineEdit {
                 model.endEdit(save: false)
-                return nil
+                return true
             }
             if model.showingSettings {
                 model.showingSettings = false
-                return nil
+                return true
             }
             collapse(force: true)
-            return nil
+            return true
         }
         // ⌘ + Return：记录到提醒事项（或保存当前编辑器）/ ⌘+Return secondary submit
         let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
         if (event.keyCode == 36 || event.keyCode == 76) && mods == .command {
-            if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return event }
+            if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
             if let handler = model.commandReturnHandler {
                 handler.action()
-                return nil
+                return true
             }
         }
         // ⌘1、⌘2… 切换 tab / ⌘1, ⌘2… switch tabs
@@ -199,9 +200,9 @@ final class NotchController {
            let c = event.charactersIgnoringModifiers, let n = Int(c), (1...model.visibleTabs.count).contains(n) {
             model.showingSettings = false
             model.tabIndex = n - 1
-            return nil
+            return true
         }
-        return event
+        return false
     }
 
     private func log(_ message: String) {

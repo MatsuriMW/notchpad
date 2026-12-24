@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Adversarial self-tests for scripts/lint-arch.py."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("lint_arch", SCRIPT_DIR / "lint-arch.py")
+assert SPEC and SPEC.loader
+lint_arch = importlib.util.module_from_spec(SPEC)
+sys.modules["lint_arch"] = lint_arch
+SPEC.loader.exec_module(lint_arch)
+
+
+def write_file(root: Path, rel: str, content: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+class LintArchTests(unittest.TestCase):
+    def test_real_repo_passes(self) -> None:
+        violations = lint_arch.check_repo(SCRIPT_DIR.parent)
+        self.assertEqual(violations, [], "\n".join(v.format() for v in violations))
+
+    def test_core_pure_foundation_and_public_types(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(
+                root,
+                "Sources/NotchPadCore/Bad/Leak.swift",
+                "import Foundation\nimport AppKit\nstruct Hidden {}\nprivate struct OkPrivate {}\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPadCore/Good/Clean.swift",
+                "import Foundation\npublic struct Visible {}\n",
+            )
+            rules = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
+            self.assertIn(("Sources/NotchPadCore/Bad/Leak.swift", "core-pure-foundation"), rules)
+            self.assertIn(("Sources/NotchPadCore/Bad/Leak.swift", "core-public-types"), rules)
+            self.assertNotIn(("Sources/NotchPadCore/Good/Clean.swift", "core-public-types"), rules)
+
+    def test_dual_build_canimport(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(root, "Sources/NotchPad/App/Bad.swift", "import NotchPadCore\n")
+            write_file(
+                root,
+                "Sources/NotchPad/App/Good.swift",
+                "#if canImport(NotchPadCore)\nimport NotchPadCore\n#endif\n",
+            )
+            rules = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
+            self.assertIn(("Sources/NotchPad/App/Bad.swift", "dual-build-canimport"), rules)
+            self.assertNotIn(("Sources/NotchPad/App/Good.swift", "dual-build-canimport"), rules)
+
+    def test_single_eventkit_store(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(
+                root,
+                "Sources/NotchPad/Infrastructure/EventKitHub.swift",
+                "import EventKit\nlet s = EKEventStore()\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Backends/CalendarStore.swift",
+                "import EventKit\nlet other = EKEventStore\n()\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Calendar/Bad.swift",
+                "import EventKit\n",
+            )
+            rules = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
+            self.assertNotIn(("Sources/NotchPad/Infrastructure/EventKitHub.swift", "single-eventkit-store"), rules)
+            self.assertIn(("Sources/NotchPad/Backends/CalendarStore.swift", "single-eventkit-store"), rules)
+            self.assertIn(("Sources/NotchPad/Features/Calendar/Bad.swift", "single-eventkit-store"), rules)
+
+    def test_safe_subprocess_and_reasoned_suppressions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(
+                root,
+                "Sources/NotchPadCore/Runtime/ShellRunner.swift",
+                "import Foundation\nlet p = Process()\nlet d = pipe.readDataToEndOfFile()\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/App/Bad.swift",
+                "let p = Process()\n// lint-allow: safe-subprocess\nlet q = Process()\n// swiftlint:disable force_cast\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/App/Allowed.swift",
+                "// lint-allow: safe-subprocess -- detached relaunch\nlet p = Process()\n",
+            )
+            violations = lint_arch.check_repo(root)
+            pairs = {(v.path, v.rule) for v in violations}
+            self.assertNotIn(("Sources/NotchPadCore/Runtime/ShellRunner.swift", "safe-subprocess"), pairs)
+            self.assertIn(("Sources/NotchPad/App/Bad.swift", "safe-subprocess"), pairs)
+            self.assertIn(("Sources/NotchPad/App/Bad.swift", "reasoned-lint-allow"), pairs)
+            self.assertNotIn(("Sources/NotchPad/App/Allowed.swift", "safe-subprocess"), pairs)
+            self.assertNotIn(("Sources/NotchPad/App/Allowed.swift", "reasoned-lint-allow"), pairs)
+
+    def test_visible_tabs_editing_keycap_and_file_size(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Settings/SettingsModulesCard.swift",
+                "let t = model.config.tabs\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Todo/Bad.swift",
+                "let t = model.config.tabs\nmodel.editing = false\nText(\"⌘⏎\")\n  .font(.system(size: 10, design: .monospaced))\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Todo/Huge.swift",
+                "\n".join(["let x = 1"] * 565) + "\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/State/HugeState.swift",
+                "\n".join(["let x = 1"] * 355) + "\n",
+            )
+            pairs = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
+            self.assertNotIn(("Sources/NotchPad/Features/Settings/SettingsModulesCard.swift", "visible-tabs-boundary"), pairs)
+            self.assertIn(("Sources/NotchPad/Features/Todo/Bad.swift", "visible-tabs-boundary"), pairs)
+            self.assertIn(("Sources/NotchPad/Features/Todo/Bad.swift", "no-raw-editing-write"), pairs)
+            self.assertIn(("Sources/NotchPad/Features/Todo/Bad.swift", "no-monospaced-keycap"), pairs)
+            self.assertIn(("Sources/NotchPad/Features/Todo/Huge.swift", "file-size-guard"), pairs)
+            self.assertIn(("Sources/NotchPad/State/HugeState.swift", "file-size-guard"), pairs)
+
+    def test_build_sh_hygiene(self) -> None:
+        cases = [
+            (
+                "COPYFILE_DISABLE=1 ditto --norsrc -c -k --keepParent app zip\n",
+                "Contents/Resources/LICENSE",
+            ),
+            (
+                "cp LICENSE Contents/Resources/LICENSE\nCOPYFILE_DISABLE=1 ditto -c -k --keepParent app zip\n",
+                "--norsrc",
+            ),
+            (
+                "cp LICENSE Contents/Resources/LICENSE\nditto --norsrc -c -k --keepParent app zip\n",
+                "COPYFILE_DISABLE=1",
+            ),
+        ]
+        for content, expected_msg in cases:
+            with self.subTest(expected=expected_msg):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    write_file(root, "build.sh", content)
+                    hygiene = [v for v in lint_arch.check_repo(root) if v.rule == "build-and-hygiene"]
+                    self.assertTrue(
+                        any(expected_msg in v.message for v in hygiene),
+                        hygiene,
+                    )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(
+                root,
+                "build.sh",
+                "cp LICENSE Contents/Resources/LICENSE\nCOPYFILE_DISABLE=1 ditto --norsrc -c -k --keepParent app zip\n",
+            )
+            self.assertEqual(lint_arch.check_repo(root), [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -71,6 +71,6 @@ if (( RELEASE )); then
   mkdir -p dist
   ZIP="dist/NotchPad-$VERSION.zip"
   rm -f "$ZIP"
-  ditto -c -k --keepParent "$APP" "$ZIP"
+  COPYFILE_DISABLE=1 ditto --norsrc -c -k --keepParent "$APP" "$ZIP"
   echo "✓ $ZIP"
 fi
