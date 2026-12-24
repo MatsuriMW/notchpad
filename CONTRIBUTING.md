@@ -4,13 +4,23 @@ Thanks for contributing! This guide summarizes the repository layout, architectu
 
 ## Architecture Overview
 
-- **Pure Foundation core (`Sources/NotchPadCore/`)**: Parsing, sorting, GraphQL query/decoding, disk snapshot caching, and subprocess execution (`ShellRunner`). Zero `AppKit` / `SwiftUI` / `EventKit` imports.
+Paths are organized so directory layout expresses dependency boundaries:
+
+- **Pure Foundation core (`Sources/NotchPadCore/<Domain>/`)**: Zero `AppKit` / `SwiftUI` / `EventKit` / `Carbon` imports; all cross-target types must be `public`.
+  - `Calendar/`: `CalendarQuickParser`, `CalendarTimeline`
+  - `GitHub/`: `GitHubModels`
+  - `Obsidian/`: `DayBoundary`, `ObsidianTaskParser`, `WikiLinkParser`
+  - `Policy/`: `DayRangePolicy`, `TodoPriority`
+  - `Runtime/`: `DiskSnapshotCache`, `ShellRunner`
 - **Native macOS App (`Sources/NotchPad/`)**:
-  - `App/`: Entry point, `ConfigStore`, and `NotchController` window/hover/keyboard state machine.
-  - `Core/`: Localization (`L10n`), data models & backend protocols (`Models`), theme tokens (`Theme`), and offline snapshot renderer (`Snapshot`).
-  - `Stores/`: Thin `AppModel` coordinator plus domain slices (`ObsidianState`, `RemindersState`, `GitHubState`, `NotesState`) and concrete backends.
-  - `Views/`: SwiftUI views and `DragBridge` AppKit helpers.
+  - `App/`: Entry point (`main`, `AppDelegate`), `Config`, `NotchController`, and CLI `Snapshot`.
+  - `Infrastructure/`: Shared app primitives (`L10n`, `Models`, `Theme`, `EventKitHub`, `RefreshGate`, `PinnedFile`).
+  - `Backends/`: Concrete OS/IO adapters (`CalendarStore`, `GitHubStore`, `NotesStore`, `ObsidianDiaryStore`, `RemindersStore`) and `Demo/` memory backends.
+  - `State/`: `AppModel` coordinator (`+Config`, `+Projections`) and independent domain slices (`CalendarState`, `GitHubState`, `NotesState`, `ObsidianState`, `PinState`, `RemindersState`).
+  - `Components/`: Cross-feature UI primitives (`InputPrimitives`, `ListPrimitives`, `KeycapBadge`, `WikiLinkText`, `PinnedCard`, `ReminderRow`, `ItemEditorCard`, `QuickCaptureBar`, `DayRangePicker`, `CaptureFeedback`, `DragBridge`).
+  - `Features/`: One directory per surface (`Shell/`, `Todo/`, `Sections/`, `Calendar/`, `GitHub/`, `Done/`, `Pipeline/`, `Jots/`, `Settings/`).
 - **Unit tests (`Tests/NotchPadTests/`)**: XCTest coverage for `NotchPadCore`.
+- **Static architecture guards (`scripts/`)**: `lint-arch.py` (with adversarial self-tests in `test-lint-arch.py`) and unified gate `verify.sh`.
 
 ## Hard Invariants
 
@@ -32,17 +42,18 @@ Thanks for contributing! This guide summarizes the repository layout, architectu
 
 ## Local Verification
 
-Run both checks before marking a PR ready:
+Run the unified gate before marking a PR ready:
 
 ```sh
-swift test
-./build.sh
+./scripts/verify.sh
 ```
 
-For UI changes, also inspect demo snapshots:
+It runs `test-lint-arch.py`, `lint-arch.py`, `swift test`, `./build.sh`, and verifies `build/NotchPad.app/Contents/Resources/LICENSE`.
+
+For UI changes, pass `--snapshot` to capture and inspect demo screenshots:
 
 ```sh
-build/NotchPad.app/Contents/MacOS/NotchPad --demo --preset personal --lang zh --snapshot /tmp/notchpad-snap
+./scripts/verify.sh --snapshot /tmp/notchpad-snap
 ```
 
 ## Pull Request Workflow
