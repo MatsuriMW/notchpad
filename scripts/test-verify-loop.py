@@ -184,11 +184,14 @@ class VerifyLoopTests(unittest.TestCase):
         self.assertEqual(errors[1], "error: generic fallback failure")
 
     def test_visual_exact_files_and_mixed_unmapped_fallback(self) -> None:
-        for visual_path in (
+        expected_visual_exact = {
+            "Sources/NotchPad/Infrastructure/Theme.swift",
             "Sources/NotchPad/Infrastructure/L10n.swift",
             "Sources/NotchPad/App/NotchController.swift",
             "Sources/NotchPad/App/Snapshot.swift",
-        ):
+        }
+        self.assertEqual(verify_loop.VISUAL_EXACT_FILES, expected_visual_exact)
+        for visual_path in sorted(verify_loop.VISUAL_EXACT_FILES):
             plan = verify_loop.plan_verification(changed_files=[visual_path], mode="fast")
             self.assertTrue(plan["flags"]["visual_inspect_required"], visual_path)
 
@@ -228,8 +231,10 @@ class VerifyLoopTests(unittest.TestCase):
             self.assertIn(token, verify_sh)
             self.assertIn(token, step_cmd_text)
 
-        for script_cmd in re.findall(r"python3 (scripts/[A-Za-z0-9_.-]+\.py)", verify_sh):
-            self.assertIn(script_cmd, step_cmd_text)
+        verify_sh_scripts = set(re.findall(r"python3 (scripts/[A-Za-z0-9_.-]+\.py)", verify_sh))
+        loop_full_scripts = set(re.findall(r"python3 (scripts/[A-Za-z0-9_.-]+\.py)", step_cmd_text))
+        self.assertTrue(verify_sh_scripts)
+        self.assertEqual(loop_full_scripts, verify_sh_scripts)
 
     def test_collect_git_changes_unions_branch_diff_and_worktree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
