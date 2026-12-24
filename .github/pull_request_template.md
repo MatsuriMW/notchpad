@@ -6,11 +6,11 @@
 ## Scope
 
 - [ ] `Sources/NotchPadCore/` (pure Foundation logic)
-- [ ] `Sources/NotchPad/App/` or `Core/`
-- [ ] `Sources/NotchPad/Stores/`
-- [ ] `Sources/NotchPad/Views/`
+- [ ] `Sources/NotchPad/App/` or `Infrastructure/`
+- [ ] `Sources/NotchPad/Backends/` or `State/`
+- [ ] `Sources/NotchPad/Components/` or `Features/`
 - [ ] `Tests/NotchPadTests/`
-- [ ] `.github/` or docs
+- [ ] `scripts/`, `.github/`, or docs
 
 ## Invariants (`CONTRIBUTING.md`)
 
@@ -22,9 +22,8 @@
 
 ## Verification
 
-- [ ] `swift test`
-- [ ] `./build.sh`
-- [ ] Demo snapshot checked (if UI changed)
+- [ ] `./scripts/verify.sh` (`test-lint-arch.py`, `lint-arch.py`, `swift test`, `./build.sh`)
+- [ ] Demo snapshot checked via `--snapshot` (if UI changed)
 
 ## Notes
 
