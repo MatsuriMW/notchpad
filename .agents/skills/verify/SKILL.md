@@ -24,6 +24,7 @@ python3 scripts/verify-loop.py --mode fast --dry-run --json
 - 在 `fast` 模式显式传入 `--snapshot <dir>` → 自动补跑 `build-app` + `snapshot`，不会静默跳过。
 - 失败时自动剥除 ANSI/OSC-8 转义码并过滤 `SwiftCompile` / `Build failed` 包装行，直接输出 `topErrors`（前 3–5 条真实诊断行），日志合并 stderr/stdout 保留真实时序，并在临时目录自动清理只保留最近 10 次记录。
 - 若当前位于 `main`/`master` 且工作区有未提交改动，会输出 `WARN` 提醒并写入 `flags.dirty_on_default_branch`。
+- 非默认分支默认汇总 `base...HEAD` 与工作区未提交改动的并集，防漏测同分支已提交代码；单步调试可显式加 `--worktree-only`。
 
 ## 2. 视觉必检协议（UI / Theme 改动）
 

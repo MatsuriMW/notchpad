@@ -16,10 +16,16 @@ import time
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BRANCHES = {"main", "master"}
+VISUAL_EXACT_FILES = {
+    "Sources/NotchPad/Infrastructure/Theme.swift",
+    "Sources/NotchPad/Infrastructure/L10n.swift",
+    "Sources/NotchPad/App/NotchController.swift",
+    "Sources/NotchPad/App/Snapshot.swift",
+}
 
 ANSI_OSC_RE = re.compile(r"\x1b\]8;;.*?(?:\x1b\\|\x07)")
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-SWIFT_DIAG_RE = re.compile(r"(?:^|\s)\S+:\d+:\d+:\s*error:\s+")
+SWIFT_DIAG_RE = re.compile(r"(?:^|\s)\S+:\d+(?::\d+)?:\s*error:\s+")
 LINT_VIOLATION_RE = re.compile(r"^\[[a-z0-9-]+\]\s+\S+:\d+:")
 NOISY_WRAPPER_RE = re.compile(
     r"^(?:error:\s*(?:SwiftCompile\b|Build failed\b|fatalError\b|emit-module\b)|Failed frontend command:)",
@@ -55,8 +61,9 @@ def extract_top_errors(text: str, limit: int = 5) -> list[str]:
             or LINT_VIOLATION_RE.match(line)
             or ("test case" in low and "failed" in low)
             or line.startswith(("FAIL:", "ERROR:", "AssertionError"))
-            or "xctest" in low and "failed" in low
+            or ("xctest" in low and "failed" in low)
             or "xctassert" in low
+            or "xctfail" in low
         ):
             push(high_signal, line)
             continue
@@ -155,7 +162,11 @@ def plan_verification(
             needs_swift_test = True
             needs_lint_arch = True
             matched_sources.add(rel)
-        elif rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")) or rel == "Sources/NotchPad/Infrastructure/Theme.swift" or rel.startswith("Resources/presets/"):
+        elif (
+            rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/"))
+            or rel in VISUAL_EXACT_FILES
+            or rel.startswith("Resources/presets/")
+        ):
             needs_swift_test = True
             needs_lint_arch = True
             flags["visual_inspect_required"] = True
@@ -182,7 +193,7 @@ def plan_verification(
             needs_lint_arch = True
 
     unmapped_sources = [rel for rel in normalized if rel.startswith("Sources/") and rel not in matched_sources]
-    if mode == "fast" and unmapped_sources and not needs_swift_test:
+    if mode == "fast" and unmapped_sources:
         flags["fallback_used"] = True
         needs_swift_test = True
         needs_lint_arch = True
@@ -269,7 +280,12 @@ def _run_git(root: Path, args: list[str], timeout: int = 30) -> subprocess.Compl
     )
 
 
-def collect_git_changes(root: Path, base_override: str | None) -> dict[str, object]:
+def collect_git_changes(
+    root: Path,
+    base_override: str | None,
+    *,
+    worktree_only: bool = False,
+) -> dict[str, object]:
     branch_res = _run_git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
     branch = branch_res.stdout.strip() if branch_res.returncode == 0 else "unknown"
 
@@ -277,27 +293,45 @@ def collect_git_changes(root: Path, base_override: str | None) -> dict[str, obje
     if status_res.returncode != 0:
         raise RuntimeError(f"git status failed: {(status_res.stderr or status_res.stdout).strip()}")
     status = parse_status_porcelain(status_res.stdout)
+    worktree_files: list[str] = []
     if status["has_changes"]:
         diff_res = _run_git(root, ["diff", "--no-ext-diff", "--name-only", "HEAD"])
-        diff_files = [normalize_rel_path(line) for line in diff_res.stdout.splitlines() if normalize_rel_path(line)] if diff_res.returncode == 0 else []
-        changed = sorted(set(diff_files) | set(status["untracked"]) | set(status["changed"]))  # type: ignore[arg-type]
-        return {
-            "branch": branch,
-            "diffBase": "HEAD+worktree",
-            "hasWorktreeChanges": True,
-            "hasStaged": bool(status["has_staged"]),
-            "changedFiles": changed,
-        }
+        diff_files = (
+            [normalize_rel_path(line) for line in diff_res.stdout.splitlines() if normalize_rel_path(line)]
+            if diff_res.returncode == 0
+            else []
+        )
+        worktree_files = sorted(set(diff_files) | set(status["untracked"]) | set(status["changed"]))  # type: ignore[arg-type]
+
     base = base_override or "main"
-    diff_res = _run_git(root, ["diff", "--no-ext-diff", "--name-only", f"{base}...HEAD"])
-    if diff_res.returncode != 0:
-        raise RuntimeError(f"git diff {base}...HEAD failed: {(diff_res.stderr or diff_res.stdout).strip()}")
-    changed = sorted({normalize_rel_path(line) for line in diff_res.stdout.splitlines() if normalize_rel_path(line)})
+    include_branch_diff = not worktree_only and (bool(base_override) or branch not in DEFAULT_BRANCHES)
+    branch_files: list[str] = []
+    branch_diff_used = False
+    if include_branch_diff:
+        diff_res = _run_git(root, ["diff", "--no-ext-diff", "--name-only", f"{base}...HEAD"])
+        if diff_res.returncode == 0:
+            branch_files = sorted({normalize_rel_path(line) for line in diff_res.stdout.splitlines() if normalize_rel_path(line)})
+            branch_diff_used = True
+        elif not status["has_changes"]:
+            raise RuntimeError(f"git diff {base}...HEAD failed: {(diff_res.stderr or diff_res.stdout).strip()}")
+
+    changed = sorted(set(branch_files) | set(worktree_files))
+    if branch_diff_used and status["has_changes"]:
+        diff_base = f"{base}...HEAD+worktree"
+    elif branch_diff_used:
+        diff_base = f"{base}...HEAD"
+    elif status["has_changes"]:
+        diff_base = "HEAD+worktree"
+    elif worktree_only:
+        diff_base = "worktree-only"
+    else:
+        diff_base = f"{base}...HEAD"
+
     return {
         "branch": branch,
-        "diffBase": f"{base}...HEAD",
-        "hasWorktreeChanges": False,
-        "hasStaged": False,
+        "diffBase": diff_base,
+        "hasWorktreeChanges": bool(status["has_changes"]),
+        "hasStaged": bool(status["has_staged"]),
         "changedFiles": changed,
     }
 
@@ -354,7 +388,7 @@ def _read_fresh_shot_manifest(
     if not snapshot_dir:
         return None
     shot_passed = any(
-        item.get("id") in {"snapshot", "verify-sh"} and item.get("status") == "PASS"
+        item.get("id") == "snapshot" and item.get("status") == "PASS"
         for item in step_results
     )
     if not shot_passed:
@@ -371,12 +405,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default=None)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--worktree-only", action="store_true")
     parser.add_argument("--snapshot", default=None)
     parser.add_argument("--lang", choices=("zh", "en", "both"), default="zh")
     parser.add_argument("--snapshot-transparent", action="store_true")
     opts = parser.parse_args(argv)
 
-    git_info = collect_git_changes(DEFAULT_ROOT, opts.base)
+    git_info = collect_git_changes(DEFAULT_ROOT, opts.base, worktree_only=opts.worktree_only)
     plan = plan_verification(
         changed_files=git_info["changedFiles"],  # type: ignore[arg-type]
         mode=opts.mode,
