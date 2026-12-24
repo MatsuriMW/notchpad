@@ -440,6 +440,13 @@ def check_build_and_hygiene(root: Path, violations: list[Violation]) -> None:
                 1,
                 "build.sh must pass --norsrc to ditto to omit AppleDouble metadata files",
             ))
+        if "ditto" in content and "COPYFILE_DISABLE=1" not in content:
+            violations.append(Violation(
+                "build-and-hygiene",
+                "build.sh",
+                1,
+                "build.sh must set COPYFILE_DISABLE=1 before ditto to omit macOS AppleDouble files",
+            ))
 
     if (root / ".git").exists():
         proc = subprocess.run(
@@ -481,6 +488,12 @@ def check_repo(root: Path) -> list[Violation]:
         raw = path.read_text(encoding="utf-8")
         code, _ = strip_swift_comments(raw)
         check_legacy_neon(root, path, code, violations)
+
+    presets_dir = root / "Resources" / "presets"
+    if presets_dir.is_dir():
+        for path in sorted(presets_dir.glob("*.json")):
+            raw = path.read_text(encoding="utf-8")
+            check_legacy_neon(root, path, raw, violations)
 
     check_build_and_hygiene(root, violations)
     return violations
