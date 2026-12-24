@@ -40,6 +40,7 @@ EDITING_ASSIGN_RE = re.compile(r"\.editing\s*=(?!=)")
 
 MAX_UI_LINES = 560
 MAX_STATE_LINES = 350
+MAX_CORE_LINES = 600
 
 
 @dataclass(frozen=True)
@@ -231,7 +232,7 @@ def check_reasoned_suppressions(rel: str, comments: list[LineComment], violation
                 ))
 
 
-def check_core_file(root: Path, path: Path, code: str, comments: list[LineComment], violations: list[Violation]) -> None:
+def check_core_file(root: Path, path: Path, code: str, raw: str, comments: list[LineComment], violations: list[Violation]) -> None:
     rel = rel_posix(root, path)
     allowed = allowed_rules_by_line(comments)
 
@@ -277,6 +278,16 @@ def check_core_file(root: Path, path: Path, code: str, comments: list[LineCommen
                         ln,
                         f"use ShellRunner.run(...) instead of direct {label}",
                     ))
+
+    # 11. file-size-guard inside Core
+    line_count = len(raw.splitlines())
+    if line_count > MAX_CORE_LINES:
+        violations.append(Violation(
+            "file-size-guard",
+            rel,
+            line_count,
+            f"core file has {line_count} lines (limit {MAX_CORE_LINES}); split shared primitives or helpers",
+        ))
 
 
 def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[LineComment], violations: list[Violation]) -> None:
@@ -474,7 +485,7 @@ def check_repo(root: Path) -> list[Violation]:
         raw = path.read_text(encoding="utf-8")
         code, comments = strip_swift_comments(raw)
         check_reasoned_suppressions(rel_posix(root, path), comments, violations)
-        check_core_file(root, path, code, comments, violations)
+        check_core_file(root, path, code, raw, comments, violations)
         check_legacy_neon(root, path, code, violations)
 
     for path in iter_swift_files(sources / "NotchPad"):

@@ -150,6 +150,28 @@ extension AppModel {
         Task { await calendar.connect() }
     }
 
+    func setPipelineFile(at rawIndex: Int, path: String?) {
+        guard config.tabs.indices.contains(rawIndex), config.tabs[rawIndex].type == .pipeline else { return }
+        var updated = config
+        if let path {
+            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                updated.tabs[rawIndex].file = nil
+            } else {
+                let expanded = NSString(string: trimmed).expandingTildeInPath
+                let home = FileManager.default.homeDirectoryForCurrentUser.path
+                if expanded.hasPrefix(home + "/") {
+                    updated.tabs[rawIndex].file = "~" + String(expanded.dropFirst(home.count))
+                } else {
+                    updated.tabs[rawIndex].file = expanded
+                }
+            }
+        } else {
+            updated.tabs[rawIndex].file = nil
+        }
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
     // MARK: 配置文件读写与语言切换
 
     func reloadConfigIfChanged(force: Bool = false) {
@@ -253,6 +275,9 @@ extension AppModel {
             }
         }
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
+        for spec in visibleTabs where spec.type == .pipeline {
+            refreshPipelineFile(for: spec, force: true)
+        }
         if config.panel != oldPanel { panelChanged() }
         if config.hotkey != oldHotkey { hotKeyChanged() }
     }

@@ -4,9 +4,14 @@ import SwiftUI
 import NotchPadCore
 #endif
 
+enum GitHubFilter: String, CaseIterable {
+    case all, attention, pr, issue, handledToday
+}
+
 /// GitHub PR & Issue 领域状态：带本地磁盘快照缓存（启动秒显）和定时静默刷新。
 @MainActor
 final class GitHubState: ObservableObject {
+    @Published var filter: GitHubFilter = .all
     @Published var items: [GitHubItem] = []
     @Published private(set) var viewerLogin: String = ""
     @Published private(set) var trackedRepoCount: Int = 0
@@ -44,7 +49,9 @@ final class GitHubState: ObservableObject {
                 trackedRepoCount = cached.value.scope == initialConfig.scope
                     ? (cached.value.trackedRepoCount ?? (initialConfig.scope == .repos ? initialConfig.activeExtraRepoRefs.count : 0))
                     : (initialConfig.scope == .repos ? initialConfig.activeExtraRepoRefs.count : 0)
-                let valid = GitHubGraphQL.filterItems(cached.value.items, config: initialConfig)
+                let valid = GitHubGraphQL.pruneStaleClosedPRs(
+                    GitHubGraphQL.filterItems(cached.value.items, config: initialConfig)
+                )
                 if !valid.isEmpty || (initialConfig.scope == .account && cached.value.scope == .account) {
                     items = valid
                     updatedAt = cached.savedAt
@@ -125,9 +132,17 @@ final class GitHubState: ObservableObject {
             switch result {
             case .success(let fetched):
                 let now = Date()
-                self.cache?.save(fetched, at: now)
+                let prunedItems = GitHubGraphQL.pruneStaleClosedPRs(fetched.items, referenceDate: now)
+                let prunedResult = GitHubFetchResult(
+                    items: prunedItems,
+                    viewerLogin: fetched.viewerLogin,
+                    partialWarnings: fetched.partialWarnings,
+                    trackedRepoCount: fetched.trackedRepoCount,
+                    scope: fetched.scope
+                )
+                self.cache?.save(prunedResult, at: now)
                 withAnimation(.easeOut(duration: 0.2)) {
-                    self.items = fetched.items
+                    self.items = prunedItems
                     self.viewerLogin = fetched.viewerLogin
                     self.trackedRepoCount = fetched.trackedRepoCount
                         ?? (track.scope == .repos ? track.activeExtraRepoRefs.count : 0)

@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 struct PinnedCard: View {
     let model: AppModel

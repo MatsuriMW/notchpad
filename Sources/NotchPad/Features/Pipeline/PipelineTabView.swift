@@ -15,6 +15,21 @@ struct PipelineView: View {
     private var showDone: Bool { spec.showDone ?? true }
 
     var body: some View {
+        if let filePath = spec.resolvedPipelineFilePath(obsidian: model.config.obsidian) {
+            FilePipelineView(
+                model: model,
+                store: model.pipelineFiles,
+                spec: spec,
+                filePath: filePath,
+                index: index
+            )
+        } else {
+            remindersBody
+        }
+    }
+
+    @ViewBuilder
+    private var remindersBody: some View {
         let accent = model.accent(index)
         VStack(spacing: 8) {
             InputShell {

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 /// `--demo`：只在内存里的示例数据，不碰提醒事项、备忘录、Obsidian 和 GitHub。
 enum DemoData {

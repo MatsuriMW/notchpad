@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 内置设置面板：调整模块顺序与显示开关、全局唤醒快捷键、Obsidian 日记设置、日历追踪分类及通用偏好。
+/// 内置设置面板：按「模块 / 录入与日记 / 同步 / 通用」分段导航，避免卡片纵向堆叠超过面板高度。
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var calendar: CalendarState
@@ -14,7 +14,7 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 11.5, weight: .semibold))
@@ -23,7 +23,33 @@ struct SettingsView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
                 }
-                Spacer()
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 4) {
+                    ForEach(SettingsSection.allCases, id: \.self) { section in
+                        let on = model.settingsSection == section
+                        Button {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                model.settingsSection = section
+                            }
+                        } label: {
+                            Text(sectionTitle(section))
+                                .font(.system(size: 11, weight: on ? .semibold : .regular))
+                                .foregroundStyle(on ? Color.black : Theme.dim)
+                                .lineLimit(1)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(on ? Theme.cyan : Theme.field))
+                                .fixedSize()
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Spacer(minLength: 6)
+
                 Button { model.showingSettings = false } label: {
                     Text(L.s("完成", "Done"))
                         .font(.system(size: 11, weight: .semibold))
@@ -39,13 +65,20 @@ struct SettingsView: View {
 
             ScrollView {
                 VStack(spacing: 10) {
-                    SettingsModulesCard(model: model, github: github)
-                    SettingsCaptureCard(model: model)
-                    SettingsCalendarCard(model: model, calendar: calendar)
-                    if model.githubRawTabIndex != nil {
-                        SettingsGitHubCard(model: model, github: github)
+                    switch model.settingsSection {
+                    case .modules:
+                        SettingsModulesCard(model: model, github: github)
+                        SettingsPipelineCard(model: model)
+                    case .capture:
+                        SettingsCaptureCard(model: model)
+                    case .sync:
+                        SettingsCalendarCard(model: model, calendar: calendar)
+                        if model.githubRawTabIndex != nil {
+                            SettingsGitHubCard(model: model, github: github)
+                        }
+                    case .general:
+                        SettingsGeneralCard(model: model)
                     }
-                    SettingsGeneralCard(model: model)
                 }
                 .padding(.bottom, 4)
             }
@@ -55,6 +88,15 @@ struct SettingsView: View {
             if model.calendarRawTabIndex != nil && calendar.state == .idle {
                 Task { await calendar.connect() }
             }
+        }
+    }
+
+    private func sectionTitle(_ section: SettingsSection) -> String {
+        switch section {
+        case .modules: return L.s("模块", "Modules")
+        case .capture: return L.s("录入与日记", "Capture")
+        case .sync: return L.s("同步", "Sync")
+        case .general: return L.s("通用", "General")
         }
     }
 }

@@ -143,6 +143,10 @@ struct SettingsModulesCard: View {
                 ?? (model.config.obsidian != nil ? L.s("Obsidian 日记", "Obsidian diary") : L.s("未配置列表", "No list"))
         case .pipeline:
             let n = tab.stages?.count ?? 0
+            if let bound = tab.boundFile {
+                let name = (bound as NSString).lastPathComponent
+                return L.s("\(name) · \(n) 个阶段", "\(name) · \(n) stages")
+            }
             return L.s("\(n) 个阶段", "\(n) stages")
         case .sections:
             let n = tab.sections?.count ?? 0

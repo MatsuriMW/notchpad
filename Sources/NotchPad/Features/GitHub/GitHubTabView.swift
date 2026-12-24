@@ -3,13 +3,9 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-// MARK: - PR & Issue Tab：待处理快捷视图、按仓库筛选与可折叠分组
+// MARK: - PR & Issue Tab：待处理快捷视图、今天处理完的 PR、按仓库筛选与可折叠分组
 
 struct GitHubTabView: View {
-    enum Filter: String, CaseIterable {
-        case all, attention, pr, issue
-    }
-
     private static let groupPrefKey = "githubGroupByRepo"
 
     let model: AppModel
@@ -17,11 +13,12 @@ struct GitHubTabView: View {
     let spec: TabSpec
     let index: Int
 
-    @State private var filter: Filter = .all
     @State private var hideBots: Bool
     @State private var groupByRepo: Bool
     @State private var selectedRepo: String?
     @State private var collapsedRepos: Set<String> = []
+
+    private var filter: GitHubFilter { github.filter }
 
     init(model: AppModel, github: GitHubState, spec: TabSpec, index: Int) {
         self.model = model
@@ -37,12 +34,21 @@ struct GitHubTabView: View {
         hideBots ? github.items.filter { !$0.isBot } : github.items
     }
 
+    private var openBase: [GitHubItem] {
+        GitHubGraphQL.openItems(visibleBase)
+    }
+
+    private var handledTodayBase: [GitHubItem] {
+        GitHubGraphQL.handledPRsToday(visibleBase, dayBoundary: model.diaryDayBoundary)
+    }
+
     private var scopedByFilter: [GitHubItem] {
         switch filter {
-        case .all: return visibleBase
-        case .attention: return visibleBase.filter(\.needsAttention)
-        case .pr: return visibleBase.filter { $0.kind == .pr }
-        case .issue: return visibleBase.filter { $0.kind == .issue }
+        case .all: return openBase
+        case .attention: return openBase.filter(\.needsAttention)
+        case .pr: return openBase.filter { $0.kind == .pr }
+        case .issue: return openBase.filter { $0.kind == .issue }
+        case .handledToday: return handledTodayBase
         }
     }
 
@@ -56,28 +62,43 @@ struct GitHubTabView: View {
         let track = spec.resolvedGitHubConfig
         let isAccountMode = track.scope == .account
         let configuredRepos = track.activeExtraRepoRefs.map(\.fullName)
-        let attentionCount = visibleBase.filter(\.needsAttention).count
-        let prCount = visibleBase.filter { $0.kind == .pr }.count
-        let issueCount = visibleBase.filter { $0.kind == .issue }.count
-        let allRepoGroups = GitHubGraphQL.groupByRepo(visibleBase, configuredRepos: configuredRepos)
+        let openItems = openBase
+        let handledToday = handledTodayBase
+        let attentionCount = openItems.filter(\.needsAttention).count
+        let prCount = openItems.filter { $0.kind == .pr }.count
+        let issueCount = openItems.filter { $0.kind == .issue }.count
+        let activeScopeItems = (filter == .handledToday) ? handledToday : openItems
+        let allRepoGroups = GitHubGraphQL.groupByRepo(activeScopeItems, configuredRepos: configuredRepos)
+        let openRepoGroups = GitHubGraphQL.groupByRepo(openItems, configuredRepos: configuredRepos)
         let displayGroups = GitHubGraphQL.groupByRepo(filtered, configuredRepos: configuredRepos)
-        let trackedRepoCount = isAccountMode ? max(github.trackedRepoCount, allRepoGroups.count) : configuredRepos.count
-        let emptyRepoCount = max(0, trackedRepoCount - allRepoGroups.count)
+        let trackedRepoCount = isAccountMode ? max(github.trackedRepoCount, openRepoGroups.count) : configuredRepos.count
+        let emptyRepoCount = max(0, trackedRepoCount - openRepoGroups.count)
 
         VStack(spacing: 7) {
             HStack(spacing: 5) {
-                pill(title: L.s("全部", "All"), count: visibleBase.count, on: filter == .all, accent: accent) { filter = .all }
-                pill(
-                    title: L.s("待处理", "Attention"),
-                    count: attentionCount,
-                    on: filter == .attention,
-                    accent: Theme.amber,
-                    showDot: attentionCount > 0 && filter != .attention
-                ) { filter = .attention }
-                pill(title: "PR", count: prCount, on: filter == .pr, accent: accent) { filter = .pr }
-                pill(title: "Issue", count: issueCount, on: filter == .issue, accent: accent) { filter = .issue }
+                ScrollView(.horizontal) {
+                    HStack(spacing: 5) {
+                        pill(title: L.s("全部", "All"), count: openItems.count, on: filter == .all, accent: accent) { github.filter = .all }
+                        pill(
+                            title: L.s("待处理", "Attention"),
+                            count: attentionCount,
+                            on: filter == .attention,
+                            accent: Theme.amber,
+                            showDot: attentionCount > 0 && filter != .attention
+                        ) { github.filter = .attention }
+                        pill(title: "PR", count: prCount, on: filter == .pr, accent: accent) { github.filter = .pr }
+                        pill(title: "Issue", count: issueCount, on: filter == .issue, accent: accent) { github.filter = .issue }
+                        pill(
+                            title: L.s("今天处理完的 PR", "Done Today"),
+                            count: handledToday.count,
+                            on: filter == .handledToday,
+                            accent: Theme.green
+                        ) { github.filter = .handledToday }
+                    }
+                }
+                .scrollIndicators(.never)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 toggleChip(
                     title: L.s("按仓库", "Group"),
@@ -99,6 +120,8 @@ struct GitHubTabView: View {
                         .font(.system(size: 10.5))
                         .foregroundStyle(Theme.faint)
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
                 }
 
                 Button { github.refresh(spec: spec, force: true) } label: {
@@ -213,6 +236,14 @@ struct GitHubTabView: View {
     }
 
     private func emptyHint(repoCount: Int, isAccountMode: Bool) -> String {
+        if filter == .handledToday {
+            let boundary = model.diaryDayBoundary
+            if boundary.isCustom {
+                return L.s("今天（\(boundary.formatted) 起）还没有已合并或已关闭的 PR。",
+                           "No merged or closed PRs since \(boundary.formatted) today.")
+            }
+            return L.s("今天还没有已合并或已关闭的 PR。", "No merged or closed PRs today.")
+        }
         if filter == .attention {
             return L.s("当前没有需要立即处理的 PR（外部 PR / 待审 / 冲突 / CI 失败）。",
                        "No PRs currently need attention (external / review / conflict / failing CI).")
@@ -290,6 +321,7 @@ struct GitHubTabView: View {
                     Circle().fill(Theme.amber).frame(width: 5, height: 5)
                 }
                 Text(title)
+                    .lineLimit(1)
                 Text("\(count)")
                     .monospacedDigit()
                     .foregroundStyle(on ? Color.black.opacity(0.75) : (showDot ? Theme.amber : Theme.dim.opacity(0.75)))
@@ -299,6 +331,7 @@ struct GitHubTabView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(on ? accent : Theme.field))
+            .fixedSize()
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -309,9 +342,11 @@ struct GitHubTabView: View {
             Text(title)
                 .font(.system(size: 10.5, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? Color.black : Theme.dim)
+                .lineLimit(1)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(Capsule().fill(on ? Theme.dim : Theme.field))
+                .fixedSize()
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -367,172 +402,5 @@ struct GitHubTabView: View {
         let hr = min / 60
         if hr < 24 { return L.s("\(hr)h 前", "\(hr)h") }
         return L.s("\(hr / 24)d 前", "\(hr / 24)d")
-    }
-}
-
-struct GitHubItemRow: View {
-    let item: GitHubItem
-    let accent: Color
-    var showRepoPrefix = true
-    var viewerLogin = ""
-    let onOpen: () -> Void
-
-    @State private var hover = false
-
-    private var highlightAttention: Bool {
-        item.isExternalHumanPR || item.hasFailingCI || item.hasMergeConflict || (item.kind == .pr && !item.isBot && item.reviewDecision == .changesRequested)
-    }
-
-    private var badgeColor: Color {
-        if item.hasFailingCI || item.hasMergeConflict || item.reviewDecision == .changesRequested {
-            return Theme.pink
-        }
-        return Theme.amber
-    }
-
-    var body: some View {
-        Button(action: onOpen) {
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: item.kind == .pr ? "arrow.triangle.pull" : "circle.inset.filled")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(item.kind == .pr ? (item.isDraft ? Theme.dim : (item.hasFailingCI || item.hasMergeConflict ? Theme.pink : Theme.green)) : accent)
-                    .frame(width: 16)
-                    .padding(.top, 2)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        if item.isExternalHumanPR {
-                            Text(L.s("外部 PR", "External"))
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(Color.black)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(Theme.amber))
-                        } else if item.isBot {
-                            Text("bot")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(Theme.dim)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(Theme.field))
-                        }
-                        if item.isDraft {
-                            Text("Draft")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(Theme.faint)
-                        }
-                        Text(item.title)
-                            .font(.system(size: 12.5, weight: highlightAttention ? .medium : .regular))
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-
-                    HStack(spacing: 6) {
-                        Text(showRepoPrefix ? "\(item.displayRepo(viewerLogin: viewerLogin)) #\(item.number)" : "#\(item.number)")
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(accent.opacity(0.85))
-                        Text("@\(item.author)")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(Theme.dim)
-
-                        if item.kind == .pr {
-                            ciBadge
-                            if item.hasMergeConflict {
-                                statusTag(L.s("冲突", "Conflict"), color: Theme.pink)
-                            }
-                            reviewBadge
-                        }
-
-                        ForEach(Array(item.labels.prefix(2)), id: \.self) { label in
-                            Text(label)
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(Theme.dim)
-                                .lineLimit(1)
-                                .padding(.horizontal, 4.5)
-                                .padding(.vertical, 0.5)
-                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.field))
-                        }
-
-                        if item.commentCount > 0 {
-                            HStack(spacing: 2) {
-                                Image(systemName: "bubble.right")
-                                    .font(.system(size: 9))
-                                Text("\(item.commentCount)")
-                                    .monospacedDigit()
-                            }
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.faint)
-                        }
-
-                        Spacer(minLength: 4)
-                        Text(updatedLabel(item.updatedAt))
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.faint)
-                            .monospacedDigit()
-                    }
-                }
-            }
-            .padding(.vertical, 5.5)
-            .padding(.horizontal, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(hover ? Theme.hover : (highlightAttention ? badgeColor.opacity(0.05) : .clear))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(badgeColor.opacity(highlightAttention ? 0.22 : 0), lineWidth: 1)
-                    )
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(RightClickAction(action: onOpen))
-        .onHover { hover = $0 }
-        .help("\(item.url)\n\(L.s("左键或右键直达原链接", "Click or right-click to open on GitHub"))")
-    }
-
-    @ViewBuilder
-    private var ciBadge: some View {
-        switch item.ciState {
-        case .failure:
-            statusTag(L.s("CI 失败", "CI failed"), color: Theme.pink)
-        case .pending:
-            Circle().fill(Theme.amber).frame(width: 6, height: 6)
-        case .success:
-            Circle().fill(Theme.green).frame(width: 6, height: 6)
-        case .neutral:
-            EmptyView()
-        }
-    }
-
-    @ViewBuilder
-    private var reviewBadge: some View {
-        if item.isDraft {
-            EmptyView()
-        } else if item.reviewDecision == .changesRequested {
-            statusTag(L.s("需修改", "Changes req."), color: Theme.pink)
-        } else if item.reviewRequestedForViewer || item.reviewDecision == .reviewRequired {
-            statusTag(L.s("待审", "Needs review"), color: Theme.amber)
-        } else if item.reviewDecision == .approved {
-            statusTag(L.s("已批准", "Approved"), color: Theme.green, soft: true)
-        }
-    }
-
-    private func statusTag(_ text: String, color: Color, soft: Bool = false) -> some View {
-        Text(text)
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(soft ? color.opacity(0.85) : color)
-            .padding(.horizontal, 4.5)
-            .padding(.vertical, 0.5)
-            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(color.opacity(soft ? 0.10 : 0.15)))
-            .lineLimit(1)
-    }
-
-    private func updatedLabel(_ date: Date) -> String {
-        let sec = Int(max(0, Date().timeIntervalSince(date)))
-        if sec < 3600 { return "\(max(1, sec / 60))m" }
-        let hr = sec / 3600
-        if hr < 24 { return "\(hr)h" }
-        return "\(hr / 24)d"
     }
 }
