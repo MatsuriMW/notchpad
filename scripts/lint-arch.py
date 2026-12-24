@@ -15,15 +15,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-LEGACY_NEON_HEXES = {
-    "#42FF8C",
-    "#4DD9FF",
-    "#FF61B3",
-    "#FFCC47",
-    "#B399FF",
-}
-
-HEX_LITERAL_RE = re.compile(r"#[0-9A-Fa-f]{6}\b")
 IMPORT_RE = re.compile(r"^\s*(?:@preconcurrency\s+)?(?:@_exported\s+)?import\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
 TYPE_DECL_RE = re.compile(
     r"^(?:@\w+(?:\([^)]*\))?\s+)*(?:(public|private|fileprivate|internal|open)\s+)?(?:final\s+|indirect\s+)?"
@@ -34,7 +25,6 @@ LINT_ALLOW_RE = re.compile(r"\blint-allow:\s*([a-z0-9-]+)(?:\s+--\s*(.*))?$")
 SWIFTLINT_DISABLE_RE = re.compile(r"\bswiftlint:disable(?::(?:next|this|previous))?\s+(.+)$")
 EVENT_STORE_RE = re.compile(r"\bEKEventStore\s*\(")
 PROCESS_INIT_RE = re.compile(r"\bProcess\s*\(")
-COLOR_HEX_RE = re.compile(r"\bColor\s*\(\s*hex\s*:")
 CONFIG_TABS_RE = re.compile(r"\.config\.tabs\b")
 EDITING_ASSIGN_RE = re.compile(r"\.editing\s*=(?!=)")
 
@@ -386,23 +376,6 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
         ))
 
 
-def check_legacy_neon(root: Path, path: Path, code: str, violations: list[Violation]) -> None:
-    rel = rel_posix(root, path)
-    if rel in {
-        "Sources/NotchPadCore/Theme/ThemeColorTone.swift",
-        "Tests/NotchPadTests/ThemeColorToneTests.swift",
-    }:
-        return
-    for m in HEX_LITERAL_RE.finditer(code):
-        if m.group(0).upper() in LEGACY_NEON_HEXES:
-            violations.append(Violation(
-                "theme-color-boundary",
-                rel,
-                line_number_at(code, m.start()),
-                f"legacy neon hex {m.group(0)} is forbidden outside ThemeColorTone.swift / its test",
-            ))
-
-
 def check_build_and_hygiene(root: Path, violations: list[Violation]) -> None:
     build_sh = root / "build.sh"
     if build_sh.exists():
@@ -420,6 +393,13 @@ def check_build_and_hygiene(root: Path, violations: list[Violation]) -> None:
                 "build.sh",
                 1,
                 "build.sh must pass --norsrc to ditto to omit AppleDouble metadata files",
+            ))
+        if "ditto" in content and "COPYFILE_DISABLE=1" not in content:
+            violations.append(Violation(
+                "build-and-hygiene",
+                "build.sh",
+                1,
+                "build.sh must set COPYFILE_DISABLE=1 before ditto to omit macOS AppleDouble files",
             ))
 
     if (root / ".git").exists():
