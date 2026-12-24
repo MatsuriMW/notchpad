@@ -50,7 +50,7 @@ Run the unified gate before marking a PR ready:
 ./scripts/verify.sh
 ```
 
-It runs `test-lint-arch.py`, `lint-arch.py`, `swift test`, `./build.sh`, and verifies `build/NotchPad.app/Contents/Resources/LICENSE`.
+It runs `test-lint-arch.py`, `test-verify-loop.py`, `lint-arch.py`, `swift test`, `./build.sh`, and verifies `build/NotchPad.app/Contents/Resources/LICENSE`.
 
 For UI changes, pass `--snapshot` to capture and inspect demo screenshots:
 

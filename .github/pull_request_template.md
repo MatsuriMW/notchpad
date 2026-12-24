@@ -22,7 +22,7 @@
 
 ## Verification
 
-- [ ] `./scripts/verify.sh` (`test-lint-arch.py`, `lint-arch.py`, `swift test`, `./build.sh`)
+- [ ] `./scripts/verify.sh` (`test-lint-arch.py`, `test-verify-loop.py`, `lint-arch.py`, `swift test`, `./build.sh`)
 - [ ] Demo snapshot checked via `--snapshot` (if UI changed)
 
 ## Notes
