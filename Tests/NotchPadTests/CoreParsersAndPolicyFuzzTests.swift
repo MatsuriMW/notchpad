@@ -254,9 +254,10 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
             for link in extracted {
                 XCTAssertTrue(link.raw.hasPrefix("[["), "Invalid link prefix \(link.raw) seed=\(seed) iter=\(iter)")
                 XCTAssertTrue(link.raw.hasSuffix("]]"), "Invalid link suffix \(link.raw) seed=\(seed) iter=\(iter)")
-                XCTAssertFalse(link.raw.contains("\n"), "Link contains LF \(link.raw) seed=\(seed) iter=\(iter)")
-                XCTAssertFalse(link.raw.contains("\r"), "Link contains CR \(link.raw) seed=\(seed) iter=\(iter)")
-                XCTAssertFalse(link.raw.contains("\r\n"), "Link contains CRLF \(link.raw) seed=\(seed) iter=\(iter)")
+                XCTAssertFalse(
+                    link.raw.unicodeScalars.contains(where: { $0 == "\n" || $0 == "\r" }),
+                    "Link contains newline \(link.raw) seed=\(seed) iter=\(iter)"
+                )
                 XCTAssertTrue(input.contains(link.raw), "Extracted link missing from input seed=\(seed) iter=\(iter)")
                 XCTAssertTrue(
                     !link.target.isEmpty || link.heading != nil,
