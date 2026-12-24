@@ -5,11 +5,17 @@ cd "$(dirname "$0")/.."
 FAST_MODE=0
 SNAPSHOT_DIR=""
 SNAPSHOT_TRANSPARENT=0
+SNAPSHOT_ONLY=0
+SNAPSHOT_LANG="zh"
 
 while (( $# > 0 )); do
   case "$1" in
     --fast)
       FAST_MODE=1
+      shift
+      ;;
+    --snapshot-only)
+      SNAPSHOT_ONLY=1
       shift
       ;;
     --snapshot)
@@ -25,6 +31,15 @@ while (( $# > 0 )); do
       SNAPSHOT_TRANSPARENT=1
       shift
       ;;
+    --lang)
+      if (( $# >= 2 )) && [[ "$2" != --* ]]; then
+        SNAPSHOT_LANG="$2"
+        shift 2
+      else
+        echo "Missing value for --lang (expected zh|en|both)" >&2
+        exit 1
+      fi
+      ;;
     *)
       echo "Unknown option: $1" >&2
       exit 1
@@ -32,39 +47,61 @@ while (( $# > 0 )); do
   esac
 done
 
-echo "▶ Running architecture lint self-tests…"
-python3 scripts/test-lint-arch.py
+case "$SNAPSHOT_LANG" in
+  zh|en|both) ;;
+  *)
+    echo "Invalid --lang value: $SNAPSHOT_LANG (expected zh|en|both)" >&2
+    exit 1
+    ;;
+esac
 
-echo "▶ Running verify-loop self-tests…"
-python3 scripts/test-verify-loop.py
+if (( SNAPSHOT_ONLY == 0 )); then
+  echo "▶ Running architecture lint self-tests…"
+  python3 scripts/test-lint-arch.py
 
-echo "▶ Running architecture lint…"
-python3 scripts/lint-arch.py
+  echo "▶ Running verify-loop self-tests…"
+  python3 scripts/test-verify-loop.py
 
-echo "▶ Running unit tests…"
-swift test
+  echo "▶ Running architecture lint…"
+  python3 scripts/lint-arch.py
 
-if (( FAST_MODE == 1 )); then
-  echo "✓ Fast verification gates passed (skipped build.sh)."
-  exit 0
+  echo "▶ Running unit tests…"
+  swift test
+
+  if (( FAST_MODE == 1 )); then
+    echo "✓ Fast verification gates passed (skipped build.sh)."
+    exit 0
+  fi
+
+  echo "▶ Building app bundle…"
+  ./build.sh
+
+  echo "▶ Verifying bundle integrity…"
+  test -x build/NotchPad.app/Contents/MacOS/NotchPad
+  test -f build/NotchPad.app/Contents/Resources/LICENSE
+elif [[ -z "$SNAPSHOT_DIR" ]]; then
+  SNAPSHOT_DIR="/tmp/notchpad-verify-snap"
 fi
 
-echo "▶ Building app bundle…"
-./build.sh
-
-echo "▶ Verifying bundle integrity…"
-test -x build/NotchPad.app/Contents/MacOS/NotchPad
-test -f build/NotchPad.app/Contents/Resources/LICENSE
-
 if [[ -n "$SNAPSHOT_DIR" ]]; then
-  mkdir -p "$SNAPSHOT_DIR"
-  echo "▶ Capturing demo snapshots to $SNAPSHOT_DIR…"
-  BEFORE_SNAP=$(python3 -c 'import json, pathlib, sys; d=pathlib.Path(sys.argv[1]); print(json.dumps({p.name: p.stat().st_mtime_ns for p in sorted(d.glob("*.png"))}))' "$SNAPSHOT_DIR")
-  SNAP_ARGS=(--demo --preset personal --lang zh --snapshot "$SNAPSHOT_DIR")
-  if (( SNAPSHOT_TRANSPARENT == 1 )); then
-    SNAP_ARGS+=(--snapshot-transparent)
+  if [[ ! -x build/NotchPad.app/Contents/MacOS/NotchPad ]]; then
+    echo "build/NotchPad.app missing; run ./build.sh first." >&2
+    exit 1
   fi
-  build/NotchPad.app/Contents/MacOS/NotchPad "${SNAP_ARGS[@]}"
+  mkdir -p "$SNAPSHOT_DIR"
+  echo "▶ Capturing demo snapshots ($SNAPSHOT_LANG) to $SNAPSHOT_DIR…"
+  BEFORE_SNAP=$(python3 -c 'import json, pathlib, sys; d=pathlib.Path(sys.argv[1]); print(json.dumps({p.name: p.stat().st_mtime_ns for p in sorted(d.glob("*.png"))}))' "$SNAPSHOT_DIR")
+  LANGS=("$SNAPSHOT_LANG")
+  if [[ "$SNAPSHOT_LANG" == "both" ]]; then
+    LANGS=(zh en)
+  fi
+  for lang in "${LANGS[@]}"; do
+    SNAP_ARGS=(--demo --preset personal --lang "$lang" --snapshot "$SNAPSHOT_DIR")
+    if (( SNAPSHOT_TRANSPARENT == 1 )); then
+      SNAP_ARGS+=(--snapshot-transparent)
+    fi
+    build/NotchPad.app/Contents/MacOS/NotchPad "${SNAP_ARGS[@]}"
+  done
   python3 - "$SNAPSHOT_DIR" "$BEFORE_SNAP" <<'PY'
 from datetime import datetime, timezone
 import json

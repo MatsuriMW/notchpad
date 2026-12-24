@@ -5,9 +5,9 @@ description: NotchPad 施工交付默认闭环（可修可复测）。凡修改 
 
 # Verify Closed Loop (`notchpad`)
 
-施工交付默认闭环（可修可复测），由 [scripts/verify-loop.py](../../../scripts/verify-loop.py) 轻量封装既有的 `scripts/verify.sh`。
+施工交付默认闭环（可修可复测），由 [scripts/verify-loop.py](../../../scripts/verify-loop.py) 编排原子化、独立计时的验证步骤；`scripts/verify.sh` 保持 CI 100% 兼容并支持 `--snapshot-only` 与 `--lang zh|en|both`。
 
-## 1. 内循环：按改动自动路由快验
+## 1. 内循环：极速快验（~4 秒）
 
 ```sh
 python3 scripts/verify-loop.py --mode fast
@@ -19,18 +19,21 @@ python3 scripts/verify-loop.py --mode fast
 python3 scripts/verify-loop.py --mode fast --dry-run --json
 ```
 
-- 仅改 `Sources/NotchPadCore/**` 或 `Tests/**` → 自动走 `./scripts/verify.sh --fast`（跳过 `./build.sh`）。
-- 改动 `Sources/NotchPad/**`、`build.sh` 或资源 → 自动走完整 `./scripts/verify.sh`（覆盖 SPM 与单模块 `swiftc` 双构建模式）。
+- 改动 `Sources/NotchPadCore/**`、`Tests/**` 或常规 `Sources/NotchPad/**` → 执行原子步骤 `test-lint-arch` + `test-verify-loop` + `lint-arch` + `swift-test`（跳过耗时 ~45s 的 `build.sh`，但仍准确输出 `visual_inspect_required` 与 `dual_build_required` 标志）。
+- 改动 `build.sh`、`Package.swift`、`Info.plist` 或 `Resources/**` → 即便在 `fast` 模式也自动补跑 `build-app`。
+- 在 `fast` 模式显式传入 `--snapshot <dir>` → 自动补跑 `build-app` + `snapshot`，不会静默跳过。
+- 失败时自动剥除 ANSI/OSC-8 转义码并过滤 `SwiftCompile` / `Build failed` 包装行，直接输出 `topErrors`（前 3–5 条真实诊断行），日志合并 stderr/stdout 保留真实时序，并在临时目录自动清理只保留最近 10 次记录。
+- 若当前位于 `main`/`master` 且工作区有未提交改动，会输出 `WARN` 提醒并写入 `flags.dirty_on_default_branch`。
 
 ## 2. 视觉必检协议（UI / Theme 改动）
 
 当 `flags.visual_inspect_required === true`：
 
 ```sh
-python3 scripts/verify-loop.py --mode full --snapshot /tmp/notchpad-snap
+python3 scripts/verify-loop.py --mode full --snapshot /tmp/notchpad-snap --lang both
 ```
 
-仅读取 `/tmp/notchpad-snap/last-run-shots.json` 中列出的本轮新生成 PNG 进行目视检查，**严禁**误读目录内残留的历史旧图。
+支持透传 `--snapshot-transparent` 与 `--lang zh|en|both`。仅读取 `/tmp/notchpad-snap/last-run-shots.json` 中列出的本轮新生成 PNG 进行目视检查（涵盖 `zh`/`en` 各 tab、`github-handled` 子视图、`pipeline-file` 绑定态及 `settings` 模块/录入分段），**严禁**误读目录内残留的历史旧图。
 
 ## 3. 交卷前全量门禁与仓库红线
 

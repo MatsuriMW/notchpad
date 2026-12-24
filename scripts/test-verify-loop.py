@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -40,45 +41,109 @@ class VerifyLoopTests(unittest.TestCase):
             ],
         )
 
-    def test_core_changes_use_fast_path_without_app_bundle(self) -> None:
-        plan = verify_loop.plan_verification(
+    def test_extract_top_errors_strips_ansi_and_skips_wrappers(self) -> None:
+        sample = "\n".join([
+            "error: SwiftCompile normal arm64 /tmp/Foo.swift failed with a nonzero exit code.",
+            "/Users/dev/notchpad/Sources/Foo.swift:42:17: \x1b[1;31merror:\x1b[0m extra argument 'onOpenLink' in call",
+            "error: Build failed",
+            "error: fatalError",
+            "\x1b]8;;https://example.com\x1b\\warning: unused\x1b]8;;\x1b\\",
+        ])
+        errors = verify_loop.extract_top_errors(sample)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Foo.swift:42:17: error: extra argument 'onOpenLink'", errors[0])
+        self.assertNotIn("\x1b", errors[0])
+
+    def test_core_and_ui_fast_mode_skip_bundle_build(self) -> None:
+        core_plan = verify_loop.plan_verification(
             changed_files=["Sources/NotchPadCore/Theme/ThemeColorTone.swift"],
             mode="fast",
         )
-        self.assertEqual([s["id"] for s in plan["steps"]], ["verify-fast"])
-        self.assertFalse(plan["flags"]["visual_inspect_required"])
+        self.assertEqual(
+            [s["id"] for s in core_plan["steps"]],
+            ["test-lint-arch", "test-verify-loop", "lint-arch", "swift-test"],
+        )
+        self.assertFalse(core_plan["flags"]["visual_inspect_required"])
 
-    def test_ui_and_theme_changes_require_full_verify_and_visual_flag(self) -> None:
-        for file_path in (
-            "Sources/NotchPad/Features/Settings/SettingsView.swift",
-            "Sources/NotchPad/Infrastructure/Theme.swift",
-            "Resources/presets/personal.json",
-        ):
-            plan = verify_loop.plan_verification(changed_files=[file_path], mode="fast")
-            self.assertEqual([s["id"] for s in plan["steps"]], ["verify-sh"], file_path)
-            self.assertTrue(plan["flags"]["visual_inspect_required"], file_path)
-            self.assertTrue(plan["flags"]["dual_build_required"], file_path)
+        ui_plan = verify_loop.plan_verification(
+            changed_files=["Sources/NotchPad/Features/Settings/SettingsView.swift"],
+            mode="fast",
+        )
+        self.assertEqual(
+            [s["id"] for s in ui_plan["steps"]],
+            ["test-lint-arch", "test-verify-loop", "lint-arch", "swift-test"],
+        )
+        self.assertTrue(ui_plan["flags"]["visual_inspect_required"])
+        self.assertTrue(ui_plan["flags"]["dual_build_required"])
 
-    def test_build_sh_and_script_changes(self) -> None:
+    def test_build_sh_preset_and_explicit_snapshot_include_build_app(self) -> None:
         build_plan = verify_loop.plan_verification(changed_files=["build.sh"], mode="fast")
-        self.assertEqual([s["id"] for s in build_plan["steps"]], ["verify-sh"])
+        self.assertIn("build-app", [s["id"] for s in build_plan["steps"]])
 
-        script_plan = verify_loop.plan_verification(changed_files=["scripts/verify-loop.py"], mode="fast")
+        preset_plan = verify_loop.plan_verification(changed_files=["Resources/presets/creator.zh.json"], mode="fast")
+        self.assertIn("build-app", [s["id"] for s in preset_plan["steps"]])
+        self.assertTrue(preset_plan["flags"]["visual_inspect_required"])
+
+        snap_fast = verify_loop.plan_verification(
+            changed_files=["Sources/NotchPad/Features/Todo/TodoTabView.swift"],
+            mode="fast",
+            snapshot_dir="/tmp/snap",
+            lang="both",
+            snapshot_transparent=True,
+        )
+        step_ids = [s["id"] for s in snap_fast["steps"]]
+        self.assertIn("build-app", step_ids)
+        self.assertIn("snapshot", step_ids)
+        snap_step = next(s for s in snap_fast["steps"] if s["id"] == "snapshot")
+        self.assertIn("both", snap_step["cmd"])
+        self.assertIn("--snapshot-transparent", snap_step["cmd"])
+
+    def test_script_only_and_branch_warning(self) -> None:
+        script_plan = verify_loop.plan_verification(
+            changed_files=["scripts/verify-loop.py"],
+            mode="fast",
+            branch="main",
+            has_worktree_changes=True,
+        )
         self.assertEqual(
             [s["id"] for s in script_plan["steps"]],
             ["test-lint-arch", "test-verify-loop", "lint-arch"],
         )
+        self.assertTrue(script_plan["flags"]["dirty_on_default_branch"])
 
-    def test_full_mode_with_snapshot_and_staged_diff(self) -> None:
+        feature_plan = verify_loop.plan_verification(
+            changed_files=["scripts/verify-loop.py"],
+            mode="fast",
+            branch="feat/something",
+            has_worktree_changes=True,
+        )
+        self.assertFalse(feature_plan["flags"]["dirty_on_default_branch"])
+
+    def test_full_mode_atomic_steps_and_staged_diff(self) -> None:
         plan = verify_loop.plan_verification(
-            changed_files=["Sources/NotchPad/Features/Todo/TodoView.swift"],
+            changed_files=["Sources/NotchPad/Features/Todo/TodoTabView.swift"],
             mode="full",
             has_staged=True,
             snapshot_dir="/tmp/notchpad-snap",
+            lang="en",
         )
-        self.assertEqual([s["id"] for s in plan["steps"]], ["verify-sh", "git-diff-check", "git-diff-cached-check"])
-        self.assertIn("--snapshot", plan["steps"][0]["cmd"])
-        self.assertIn("/tmp/notchpad-snap", plan["steps"][0]["cmd"])
+        self.assertEqual(
+            [s["id"] for s in plan["steps"]],
+            ["test-lint-arch", "test-verify-loop", "lint-arch", "swift-test", "build-app", "snapshot", "git-diff-check", "git-diff-cached-check"],
+        )
+
+    def test_prune_old_verify_dirs_keeps_newest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for idx in range(5):
+                d = base / f"notchpad-verify-run-{idx}"
+                d.mkdir()
+                ts = 1_700_000_000 + idx * 10
+                os.utime(d, (ts, ts))
+            removed = verify_loop.prune_old_verify_dirs(base, keep=2)
+            self.assertEqual(removed, 3)
+            remaining = sorted(p.name for p in base.iterdir())
+            self.assertEqual(remaining, ["notchpad-verify-run-3", "notchpad-verify-run-4"])
 
     def test_read_fresh_shot_manifest_rejects_stale_or_unrun(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -91,20 +156,16 @@ class VerifyLoopTests(unittest.TestCase):
             before_ns = verify_loop._manifest_mtime_ns(tmp)
             self.assertIsNotNone(before_ns)
 
-            # Fast mode did not run verify-sh
             self.assertIsNone(
-                verify_loop._read_fresh_shot_manifest(tmp, [{"id": "verify-fast", "status": "PASS"}], None)
+                verify_loop._read_fresh_shot_manifest(tmp, [{"id": "swift-test", "status": "PASS"}], None)
             )
-            # verify-sh failed
             self.assertIsNone(
-                verify_loop._read_fresh_shot_manifest(tmp, [{"id": "verify-sh", "status": "FAIL"}], before_ns)
+                verify_loop._read_fresh_shot_manifest(tmp, [{"id": "snapshot", "status": "FAIL"}], before_ns)
             )
-            # verify-sh passed but manifest mtime unchanged (stale)
             self.assertIsNone(
-                verify_loop._read_fresh_shot_manifest(tmp, [{"id": "verify-sh", "status": "PASS"}], before_ns)
+                verify_loop._read_fresh_shot_manifest(tmp, [{"id": "snapshot", "status": "PASS"}], before_ns)
             )
-            # verify-sh passed and manifest was newly created/updated
-            loaded = verify_loop._read_fresh_shot_manifest(tmp, [{"id": "verify-sh", "status": "PASS"}], (before_ns or 0) - 1)
+            loaded = verify_loop._read_fresh_shot_manifest(tmp, [{"id": "snapshot", "status": "PASS"}], (before_ns or 0) - 1)
             self.assertIsNotNone(loaded)
             assert loaded is not None
             self.assertEqual(loaded["shots"][0]["name"], "old")

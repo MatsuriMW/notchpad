@@ -6,10 +6,6 @@ import NotchPadCore
 // MARK: - PR & Issue Tab：待处理快捷视图、今天处理完的 PR、按仓库筛选与可折叠分组
 
 struct GitHubTabView: View {
-    enum Filter: String, CaseIterable {
-        case all, attention, pr, issue, handledToday
-    }
-
     private static let groupPrefKey = "githubGroupByRepo"
 
     let model: AppModel
@@ -17,11 +13,12 @@ struct GitHubTabView: View {
     let spec: TabSpec
     let index: Int
 
-    @State private var filter: Filter = .all
     @State private var hideBots: Bool
     @State private var groupByRepo: Bool
     @State private var selectedRepo: String?
     @State private var collapsedRepos: Set<String> = []
+
+    private var filter: GitHubFilter { github.filter }
 
     init(model: AppModel, github: GitHubState, spec: TabSpec, index: Int) {
         self.model = model
@@ -81,22 +78,22 @@ struct GitHubTabView: View {
             HStack(spacing: 5) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 5) {
-                        pill(title: L.s("全部", "All"), count: openItems.count, on: filter == .all, accent: accent) { filter = .all }
+                        pill(title: L.s("全部", "All"), count: openItems.count, on: filter == .all, accent: accent) { github.filter = .all }
                         pill(
                             title: L.s("待处理", "Attention"),
                             count: attentionCount,
                             on: filter == .attention,
                             accent: Theme.amber,
                             showDot: attentionCount > 0 && filter != .attention
-                        ) { filter = .attention }
-                        pill(title: "PR", count: prCount, on: filter == .pr, accent: accent) { filter = .pr }
-                        pill(title: "Issue", count: issueCount, on: filter == .issue, accent: accent) { filter = .issue }
+                        ) { github.filter = .attention }
+                        pill(title: "PR", count: prCount, on: filter == .pr, accent: accent) { github.filter = .pr }
+                        pill(title: "Issue", count: issueCount, on: filter == .issue, accent: accent) { github.filter = .issue }
                         pill(
                             title: L.s("今天处理完的 PR", "Done Today"),
                             count: handledToday.count,
                             on: filter == .handledToday,
                             accent: Theme.green
-                        ) { filter = .handledToday }
+                        ) { github.filter = .handledToday }
                     }
                 }
                 .scrollIndicators(.never)

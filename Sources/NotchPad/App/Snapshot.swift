@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// `--snapshot <文件夹>`：把每个 tab 与设置页各存一张 PNG，然后退出。
+/// `--snapshot <文件夹>`：把每个 tab、关键子视图与设置分段各存一张 PNG，然后退出。
 /// 加 `--snapshot-transparent` 可输出透明底的刘海面板本体，方便后续合成海报或宣传图。
 @MainActor
 enum Snapshot {
@@ -21,15 +21,46 @@ enum Snapshot {
             for (i, tab) in model.visibleTabs.enumerated() {
                 model.showingSettings = false
                 model.tabIndex = i
+                if tab.type == .github { model.github.filter = .all }
                 try? await Task.sleep(for: .milliseconds(300))
                 let url = dir.appendingPathComponent("\(lang)-\(i + 1)-\(tab.type.rawValue).png")
                 await capture(model: model, geometry: g, canvas: canvas, transparent: transparent, to: url)
+
+                if tab.type == .github {
+                    model.github.filter = .handledToday
+                    try? await Task.sleep(for: .milliseconds(250))
+                    let handledURL = dir.appendingPathComponent("\(lang)-\(i + 1)-github-handled.png")
+                    await capture(model: model, geometry: g, canvas: canvas, transparent: transparent, to: handledURL)
+                    model.github.filter = .all
+                }
+
+                if tab.type == .pipeline, model.demo, tab.boundFile == nil {
+                    let originalConfig = model.config
+                    var tempConfig = originalConfig
+                    if let rawIdx = model.activeRawTabIndex() {
+                        tempConfig.tabs[rawIdx].file = "Ideas.md"
+                        model.setConfig(tempConfig)
+                        if let resolved = tempConfig.tabs[rawIdx].resolvedPipelineFilePath(obsidian: tempConfig.obsidian) {
+                            model.pipelineFiles.refresh(filePath: resolved, spec: tempConfig.tabs[rawIdx], force: true)
+                        }
+                        try? await Task.sleep(for: .milliseconds(300))
+                        let fileURL = dir.appendingPathComponent("\(lang)-\(i + 1)-pipeline-file.png")
+                        await capture(model: model, geometry: g, canvas: canvas, transparent: transparent, to: fileURL)
+                        model.setConfig(originalConfig)
+                    }
+                }
             }
 
             model.showingSettings = true
+            model.settingsSection = .modules
             try? await Task.sleep(for: .milliseconds(300))
-            let settingsURL = dir.appendingPathComponent("\(lang)-settings.png")
-            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent, to: settingsURL)
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-settings.png"))
+
+            model.settingsSection = .capture
+            try? await Task.sleep(for: .milliseconds(250))
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-settings-capture.png"))
 
             NSApp.terminate(nil)
         }

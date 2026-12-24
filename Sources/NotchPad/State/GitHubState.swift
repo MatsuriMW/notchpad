@@ -4,9 +4,14 @@ import SwiftUI
 import NotchPadCore
 #endif
 
+enum GitHubFilter: String, CaseIterable {
+    case all, attention, pr, issue, handledToday
+}
+
 /// GitHub PR & Issue 领域状态：带本地磁盘快照缓存（启动秒显）和定时静默刷新。
 @MainActor
 final class GitHubState: ObservableObject {
+    @Published var filter: GitHubFilter = .all
     @Published var items: [GitHubItem] = []
     @Published private(set) var viewerLogin: String = ""
     @Published private(set) var trackedRepoCount: Int = 0

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight diff-routed verification runner for NotchPad."""
+"""Diff-routed verification runner for NotchPad with atomic timed steps."""
 from __future__ import annotations
 
 import argparse
@@ -7,12 +7,66 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_BRANCHES = {"main", "master"}
+
+ANSI_OSC_RE = re.compile(r"\x1b\]8;;.*?(?:\x1b\\|\x07)")
+ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+SWIFT_DIAG_RE = re.compile(r"(?:^|\s)\S+:\d+:\d+:\s*error:\s+")
+LINT_VIOLATION_RE = re.compile(r"^\[[a-z0-9-]+\]\s+\S+:\d+:")
+NOISY_WRAPPER_RE = re.compile(
+    r"^(?:error:\s*(?:SwiftCompile\b|Build failed\b|fatalError\b|emit-module\b)|Failed frontend command:)",
+    re.IGNORECASE,
+)
+
+
+def strip_ansi(text: str) -> str:
+    return ANSI_CSI_RE.sub("", ANSI_OSC_RE.sub("", text))
+
+
+def extract_top_errors(text: str, limit: int = 5) -> list[str]:
+    """Return high-signal diagnostic lines, skipping noisy build wrappers and ANSI codes."""
+    cleaned_lines = [strip_ansi(line).strip() for line in str(text or "").splitlines()]
+    cleaned_lines = [line for line in cleaned_lines if line]
+
+    high_signal: list[str] = []
+    fallback: list[str] = []
+    seen: set[str] = set()
+
+    def push(bucket: list[str], line: str) -> None:
+        snippet = line[:240]
+        if snippet not in seen:
+            seen.add(snippet)
+            bucket.append(snippet)
+
+    for line in cleaned_lines:
+        if NOISY_WRAPPER_RE.match(line):
+            continue
+        low = line.lower()
+        if (
+            SWIFT_DIAG_RE.search(line)
+            or LINT_VIOLATION_RE.match(line)
+            or ("test case" in low and "failed" in low)
+            or line.startswith(("FAIL:", "ERROR:", "AssertionError"))
+            or "xctest" in low and "failed" in low
+            or "xctassert" in low
+        ):
+            push(high_signal, line)
+            continue
+        if low.startswith(("fail", "error", "traceback")) or "error:" in low or "violation" in low:
+            push(fallback, line)
+
+    results = (high_signal + fallback)[:limit]
+    if not results and cleaned_lines:
+        return [cleaned_lines[-1][:240]]
+    return results
 
 
 def normalize_rel_path(file_path: str) -> str:
@@ -77,31 +131,47 @@ def plan_verification(
     mode: str = "fast",
     has_staged: bool = False,
     snapshot_dir: str | None = None,
+    lang: str = "zh",
+    snapshot_transparent: bool = False,
+    branch: str | None = None,
+    has_worktree_changes: bool = False,
 ) -> dict[str, object]:
     normalized = sorted({normalize_rel_path(f) for f in changed_files if normalize_rel_path(f)})
     flags = {
         "visual_inspect_required": False,
         "dual_build_required": False,
         "fallback_used": False,
+        "dirty_on_default_branch": bool(branch in DEFAULT_BRANCHES and has_worktree_changes),
     }
 
-    needs_core_fast = False
-    needs_full_verify = False
+    needs_swift_test = False
+    needs_bundle_build = False
     needs_script_tests = False
     needs_lint_arch = False
     matched_sources: set[str] = set()
 
     for rel in normalized:
         if rel.startswith(("Sources/NotchPadCore/", "Tests/")):
-            needs_core_fast = True
+            needs_swift_test = True
+            needs_lint_arch = True
             matched_sources.add(rel)
         elif rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")) or rel == "Sources/NotchPad/Infrastructure/Theme.swift" or rel.startswith("Resources/presets/"):
-            needs_full_verify = True
+            needs_swift_test = True
+            needs_lint_arch = True
             flags["visual_inspect_required"] = True
             flags["dual_build_required"] = True
+            if rel.startswith("Resources/"):
+                needs_bundle_build = True
             matched_sources.add(rel)
-        elif rel.startswith("Sources/NotchPad/") or rel in {"build.sh", "Info.plist", "Package.swift"} or rel.startswith("Resources/"):
-            needs_full_verify = True
+        elif rel.startswith("Sources/NotchPad/"):
+            needs_swift_test = True
+            needs_lint_arch = True
+            flags["dual_build_required"] = True
+            matched_sources.add(rel)
+        elif rel in {"build.sh", "Info.plist", "Package.swift"} or rel.startswith("Resources/"):
+            needs_swift_test = True
+            needs_lint_arch = True
+            needs_bundle_build = True
             flags["dual_build_required"] = True
             matched_sources.add(rel)
 
@@ -112,19 +182,55 @@ def plan_verification(
             needs_lint_arch = True
 
     unmapped_sources = [rel for rel in normalized if rel.startswith("Sources/") and rel not in matched_sources]
-    if mode == "fast" and unmapped_sources and not needs_core_fast and not needs_full_verify:
+    if mode == "fast" and unmapped_sources and not needs_swift_test:
         flags["fallback_used"] = True
-        needs_core_fast = True
+        needs_swift_test = True
+        needs_lint_arch = True
+
+    if mode == "full":
+        run_script_tests = True
+        run_lint_arch = True
+        run_swift_test = True
+        run_build_app = True
+        run_snapshot = bool(snapshot_dir)
+    else:
+        run_script_tests = needs_script_tests or needs_swift_test
+        run_lint_arch = needs_lint_arch or needs_swift_test
+        run_swift_test = needs_swift_test
+        run_build_app = needs_bundle_build or bool(snapshot_dir)
+        run_snapshot = bool(snapshot_dir)
 
     steps: list[dict[str, object]] = []
+    if run_script_tests:
+        steps.append(_make_step("test-lint-arch", "python3 scripts/test-lint-arch.py", ["python3", "scripts/test-lint-arch.py"]))
+        steps.append(_make_step("test-verify-loop", "python3 scripts/test-verify-loop.py", ["python3", "scripts/test-verify-loop.py"]))
+    if run_lint_arch:
+        steps.append(_make_step("lint-arch", "python3 scripts/lint-arch.py", ["python3", "scripts/lint-arch.py"]))
+    if run_swift_test:
+        steps.append(_make_step("swift-test", "swift test", ["swift", "test"], strip_git_env=True))
+    if run_build_app:
+        steps.append(
+            _make_step(
+                "build-app",
+                "./build.sh + bundle check",
+                [
+                    "/bin/zsh",
+                    "-c",
+                    "./build.sh && test -x build/NotchPad.app/Contents/MacOS/NotchPad && test -f build/NotchPad.app/Contents/Resources/LICENSE",
+                ],
+                strip_git_env=True,
+            )
+        )
+    if run_snapshot and snapshot_dir:
+        snap_cmd = ["./scripts/verify.sh", "--snapshot-only", "--snapshot", snapshot_dir, "--lang", lang]
+        if snapshot_transparent:
+            snap_cmd.append("--snapshot-transparent")
+        steps.append(_make_step("snapshot", " ".join(snap_cmd), snap_cmd, strip_git_env=True))
+
     if mode == "full":
-        verify_cmd = ["./scripts/verify.sh"]
-        if snapshot_dir:
-            verify_cmd.extend(["--snapshot", snapshot_dir])
-        steps.extend([
-            _make_step("verify-sh", " ".join(verify_cmd), verify_cmd, strip_git_env=True),
-            _make_step("git-diff-check", "git diff --check", ["git", "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--check"]),
-        ])
+        steps.append(
+            _make_step("git-diff-check", "git diff --check", ["git", "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--check"])
+        )
         if has_staged:
             steps.append(
                 _make_step(
@@ -133,26 +239,10 @@ def plan_verification(
                     ["git", "-c", "core.quotepath=false", "diff", "--cached", "--no-ext-diff", "--check"],
                 )
             )
-    else:
-        if needs_full_verify:
-            verify_cmd = ["./scripts/verify.sh"]
-            if snapshot_dir:
-                verify_cmd.extend(["--snapshot", snapshot_dir])
-            steps.append(_make_step("verify-sh", " ".join(verify_cmd), verify_cmd, strip_git_env=True))
-        elif needs_core_fast:
-            steps.append(_make_step("verify-fast", "./scripts/verify.sh --fast", ["./scripts/verify.sh", "--fast"], strip_git_env=True))
-        else:
-            if needs_script_tests:
-                steps.extend([
-                    _make_step("test-lint-arch", "python3 scripts/test-lint-arch.py", ["python3", "scripts/test-lint-arch.py"]),
-                    _make_step("test-verify-loop", "python3 scripts/test-verify-loop.py", ["python3", "scripts/test-verify-loop.py"]),
-                ])
-            if needs_lint_arch:
-                steps.append(_make_step("lint-arch", "python3 scripts/lint-arch.py", ["python3", "scripts/lint-arch.py"]))
 
-        if not steps:
-            reason = "no changed files detected" if not normalized else "no matching verification rules"
-            steps.append(_make_step("no-changes", "no verification steps required", [], skip_reason=reason))
+    if not steps:
+        reason = "no changed files detected" if not normalized else "no matching verification rules"
+        steps.append(_make_step("no-changes", "no verification steps required", [], skip_reason=reason))
 
     return {
         "mode": mode,
@@ -180,6 +270,9 @@ def _run_git(root: Path, args: list[str], timeout: int = 30) -> subprocess.Compl
 
 
 def collect_git_changes(root: Path, base_override: str | None) -> dict[str, object]:
+    branch_res = _run_git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
+    branch = branch_res.stdout.strip() if branch_res.returncode == 0 else "unknown"
+
     status_res = _run_git(root, ["status", "--porcelain=v1", "-uall"])
     if status_res.returncode != 0:
         raise RuntimeError(f"git status failed: {(status_res.stderr or status_res.stdout).strip()}")
@@ -189,7 +282,9 @@ def collect_git_changes(root: Path, base_override: str | None) -> dict[str, obje
         diff_files = [normalize_rel_path(line) for line in diff_res.stdout.splitlines() if normalize_rel_path(line)] if diff_res.returncode == 0 else []
         changed = sorted(set(diff_files) | set(status["untracked"]) | set(status["changed"]))  # type: ignore[arg-type]
         return {
+            "branch": branch,
             "diffBase": "HEAD+worktree",
+            "hasWorktreeChanges": True,
             "hasStaged": bool(status["has_staged"]),
             "changedFiles": changed,
         }
@@ -198,16 +293,33 @@ def collect_git_changes(root: Path, base_override: str | None) -> dict[str, obje
     if diff_res.returncode != 0:
         raise RuntimeError(f"git diff {base}...HEAD failed: {(diff_res.stderr or diff_res.stdout).strip()}")
     changed = sorted({normalize_rel_path(line) for line in diff_res.stdout.splitlines() if normalize_rel_path(line)})
-    return {"diffBase": f"{base}...HEAD", "hasStaged": False, "changedFiles": changed}
+    return {
+        "branch": branch,
+        "diffBase": f"{base}...HEAD",
+        "hasWorktreeChanges": False,
+        "hasStaged": False,
+        "changedFiles": changed,
+    }
 
 
-def _extract_first_error(text: str) -> str:
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    for line in lines:
-        low = line.lower()
-        if low.startswith(("fail", "error", "traceback", "assertionerror")) or "error:" in low or "violation" in low:
-            return line[:220]
-    return lines[-1][:220] if lines else ""
+def prune_old_verify_dirs(base_dir: Path, keep: int = 10) -> int:
+    """Keep only the newest `keep` notchpad-verify-* directories under `base_dir`."""
+    try:
+        candidates = sorted(
+            (p for p in base_dir.glob("notchpad-verify-*") if p.is_dir()),
+            key=lambda p: p.stat().st_mtime_ns,
+            reverse=True,
+        )
+    except OSError:
+        return 0
+    removed = 0
+    for old_dir in candidates[max(keep, 0):]:
+        try:
+            shutil.rmtree(old_dir)
+            removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def _read_shot_manifest(snapshot_dir: str | None) -> dict[str, object] | None:
@@ -241,8 +353,11 @@ def _read_fresh_shot_manifest(
 ) -> dict[str, object] | None:
     if not snapshot_dir:
         return None
-    verify_passed = any(item.get("id") == "verify-sh" and item.get("status") == "PASS" for item in step_results)
-    if not verify_passed:
+    shot_passed = any(
+        item.get("id") in {"snapshot", "verify-sh"} and item.get("status") == "PASS"
+        for item in step_results
+    )
+    if not shot_passed:
         return None
     after_mtime_ns = _manifest_mtime_ns(snapshot_dir)
     if after_mtime_ns is None or after_mtime_ns == before_mtime_ns:
@@ -257,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--snapshot", default=None)
+    parser.add_argument("--lang", choices=("zh", "en", "both"), default="zh")
+    parser.add_argument("--snapshot-transparent", action="store_true")
     opts = parser.parse_args(argv)
 
     git_info = collect_git_changes(DEFAULT_ROOT, opts.base)
@@ -265,12 +382,17 @@ def main(argv: list[str] | None = None) -> int:
         mode=opts.mode,
         has_staged=bool(git_info["hasStaged"]),
         snapshot_dir=opts.snapshot,
+        lang=opts.lang,
+        snapshot_transparent=opts.snapshot_transparent,
+        branch=str(git_info["branch"]),
+        has_worktree_changes=bool(git_info["hasWorktreeChanges"]),
     )
 
     if opts.dry_run:
         payload = {
             "repo": "notchpad",
             "dryRun": True,
+            "branch": git_info["branch"],
             "diffBase": git_info["diffBase"],
             "changedFiles": git_info["changedFiles"],
             **plan,
@@ -278,15 +400,19 @@ def main(argv: list[str] | None = None) -> int:
         if opts.json:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
-            print(f"DRY-RUN notchpad ({opts.mode}) diffBase={git_info['diffBase']} files={len(git_info['changedFiles'])}")  # type: ignore[arg-type]
+            print(f"DRY-RUN notchpad ({opts.mode}) branch={git_info['branch']} diffBase={git_info['diffBase']} files={len(git_info['changedFiles'])}")  # type: ignore[arg-type]
+            if plan["flags"]["dirty_on_default_branch"]:  # type: ignore[index]
+                print(f"WARN: working tree has uncommitted changes on '{git_info['branch']}' — switch to a feature branch before committing.")
             for step in plan["steps"]:  # type: ignore[attr-defined]
                 tag = f"SKIP ({step['skipReason']})" if step["skipReason"] else "PLAN"
                 print(f"  [{tag}] {step['id']}: {step['label']}")
         return 0
 
+    tmp_root = Path(tempfile.gettempdir())
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
-    log_dir = Path(tempfile.gettempdir()) / f"notchpad-verify-{stamp}-{os.getpid()}"
+    log_dir = tmp_root / f"notchpad-verify-{stamp}-{os.getpid()}"
     log_dir.mkdir(parents=True, exist_ok=True)
+    prune_old_verify_dirs(tmp_root, keep=10)
 
     step_results: list[dict[str, object]] = []
     failed = False
@@ -302,6 +428,8 @@ def main(argv: list[str] | None = None) -> int:
                 "exitCode": 0,
                 "reason": step["skipReason"],
                 "logPath": None,
+                "topErrors": [],
+                "firstError": None,
             })
             continue
         if failed:
@@ -313,6 +441,8 @@ def main(argv: list[str] | None = None) -> int:
                 "exitCode": None,
                 "reason": "previous step failed",
                 "logPath": None,
+                "topErrors": [],
+                "firstError": None,
             })
             continue
 
@@ -324,14 +454,15 @@ def main(argv: list[str] | None = None) -> int:
                 step["cmd"],
                 cwd=DEFAULT_ROOT,
                 env=env,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
                 timeout=600,
                 check=False,
             )
-            combined = "\n".join(part for part in (res.stdout, res.stderr) if part)
+            combined = res.stdout or ""
             exit_code = res.returncode
         except subprocess.TimeoutExpired as exc:
             combined = f"Timed out after {exc.timeout}s"
@@ -343,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
         log_path.write_text(combined, encoding="utf-8")
 
         ok = exit_code == 0
+        top_errors = [] if ok else extract_top_errors(combined, limit=5)
         step_results.append({
             "id": step["id"],
             "label": step["label"],
@@ -350,7 +482,8 @@ def main(argv: list[str] | None = None) -> int:
             "durationMs": duration_ms,
             "exitCode": exit_code,
             "logPath": str(log_path),
-            "firstError": None if ok else _extract_first_error(combined),
+            "topErrors": top_errors,
+            "firstError": top_errors[0] if top_errors else None,
         })
         if not ok:
             failed = True
@@ -361,6 +494,7 @@ def main(argv: list[str] | None = None) -> int:
         "ok": not failed,
         "mode": opts.mode,
         "platform": sys.platform,
+        "branch": git_info["branch"],
         "diffBase": git_info["diffBase"],
         "changedFiles": git_info["changedFiles"],
         "flags": plan["flags"],
@@ -377,18 +511,20 @@ def main(argv: list[str] | None = None) -> int:
     else:
         status_tag = "PASS" if summary["ok"] else "FAIL"
         print(f"\n=== notchpad verify ({opts.mode}) [{status_tag}] ===")
-        print(f"Diff base: {git_info['diffBase']} ({len(git_info['changedFiles'])} file(s))")  # type: ignore[arg-type]
+        print(f"Branch: {git_info['branch']} | Diff base: {git_info['diffBase']} ({len(git_info['changedFiles'])} file(s))")  # type: ignore[arg-type]
+        if plan["flags"]["dirty_on_default_branch"]:  # type: ignore[index]
+            print(f"WARN: uncommitted changes on '{git_info['branch']}' — create/checkout a feature branch before committing.")
         for item in step_results:
             extra = f"({item['reason']})" if item["status"] == "SKIP" else f"{item['durationMs'] / 1000:.2f}s -> {item['logPath']}"  # type: ignore[operator]
             print(f"  [{item['status']}] {str(item['id']).ljust(22)} {item['label']}  {extra}")
-            if item.get("firstError"):
-                print(f"         first error: {item['firstError']}")
+            for err in (item.get("topErrors") or [])[:3]:  # type: ignore[union-attr]
+                print(f"         error: {err}")
         if shot_manifest:
             print(f"Shots written ({len(shot_manifest['shots'])}): {summary['shotsManifestPath']}")  # type: ignore[arg-type]
             for shot in shot_manifest["shots"]:  # type: ignore[attr-defined]
                 print(f"  - {shot['path']} ({shot['bytes']} B)")
         if plan["flags"]["visual_inspect_required"] and not opts.snapshot:  # type: ignore[index]
-            print("HINT: visual_inspect_required=true -> run ./scripts/verify.sh --snapshot /tmp/notchpad-snap and inspect only PNGs listed in last-run-shots.json.")
+            print("HINT: visual_inspect_required=true -> run python3 scripts/verify-loop.py --mode full --snapshot /tmp/notchpad-snap --lang both")
         print(f"Summary: {summary_path}")
 
     return 1 if failed else 0
