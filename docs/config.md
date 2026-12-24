@@ -13,6 +13,7 @@
 ```json
 {
   "language": "zh",
+  "hotkey": "option+shift+n",
   "obsidian": { ... },
   "tabs": [ ... ],
   "panel": { "width": 740, "height": 460 }
@@ -20,6 +21,7 @@
 ```
 
 - `language`（可选）：界面语言，`"zh"` 或 `"en"`。不写就跟系统语言走；也可以在内置设置或 **⋯ › 界面语言** 里切换，会自动重启。
+- `hotkey`（可选）：全局唤醒/收起快捷键，默认 **`"option+shift+n"`**（`⌥⇧N`），支持在设置面板点击录制；设为 `""`、`"off"` 或 `"none"` 可关闭全局快捷键。
 - `obsidian`（可选）：Obsidian 日记任务抓取配置，供 `todo` 和 `done` 模块使用。
 - `tabs`：从左到右的模块 tab，最多 **8** 个，且至少保留 **1** 个启用（可在内置设置里上下移动顺序和开关）。
 - `panel`（可选）：展开后面板的宽和高，单位是点。默认 **`740 × 460`**。
@@ -47,7 +49,7 @@
 | `type` | ✓ | 积木类型：`todo`、`calendar`、`github`、`done`、`pipeline`、`sections`、`jots` |
 | `title` | ✓ | tab 上显示的名字，越短越好 |
 | `enabled` | | 是否启用，默认 `true`。在内置设置里关闭后会写成 `false` |
-| `color` | | 这个 tab 的强调色，比如 `"#42FF8C"`。不写就按顺序用默认荧光色 |
+| `color` | | 这个 tab 的强调色，比如 `"#68C28E"`。不写就按顺序用默认低饱和哑光色板（旧版荧光色值会自动柔化） |
 | `placeholder` | | 输入框里的提示文字 |
 
 ## 统一待办 `todo`
@@ -59,7 +61,7 @@
 | 字段 | 说明 |
 |---|---|
 | `list` | 可选。单列表模式下对应的 Apple 提醒事项列表名 |
-| `sections` | 可选。多段提醒事项列表配置（每项为 `{ "title": "显示名", "list": "列表名", "color": "#FF61B3" }`） |
+| `sections` | 可选。多段提醒事项列表配置（每项为 `{ "title": "显示名", "list": "列表名", "color": "#D47E9E" }`） |
 | `pinned` | 可选。顶部只读 Markdown 置顶卡片，见下方说明 |
 
 ## 日程时间轴 `calendar`
@@ -116,7 +118,7 @@
 
 | 字段 | 说明 |
 |---|---|
-| `sections` | 几段，每段是 `{ "title": "显示名", "list": "列表名", "color": "#FF61B3" }`。`list`、`color` 都可以不写 |
+| `sections` | 几段，每段是 `{ "title": "显示名", "list": "列表名", "color": "#D47E9E" }`。`list`、`color` 都可以不写 |
 | `pinned` | 可选。置顶卡片，见下面 |
 
 只有一段时，不显示段落标题，看起来就是一个普通的待办清单。
@@ -180,7 +182,7 @@
     {
       "type": "todo",
       "title": "Todo",
-      "color": "#FF61B3",
+      "color": "#D47E9E",
       "list": "待办",
       "pinned": {
         "title": "本月重点",
@@ -191,7 +193,7 @@
     {
       "type": "calendar",
       "title": "日程",
-      "color": "#B399FF",
+      "color": "#9E8EC9",
       "calendars": ["日历"],
       "days": 1,
       "dayPresets": [1, 3, 7, 30]
@@ -199,7 +201,7 @@
     {
       "type": "github",
       "title": "PR & Issue",
-      "color": "#4DD9FF",
+      "color": "#6FB6CC",
       "repos": ["owner/repo-a", "owner/repo-b"],
       "refreshInterval": 300,
       "hideBots": false
@@ -207,7 +209,7 @@
     {
       "type": "pipeline",
       "title": "Ideas",
-      "color": "#42FF8C",
+      "color": "#68C28E",
       "placeholder": "新选题，回车保存",
       "stages": [
         { "title": "选题", "list": "选题" },
@@ -219,7 +221,7 @@
     {
       "type": "done",
       "title": "Done",
-      "color": "#FFCC47",
+      "color": "#D6B46A",
       "days": 3
     }
   ]

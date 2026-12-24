@@ -34,6 +34,8 @@ struct NotchShape: Shape {
 struct NotchRootView: View {
     @ObservedObject var model: AppModel
     let notch: CGSize
+    let headerHeight: CGFloat
+    let hasPhysicalNotch: Bool
     let size: CGSize
     let margin: CGFloat
 
@@ -46,7 +48,13 @@ struct NotchRootView: View {
         ZStack(alignment: .top) {
             Color.black
             if open {
-                PanelContent(model: model, notch: notch, inset: ear)
+                PanelContent(
+                    model: model,
+                    notch: notch,
+                    headerHeight: headerHeight,
+                    hasPhysicalNotch: hasPhysicalNotch,
+                    inset: ear
+                )
                     .frame(width: size.width, height: size.height)
                     .transition(.asymmetric(
                         insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.08)),
@@ -66,17 +74,23 @@ struct NotchRootView: View {
 struct PanelContent: View {
     @ObservedObject var model: AppModel
     let notch: CGSize
+    let headerHeight: CGFloat
+    let hasPhysicalNotch: Bool
     let inset: CGFloat
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 TabBar(model: model).frame(maxWidth: .infinity, alignment: .leading)
-                Color.clear.frame(width: notch.width + 12)
-                HeaderRight(model: model).frame(maxWidth: .infinity, alignment: .trailing)
+                if hasPhysicalNotch {
+                    Color.clear.frame(width: notch.width + 12)
+                } else {
+                    Spacer(minLength: 16)
+                }
+                HeaderRight(model: model).frame(maxWidth: hasPhysicalNotch ? .infinity : nil, alignment: .trailing)
             }
             .padding(.horizontal, inset + 14)
-            .frame(height: notch.height)
+            .frame(height: headerHeight)
 
             if let notice = model.configNotice {
                 Text(notice)

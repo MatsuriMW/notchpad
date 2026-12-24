@@ -21,7 +21,7 @@ NotchPad is a lightweight native macOS panel tucked into your MacBook's notch. H
 
 ## What it does
 
-- **Hover to open**: Move your cursor to the notch and the panel expands; move away and it closes. It stays open while you are typing, editing an item, or viewing Settings. On non-notched Macs and external displays, an invisible hot zone sits at the center of the menu bar.
+- **Hover or press hotkey to open**: Move your cursor to the notch to expand and move away to close, or press the global shortcut (default **`⌥⇧N`**, customizable or disableable in Settings) to toggle at the top center of the **display under your cursor** — including external monitors without a notch. It stays open while you are typing, editing an item, recording a shortcut, or viewing Settings.
 - **Seven mix-and-match modules** (up to 8 tabs; reorder or toggle them in Settings):
   - **Todo**: Combines recent Obsidian daily note tasks and Apple Reminders in one list, with pinning and A/B/C priority sorting. Adjust the lookback window and custom day-start time (handy for late-night schedules), and automatically filter out automated AI log lines. Also works with Apple Reminders alone without Obsidian, and supports an optional read-only pinned goal card at the top.
   - **Calendar**: Shows the macOS Calendar categories you pick in Settings on a clean daily vertical timeline with a live current-time line and all-day items. Switch between Today, 3d, 7d, 30d, or a custom range, and add events inline in natural language (for example `tmr 14:00-15:30 review` or `all day trip`).
@@ -63,6 +63,7 @@ Requires macOS 14 or later.
 
 | Action | Behavior |
 |---|---|
+| `⌥⇧N` (global) | Toggle at the top center of the display under your cursor (including external non-notch monitors); record or disable in Settings |
 | `⏎` | Todo: save to today's Obsidian daily note (falls back to Reminders without Obsidian). Done: quick-add completed item. Calendar: quick-add event. Other tabs: save item |
 | `⌘⏎` | Todo / Done: save to Apple Reminders |
 | `⌥⏎` | Jots: insert a newline |

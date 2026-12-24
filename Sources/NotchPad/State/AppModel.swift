@@ -9,11 +9,19 @@ import NotchPadCore
 final class AppModel: ObservableObject {
     @Published private(set) var config: AppConfig
     @Published private(set) var configNotice: String?
-    @Published var showingSettings = false
+    @Published var showingSettings = false {
+        didSet {
+            if !showingSettings { stopRecordingHotKey() }
+        }
+    }
+    @Published var recordingHotKey = false
+    @Published var hotKeyRegistrationFailed = false
+    @Published var hotKeyNotice: String?
     @Published var tabIndex: Int {
         didSet {
             guard tabIndex != oldValue else { return }
             UserDefaults.standard.set(tabIndex, forKey: "tab")
+            stopRecordingHotKey()
             endEdit(save: true)
             clearFocus()
             switch tab.type {
@@ -42,6 +50,8 @@ final class AppModel: ObservableObject {
     var makeKey: () -> Void = {}
     var collapse: () -> Void = {}
     var panelChanged: () -> Void = {}
+    var hotKeyChanged: () -> Void = {}
+    var hotKeyRecordingChanged: (Bool) -> Void = { _ in }
 
     let demo: Bool
     let fixedPreset: String?
@@ -90,7 +100,12 @@ final class AppModel: ObservableObject {
     }
 
     var isInteractionActive: Bool {
-        editing || reminders.titleDragActive || hasActiveInlineEdit
+        editing || reminders.titleDragActive || hasActiveInlineEdit || recordingHotKey
+    }
+
+    var activeHotKey: HotKeyShortcut? {
+        if case .enabled(let shortcut) = config.resolvedHotKey { return shortcut }
+        return nil
     }
 
     init(demo: Bool, preset: String?) {
@@ -246,15 +261,32 @@ final class AppModel: ObservableObject {
         let tabs = visibleTabs
         let fallback = Theme.tabAccents[index % Theme.tabAccents.count]
         guard tabs.indices.contains(index) else { return fallback }
-        return Color(hex: tabs[index].color) ?? fallback
+        return Theme.accentColor(hex: tabs[index].color, fallback: fallback)
     }
 
     func accent(for tab: TabSpec, rawIndex: Int) -> Color {
-        Color(hex: tab.color) ?? Theme.tabAccents[rawIndex % Theme.tabAccents.count]
+        Theme.accentColor(hex: tab.color, fallback: Theme.tabAccents[rawIndex % Theme.tabAccents.count])
     }
 
     func sectionColor(_ tab: TabSpec, _ i: Int) -> Color {
-        Color(hex: tab.sections?[i].color) ?? Theme.sectionColors[i % Theme.sectionColors.count]
+        Theme.accentColor(hex: tab.sections?[i].color, fallback: Theme.sectionColors[i % Theme.sectionColors.count])
+    }
+
+    // MARK: 全局快捷键录制状态
+
+    func startRecordingHotKey() {
+        hotKeyNotice = nil
+        guard !recordingHotKey else { return }
+        recordingHotKey = true
+        makeKey()
+        hotKeyRecordingChanged(true)
+    }
+
+    func stopRecordingHotKey() {
+        hotKeyNotice = nil
+        guard recordingHotKey else { return }
+        recordingHotKey = false
+        hotKeyRecordingChanged(false)
     }
 
     // MARK: 内部配置写入辅助（保持 config/configNotice 对外部视图只读）

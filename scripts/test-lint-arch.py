@@ -108,6 +108,63 @@ class LintArchTests(unittest.TestCase):
             self.assertNotIn(("Sources/NotchPad/App/Allowed.swift", "safe-subprocess"), pairs)
             self.assertNotIn(("Sources/NotchPad/App/Allowed.swift", "reasoned-lint-allow"), pairs)
 
+    def test_theme_color_boundary_and_legacy_neon(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(
+                root,
+                "Sources/NotchPad/Infrastructure/Theme.swift",
+                "let c = Color(hex: \"#68C28E\")\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPadCore/Theme/ThemeColorTone.swift",
+                "import Foundation\npublic let old = \"#42FF8C\"\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Todo/BadColorHex.swift",
+                "let a = Color(hex: \"#68C28E\")\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Todo/BadLegacyNeon.swift",
+                "let b = \"#42ff8c\"\n",
+            )
+            write_file(
+                root,
+                "Resources/presets/bad.json",
+                "{\"color\": \"#42ff8c\"}\n",
+            )
+            write_file(
+                root,
+                "Resources/presets/good.json",
+                "{\"color\": \"#68C28E\"}\n",
+            )
+            violations = lint_arch.check_repo(root)
+            pairs = {(v.path, v.rule) for v in violations}
+            self.assertNotIn(("Sources/NotchPad/Infrastructure/Theme.swift", "theme-color-boundary"), pairs)
+            self.assertNotIn(("Sources/NotchPadCore/Theme/ThemeColorTone.swift", "theme-color-boundary"), pairs)
+            self.assertNotIn(("Resources/presets/good.json", "theme-color-boundary"), pairs)
+            color_hex_msgs = [
+                v.message
+                for v in violations
+                if v.path == "Sources/NotchPad/Features/Todo/BadColorHex.swift" and v.rule == "theme-color-boundary"
+            ]
+            legacy_neon_msgs = [
+                v.message
+                for v in violations
+                if v.path == "Sources/NotchPad/Features/Todo/BadLegacyNeon.swift" and v.rule == "theme-color-boundary"
+            ]
+            preset_msgs = [
+                v.message
+                for v in violations
+                if v.path == "Resources/presets/bad.json" and v.rule == "theme-color-boundary"
+            ]
+            self.assertTrue(any("Color(hex:)" in m for m in color_hex_msgs), color_hex_msgs)
+            self.assertTrue(any("legacy neon hex" in m for m in legacy_neon_msgs), legacy_neon_msgs)
+            self.assertTrue(any("legacy neon hex" in m for m in preset_msgs), preset_msgs)
+
     def test_visible_tabs_editing_keycap_and_file_size(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

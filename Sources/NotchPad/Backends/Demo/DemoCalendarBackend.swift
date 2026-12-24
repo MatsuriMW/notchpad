@@ -6,11 +6,11 @@ import NotchPadCore
 @MainActor
 final class DemoCalendar: CalendarBackend {
     private let calendars: [CalendarSourceInfo] = [
-        CalendarSourceInfo(id: "cal-main", title: L.s("日历", "Calendar"), accountTitle: "iCloud", colorHex: "#3B82F6"),
-        CalendarSourceInfo(id: "cal-work", title: L.s("工作", "Work"), accountTitle: "iCloud", colorHex: "#E879F9"),
-        CalendarSourceInfo(id: "cal-personal", title: L.s("个人", "Personal"), accountTitle: "iCloud", colorHex: "#38BDF8"),
-        CalendarSourceInfo(id: "cal-family", title: L.s("家庭", "Family"), accountTitle: "iCloud", colorHex: "#4ADE80"),
-        CalendarSourceInfo(id: "cal-holiday", title: L.s("中国大陆节假日", "China Holidays"), accountTitle: L.s("订阅", "Subscribed"), colorHex: "#FB923C", isSubscribed: true, isWritable: false),
+        CalendarSourceInfo(id: "cal-main", title: L.s("日历", "Calendar"), accountTitle: "iCloud", colorHex: "#6D8EB8"),
+        CalendarSourceInfo(id: "cal-work", title: L.s("工作", "Work"), accountTitle: "iCloud", colorHex: "#B589BF"),
+        CalendarSourceInfo(id: "cal-personal", title: L.s("个人", "Personal"), accountTitle: "iCloud", colorHex: "#6FB6CC"),
+        CalendarSourceInfo(id: "cal-family", title: L.s("家庭", "Family"), accountTitle: "iCloud", colorHex: "#68C28E"),
+        CalendarSourceInfo(id: "cal-holiday", title: L.s("中国大陆节假日", "China Holidays"), accountTitle: L.s("订阅", "Subscribed"), colorHex: "#CF966B", isSubscribed: true, isWritable: false),
     ]
 
     private var events: [CalendarEvent] = {
@@ -49,20 +49,20 @@ final class DemoCalendar: CalendarBackend {
                 id: "demo-all-day", eventIdentifier: "demo-all-day",
                 title: L.s("年度总结材料准备", "Year-end summary prep"),
                 startDate: primaryDay, endDate: tomorrow, isAllDay: true,
-                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6"
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#6D8EB8"
             ),
             CalendarEvent(
                 id: "demo-1", eventIdentifier: "demo-1",
                 title: L.s("晨间计划与邮箱清理", "Morning plan & inbox zero"),
                 startDate: e1Start, endDate: e1End, isAllDay: false,
-                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#6D8EB8",
                 location: L.s("书房", "Home office")
             ),
             CalendarEvent(
                 id: "demo-2", eventIdentifier: "demo-2",
                 title: L.s("深度专注：刘海记时间轴改造", "Deep focus: NotchPad timeline"),
                 startDate: e2Start, endDate: e2End, isAllDay: false,
-                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#6D8EB8",
                 urlString: "https://meet.google.com/abc-defg-hij",
                 notesPreview: L.s("收口 EventKitHub 与纵向时间轴 UI", "Unify EventKitHub and vertical timeline UI")
             ),
@@ -70,40 +70,40 @@ final class DemoCalendar: CalendarBackend {
                 id: "demo-3", eventIdentifier: "demo-3",
                 title: L.s("录制 Outline Sidebar 介绍视频", "Record Outline Sidebar intro video"),
                 startDate: e3Start, endDate: e3End, isAllDay: false,
-                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#6D8EB8",
                 location: L.s("录制间", "Studio")
             ),
             CalendarEvent(
                 id: "demo-4", eventIdentifier: "demo-4",
                 title: L.s("与剪辑同步封面方案", "Sync cover drafts with editor"),
                 startDate: e4Start, endDate: e4End, isAllDay: false,
-                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6"
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#6D8EB8"
             ),
             CalendarEvent(
                 id: "demo-5", eventIdentifier: "demo-5",
                 title: L.s("健身房力量训练", "Gym strength session"),
                 startDate: e5Start, endDate: e5End, isAllDay: false,
-                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#6D8EB8",
                 location: "Pure Fitness"
             ),
             CalendarEvent(
                 id: "demo-tmr-1", eventIdentifier: "demo-tmr-1",
                 title: L.s("周会：产品路线图评审", "Weekly product roadmap review"),
                 startDate: at(tomorrow, 10, 0), endDate: at(tomorrow, 11, 0), isAllDay: false,
-                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6",
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#6D8EB8",
                 urlString: "https://meeting.tencent.com/dm/demo"
             ),
             CalendarEvent(
                 id: "demo-day2-1", eventIdentifier: "demo-day2-1",
                 title: L.s("整理 12.31~1.1 行程", "Finalize New Year trip"),
                 startDate: at(dayAfter, 14, 0), endDate: at(dayAfter, 15, 30), isAllDay: false,
-                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#3B82F6"
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#6D8EB8"
             ),
             CalendarEvent(
                 id: "demo-work-1", eventIdentifier: "demo-work-1",
                 title: L.s("季度 OKR 对齐会", "Quarterly OKR alignment"),
                 startDate: at(primaryDay, 16, 0), endDate: at(primaryDay, 17, 0), isAllDay: false,
-                calendarID: "cal-work", calendarTitle: L.s("工作", "Work"), calendarColorHex: "#E879F9"
+                calendarID: "cal-work", calendarTitle: L.s("工作", "Work"), calendarColorHex: "#B589BF"
             ),
         ]
     }()

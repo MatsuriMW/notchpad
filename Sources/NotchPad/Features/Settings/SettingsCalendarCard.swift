@@ -78,7 +78,7 @@ struct SettingsCalendarCard: View {
                             VStack(spacing: 4) {
                                 ForEach(calendar.availableCalendars) { cal in
                                     let on = trackedIDs.contains(cal.id)
-                                    let c = Color(hex: cal.colorHex) ?? Theme.violet
+                                    let c = Theme.accentColor(hex: cal.colorHex, fallback: Theme.violet)
                                     HStack(spacing: 8) {
                                         Circle()
                                             .fill(c)

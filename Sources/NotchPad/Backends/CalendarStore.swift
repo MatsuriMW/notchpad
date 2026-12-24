@@ -140,7 +140,7 @@ final class CalendarStore: CalendarBackend {
     private func hexString(from cgColor: CGColor?) -> String {
         guard let cgColor,
               let nsColor = NSColor(cgColor: cgColor)?.usingColorSpace(.sRGB)
-        else { return "#B399FF" }
+        else { return ThemeColorTone.violetHex }
         let r = Int(round(min(max(nsColor.redComponent, 0), 1) * 255))
         let g = Int(round(min(max(nsColor.greenComponent, 0), 1) * 255))
         let b = Int(round(min(max(nsColor.blueComponent, 0), 1) * 255))

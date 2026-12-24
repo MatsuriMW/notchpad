@@ -3,7 +3,7 @@
     {
       "type": "pipeline",
       "title": "Ideas",
-      "color": "#42FF8C",
+      "color": "#68C28E",
       "placeholder": "New idea — press Return",
       "stages": [
         { "title": "Ideas", "list": "Content Ideas" },
@@ -14,23 +14,23 @@
     {
       "type": "jots",
       "title": "Jots",
-      "color": "#4DD9FF",
+      "color": "#6FB6CC",
       "folder": "Quick Jots"
     },
     {
       "type": "sections",
       "title": "Todo",
-      "color": "#FF61B3",
+      "color": "#D47E9E",
       "pinned": {
         "title": "This Month",
         "file": "goals.md",
         "heading": "This Month"
       },
       "sections": [
-        { "title": "Urgent & Important", "color": "#FF61B3" },
-        { "title": "Important, Not Urgent", "color": "#FFCC47" },
-        { "title": "Urgent, Not Important", "color": "#B399FF" },
-        { "title": "Neither", "color": "#9E9E9E" }
+        { "title": "Urgent & Important", "color": "#D47E9E" },
+        { "title": "Important, Not Urgent", "color": "#D6B46A" },
+        { "title": "Urgent, Not Important", "color": "#9E8EC9" },
+        { "title": "Neither", "color": "#8F9299" }
       ]
     }
   ]
