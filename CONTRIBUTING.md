@@ -12,6 +12,7 @@ Paths are organized so directory layout expresses dependency boundaries:
   - `Obsidian/`: `DayBoundary`, `ObsidianTaskParser`, `WikiLinkParser`
   - `Policy/`: `DayRangePolicy`, `TodoPriority`
   - `Runtime/`: `DiskSnapshotCache`, `ShellRunner`
+  - `Theme/`: `ThemeColorTone`
 - **Native macOS App (`Sources/NotchPad/`)**:
   - `App/`: Entry point (`main`, `AppDelegate`), `Config`, `NotchController`, and CLI `Snapshot`.
   - `Infrastructure/`: Shared app primitives (`L10n`, `Models`, `Theme`, `EventKitHub`, `RefreshGate`, `PinnedFile`).

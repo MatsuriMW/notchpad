@@ -32,7 +32,7 @@ struct CalendarQuickInput: View {
     }
 
     private var targetColor: Color {
-        Color(hex: targetCalendar.colorHex) ?? accent
+        Theme.accentColor(hex: targetCalendar.colorHex, fallback: accent)
     }
 
     private var parsedDraft: CalendarEventDraft? {
@@ -216,7 +216,7 @@ struct CalendarQuickInput: View {
             let hint = visibleNow ? "" : L.s("（调大追踪范围可见）", " (increase range to view)")
             feedback.show(
                 L.s("已添加到「\(target.title)」· \(preview)\(hint)", "Added to “\(target.title)” · \(preview)\(hint)"),
-                color: Color(hex: target.colorHex) ?? accent,
+                color: Theme.accentColor(hex: target.colorHex, fallback: accent),
                 durationMs: 1600
             )
         }

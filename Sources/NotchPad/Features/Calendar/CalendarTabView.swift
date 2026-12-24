@@ -105,7 +105,7 @@ struct CalendarTabView: View {
                 Button { model.showingSettings = true } label: {
                     HStack(spacing: 4) {
                         Circle()
-                            .fill(Color(hex: only.colorHex) ?? accent)
+                            .fill(Theme.accentColor(hex: only.colorHex, fallback: accent))
                             .frame(width: 6, height: 6)
                         Text(only.title)
                             .lineLimit(1)
@@ -131,7 +131,7 @@ struct CalendarTabView: View {
                             let on = calendar.selectedCalendarID == cal.id
                             calendarFilterChip(
                                 title: cal.title,
-                                color: Color(hex: cal.colorHex) ?? accent,
+                                color: Theme.accentColor(hex: cal.colorHex, fallback: accent),
                                 selected: on
                             ) {
                                 calendar.selectedCalendarID = on ? nil : cal.id

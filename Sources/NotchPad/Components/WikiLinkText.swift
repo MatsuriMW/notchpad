@@ -37,8 +37,8 @@ struct WikiLinkText: View {
                 var part = AttributedString("\u{200A}\(link.displayText)\u{200A}")
                 part.font = font.weight(.medium)
                 part.foregroundColor = strikethrough ? Theme.violet.opacity(0.65) : Theme.violet
-                part.backgroundColor = Theme.violet.opacity(strikethrough ? 0.08 : 0.16)
-                part.underlineStyle = Text.LineStyle(pattern: .solid, color: Theme.violet.opacity(strikethrough ? 0.25 : 0.42))
+                part.backgroundColor = Theme.violet.opacity(strikethrough ? 0.06 : 0.12)
+                part.underlineStyle = Text.LineStyle(pattern: .solid, color: Theme.violet.opacity(strikethrough ? 0.20 : 0.32))
                 if strikethrough {
                     part.strikethroughStyle = Text.LineStyle(pattern: .solid, color: strikethroughColor)
                 }

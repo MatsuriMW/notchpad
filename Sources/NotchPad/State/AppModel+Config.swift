@@ -115,7 +115,7 @@ extension AppModel {
         let newTab = TabSpec(
             type: .calendar,
             title: L.s("日程", "Calendar"),
-            color: "#B399FF",
+            color: ThemeColorTone.violetHex,
             calendars: [defaultName],
             dayPresets: DayRangePolicy.calendar.defaultPresets,
             days: 1

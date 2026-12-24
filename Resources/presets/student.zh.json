@@ -3,7 +3,7 @@
     {
       "type": "pipeline",
       "title": "作业",
-      "color": "#42FF8C",
+      "color": "#68C28E",
       "placeholder": "记一项作业，回车保存",
       "stages": [
         { "title": "待开始", "list": "作业·待开始" },
@@ -14,22 +14,22 @@
     {
       "type": "jots",
       "title": "灵感",
-      "color": "#4DD9FF",
+      "color": "#6FB6CC",
       "folder": "灵感"
     },
     {
       "type": "sections",
       "title": "Todo",
-      "color": "#FF61B3",
+      "color": "#D47E9E",
       "pinned": {
         "title": "本月重点",
         "file": "goals.md",
         "heading": "本月重点"
       },
       "sections": [
-        { "title": "今天", "color": "#FF61B3" },
-        { "title": "本周", "color": "#FFCC47" },
-        { "title": "以后", "color": "#9E9E9E" }
+        { "title": "今天", "color": "#D47E9E" },
+        { "title": "本周", "color": "#D6B46A" },
+        { "title": "以后", "color": "#8F9299" }
       ]
     }
   ]

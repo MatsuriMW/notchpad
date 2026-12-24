@@ -366,14 +366,14 @@ enum ConfigStore {
             TabSpec(
                 type: .todo,
                 title: "Todo",
-                color: "#FF61B3",
+                color: ThemeColorTone.pinkHex,
                 list: L.s("待办", "To Do"),
                 pinned: PinnedSpec(title: L.s("本月重点", "This Month"), file: "goals.md", heading: L.s("本月重点", "This Month"))
             ),
             TabSpec(
                 type: .calendar,
                 title: L.s("日程", "Calendar"),
-                color: "#B399FF",
+                color: ThemeColorTone.violetHex,
                 calendars: [L.s("日历", "Calendar")],
                 dayPresets: [1, 3, 7, 30],
                 days: 1
@@ -381,7 +381,7 @@ enum ConfigStore {
             TabSpec(
                 type: .github,
                 title: "PR & Issue",
-                color: "#4DD9FF",
+                color: ThemeColorTone.cyanHex,
                 scope: .account,
                 repos: [
                     "Jianing1117/notchpad",
@@ -393,7 +393,7 @@ enum ConfigStore {
             TabSpec(
                 type: .pipeline,
                 title: "Ideas",
-                color: "#42FF8C",
+                color: ThemeColorTone.greenHex,
                 placeholder: L.s("新选题，回车保存", "New idea — press Return"),
                 stages: [
                     ListSpec(title: L.s("选题", "Ideas"), list: L.s("选题", "Content Ideas")),
@@ -405,7 +405,7 @@ enum ConfigStore {
             TabSpec(
                 type: .done,
                 title: "Done",
-                color: "#FFCC47",
+                color: ThemeColorTone.amberHex,
                 days: 3
             ),
         ],

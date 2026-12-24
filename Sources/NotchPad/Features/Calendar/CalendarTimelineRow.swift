@@ -17,7 +17,7 @@ struct CalendarAllDayStrip: View {
                     .foregroundStyle(Theme.faint)
                     .padding(.leading, 8)
                 ForEach(events) { event in
-                    let color = Color(hex: event.calendarColorHex) ?? Theme.violet
+                    let color = Theme.accentColor(hex: event.calendarColorHex, fallback: Theme.violet)
                     Button { onOpenEvent(event) } label: {
                         HStack(spacing: 4.5) {
                             RoundedRectangle(cornerRadius: 1.5)
@@ -84,7 +84,7 @@ struct CalendarNowMarkerRow: View {
                 Circle()
                     .fill(Theme.pink)
                     .frame(width: 8, height: 8)
-                    .shadow(color: Theme.pink.opacity(0.8), radius: 4)
+                    .shadow(color: Theme.pink.opacity(0.35), radius: 2)
             }
 
             HStack(spacing: 6) {
@@ -147,7 +147,7 @@ struct CalendarEventRow: View {
     @State private var hover = false
 
     private var eventColor: Color {
-        Color(hex: event.calendarColorHex) ?? accent
+        Theme.accentColor(hex: event.calendarColorHex, fallback: accent)
     }
 
     private var isPast: Bool {
@@ -206,7 +206,7 @@ struct CalendarEventRow: View {
                 Circle()
                     .fill(Theme.green)
                     .frame(width: 7, height: 7)
-                    .shadow(color: Theme.green.opacity(0.8), radius: 3)
+                    .shadow(color: Theme.green.opacity(0.35), radius: 2)
             }
         case .upcoming:
             Circle()

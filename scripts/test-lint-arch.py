@@ -108,6 +108,29 @@ class LintArchTests(unittest.TestCase):
             self.assertNotIn(("Sources/NotchPad/App/Allowed.swift", "safe-subprocess"), pairs)
             self.assertNotIn(("Sources/NotchPad/App/Allowed.swift", "reasoned-lint-allow"), pairs)
 
+    def test_theme_color_boundary_and_legacy_neon(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(
+                root,
+                "Sources/NotchPad/Infrastructure/Theme.swift",
+                "let c = Color(hex: \"#68C28E\")\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPadCore/Theme/ThemeColorTone.swift",
+                "import Foundation\npublic let old = \"#42FF8C\"\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Todo/Bad.swift",
+                "let a = Color(hex: \"#68C28E\")\nlet b = \"#42ff8c\"\n",
+            )
+            pairs = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
+            self.assertNotIn(("Sources/NotchPad/Infrastructure/Theme.swift", "theme-color-boundary"), pairs)
+            self.assertNotIn(("Sources/NotchPadCore/Theme/ThemeColorTone.swift", "theme-color-boundary"), pairs)
+            self.assertIn(("Sources/NotchPad/Features/Todo/Bad.swift", "theme-color-boundary"), pairs)
+
     def test_visible_tabs_editing_keycap_and_file_size(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

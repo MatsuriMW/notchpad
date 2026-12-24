@@ -246,15 +246,15 @@ final class AppModel: ObservableObject {
         let tabs = visibleTabs
         let fallback = Theme.tabAccents[index % Theme.tabAccents.count]
         guard tabs.indices.contains(index) else { return fallback }
-        return Color(hex: tabs[index].color) ?? fallback
+        return Theme.accentColor(hex: tabs[index].color, fallback: fallback)
     }
 
     func accent(for tab: TabSpec, rawIndex: Int) -> Color {
-        Color(hex: tab.color) ?? Theme.tabAccents[rawIndex % Theme.tabAccents.count]
+        Theme.accentColor(hex: tab.color, fallback: Theme.tabAccents[rawIndex % Theme.tabAccents.count])
     }
 
     func sectionColor(_ tab: TabSpec, _ i: Int) -> Color {
-        Color(hex: tab.sections?[i].color) ?? Theme.sectionColors[i % Theme.sectionColors.count]
+        Theme.accentColor(hex: tab.sections?[i].color, fallback: Theme.sectionColors[i % Theme.sectionColors.count])
     }
 
     // MARK: 内部配置写入辅助（保持 config/configNotice 对外部视图只读）

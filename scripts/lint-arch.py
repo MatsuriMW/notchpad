@@ -329,6 +329,25 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
                     f"use ShellRunner.run(...) instead of direct {label}",
                 ))
 
+    # 6. theme-color-boundary
+    if rel != "Sources/NotchPad/Infrastructure/Theme.swift":
+        for m in COLOR_HEX_RE.finditer(code):
+            violations.append(Violation(
+                "theme-color-boundary",
+                rel,
+                line_number_at(code, m.start()),
+                "use Theme.accentColor(hex:fallback:) instead of raw Color(hex:)",
+            ))
+
+    if rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")):
+        for m in HEX_LITERAL_RE.finditer(code):
+            violations.append(Violation(
+                "theme-color-boundary",
+                rel,
+                line_number_at(code, m.start()),
+                f"avoid hardcoded hex color {m.group(0)} in Features/ or Components/; use Theme tokens",
+            ))
+
     # 7. visible-tabs-boundary
     if rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")) and not rel.startswith("Sources/NotchPad/Features/Settings/"):
         for m in CONFIG_TABS_RE.finditer(code):
@@ -449,12 +468,19 @@ def check_repo(root: Path) -> list[Violation]:
         code, comments = strip_swift_comments(raw)
         check_reasoned_suppressions(rel_posix(root, path), comments, violations)
         check_core_file(root, path, code, comments, violations)
+        check_legacy_neon(root, path, code, violations)
 
     for path in iter_swift_files(sources / "NotchPad"):
         raw = path.read_text(encoding="utf-8")
         code, comments = strip_swift_comments(raw)
         check_reasoned_suppressions(rel_posix(root, path), comments, violations)
         check_app_file(root, path, code, raw, comments, violations)
+        check_legacy_neon(root, path, code, violations)
+
+    for path in iter_swift_files(root / "Tests"):
+        raw = path.read_text(encoding="utf-8")
+        code, _ = strip_swift_comments(raw)
+        check_legacy_neon(root, path, code, violations)
 
     check_build_and_hygiene(root, violations)
     return violations

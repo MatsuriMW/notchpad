@@ -3,7 +3,7 @@
     {
       "type": "pipeline",
       "title": "选题",
-      "color": "#42FF8C",
+      "color": "#68C28E",
       "placeholder": "记一个选题，回车保存",
       "stages": [
         { "title": "想法", "list": "选题" },
@@ -14,23 +14,23 @@
     {
       "type": "jots",
       "title": "随手记",
-      "color": "#4DD9FF",
+      "color": "#6FB6CC",
       "folder": "随手记"
     },
     {
       "type": "sections",
       "title": "Todo",
-      "color": "#FF61B3",
+      "color": "#D47E9E",
       "pinned": {
         "title": "本月重点",
         "file": "goals.md",
         "heading": "本月重点"
       },
       "sections": [
-        { "title": "重要紧急", "color": "#FF61B3" },
-        { "title": "重要不紧急", "color": "#FFCC47" },
-        { "title": "紧急不重要", "color": "#B399FF" },
-        { "title": "不重要不紧急", "color": "#9E9E9E" }
+        { "title": "重要紧急", "color": "#D47E9E" },
+        { "title": "重要不紧急", "color": "#D6B46A" },
+        { "title": "紧急不重要", "color": "#9E8EC9" },
+        { "title": "不重要不紧急", "color": "#8F9299" }
       ]
     }
   ]

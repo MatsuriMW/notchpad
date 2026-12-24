@@ -47,7 +47,7 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 | `type` | ✓ | `todo`, `calendar`, `github`, `done`, `pipeline`, `sections`, or `jots` |
 | `title` | ✓ | Shown on the tab — keep it short |
 | `enabled` | | Defaults to `true`. Turning a tab off in Settings writes `false` |
-| `color` | | Accent color, e.g. `"#42FF8C"`. Defaults to the built-in neon palette |
+| `color` | | Accent color, e.g. `"#68C28E"`. Defaults to the built-in muted matte palette (legacy neon hexes are softened automatically) |
 | `placeholder` | | Hint text in the input field |
 
 ## Unified Todo `todo`
@@ -59,7 +59,7 @@ The input field supports dual-channel capture: `⏎` appends to today's Obsidian
 | Field | Meaning |
 |---|---|
 | `list` | Optional. Single Apple Reminders list name |
-| `sections` | Optional. Multiple Reminders sections, each `{ "title": "Shown name", "list": "List name", "color": "#FF61B3" }` |
+| `sections` | Optional. Multiple Reminders sections, each `{ "title": "Shown name", "list": "List name", "color": "#D47E9E" }` |
 | `pinned` | Optional read-only Markdown pinned card, see below |
 
 ## Schedule Timeline `calendar`
@@ -116,7 +116,7 @@ Parallel Apple Reminders checklists. Click the circle to check an item off; it s
 
 | Field | Meaning |
 |---|---|
-| `sections` | Each `{ "title": "Shown name", "list": "List name", "color": "#FF61B3" }`. `list` and `color` are optional |
+| `sections` | Each `{ "title": "Shown name", "list": "List name", "color": "#D47E9E" }`. `list` and `color` are optional |
 | `pinned` | Optional pinned card, see below |
 
 With a single section the header is hidden, so it looks like a plain to-do list.
@@ -180,7 +180,7 @@ Combining Obsidian Todo, GitHub PR & Issue tracking, a Pipeline, and Done:
     {
       "type": "todo",
       "title": "Todo",
-      "color": "#FF61B3",
+      "color": "#D47E9E",
       "list": "To Do",
       "pinned": {
         "title": "This Month",
@@ -191,7 +191,7 @@ Combining Obsidian Todo, GitHub PR & Issue tracking, a Pipeline, and Done:
     {
       "type": "calendar",
       "title": "Calendar",
-      "color": "#B399FF",
+      "color": "#9E8EC9",
       "calendars": ["Calendar"],
       "days": 1,
       "dayPresets": [1, 3, 7, 30]
@@ -199,7 +199,7 @@ Combining Obsidian Todo, GitHub PR & Issue tracking, a Pipeline, and Done:
     {
       "type": "github",
       "title": "PR & Issue",
-      "color": "#4DD9FF",
+      "color": "#6FB6CC",
       "repos": ["owner/repo-a", "owner/repo-b"],
       "refreshInterval": 300,
       "hideBots": false
@@ -207,7 +207,7 @@ Combining Obsidian Todo, GitHub PR & Issue tracking, a Pipeline, and Done:
     {
       "type": "pipeline",
       "title": "Ideas",
-      "color": "#42FF8C",
+      "color": "#68C28E",
       "placeholder": "New idea — press Return",
       "stages": [
         { "title": "Ideas", "list": "Content Ideas" },
@@ -219,7 +219,7 @@ Combining Obsidian Todo, GitHub PR & Issue tracking, a Pipeline, and Done:
     {
       "type": "done",
       "title": "Done",
-      "color": "#FFCC47",
+      "color": "#D6B46A",
       "days": 3
     }
   ]
