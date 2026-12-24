@@ -22,19 +22,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Lint architecture & self-tests
-        run: |
-          python3 scripts/test-lint-arch.py
-          python3 scripts/test-verify-loop.py
-          python3 scripts/lint-arch.py
-
-      - name: Run unit tests
-        run: swift test
-
-      - name: Build NotchPad.app bundle
-        run: ./build.sh
-
-      - name: Verify app executable and LICENSE
-        run: |
-          test -x build/NotchPad.app/Contents/MacOS/NotchPad
-          test -f build/NotchPad.app/Contents/Resources/LICENSE
+      - name: Run verification gates
+        run: ./scripts/verify.sh

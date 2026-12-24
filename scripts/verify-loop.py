@@ -16,10 +16,16 @@ import time
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BRANCHES = {"main", "master"}
+VISUAL_EXACT_FILES = {
+    "Sources/NotchPad/Infrastructure/Theme.swift",
+    "Sources/NotchPad/Infrastructure/L10n.swift",
+    "Sources/NotchPad/App/NotchController.swift",
+    "Sources/NotchPad/App/Snapshot.swift",
+}
 
 ANSI_OSC_RE = re.compile(r"\x1b\]8;;.*?(?:\x1b\\|\x07)")
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-SWIFT_DIAG_RE = re.compile(r"(?:^|\s)\S+:\d+:\d+:\s*error:\s+")
+SWIFT_DIAG_RE = re.compile(r"(?:^|\s)\S+:\d+(?::\d+)?:\s*error:\s+")
 LINT_VIOLATION_RE = re.compile(r"^\[[a-z0-9-]+\]\s+\S+:\d+:")
 NOISY_WRAPPER_RE = re.compile(
     r"^(?:error:\s*(?:SwiftCompile\b|Build failed\b|fatalError\b|emit-module\b)|Failed frontend command:)",
@@ -55,8 +61,9 @@ def extract_top_errors(text: str, limit: int = 5) -> list[str]:
             or LINT_VIOLATION_RE.match(line)
             or ("test case" in low and "failed" in low)
             or line.startswith(("FAIL:", "ERROR:", "AssertionError"))
-            or "xctest" in low and "failed" in low
+            or ("xctest" in low and "failed" in low)
             or "xctassert" in low
+            or "xctfail" in low
         ):
             push(high_signal, line)
             continue
@@ -155,7 +162,11 @@ def plan_verification(
             needs_swift_test = True
             needs_lint_arch = True
             matched_sources.add(rel)
-        elif rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")) or rel == "Sources/NotchPad/Infrastructure/Theme.swift" or rel.startswith("Resources/presets/"):
+        elif (
+            rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/"))
+            or rel in VISUAL_EXACT_FILES
+            or rel.startswith("Resources/presets/")
+        ):
             needs_swift_test = True
             needs_lint_arch = True
             flags["visual_inspect_required"] = True
@@ -182,7 +193,7 @@ def plan_verification(
             needs_lint_arch = True
 
     unmapped_sources = [rel for rel in normalized if rel.startswith("Sources/") and rel not in matched_sources]
-    if mode == "fast" and unmapped_sources and not needs_swift_test:
+    if mode == "fast" and unmapped_sources:
         flags["fallback_used"] = True
         needs_swift_test = True
         needs_lint_arch = True
@@ -354,7 +365,7 @@ def _read_fresh_shot_manifest(
     if not snapshot_dir:
         return None
     shot_passed = any(
-        item.get("id") in {"snapshot", "verify-sh"} and item.get("status") == "PASS"
+        item.get("id") == "snapshot" and item.get("status") == "PASS"
         for item in step_results
     )
     if not shot_passed:

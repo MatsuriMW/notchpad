@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -169,6 +170,65 @@ class VerifyLoopTests(unittest.TestCase):
             self.assertIsNotNone(loaded)
             assert loaded is not None
             self.assertEqual(loaded["shots"][0]["name"], "old")
+
+    def test_extract_top_errors_prioritizes_columnless_xctfail(self) -> None:
+        sample = "\n".join([
+            "error: generic fallback failure",
+            "/Users/dev/notchpad/Tests/NotchPadTests/SampleTests.swift:42: error: -[NotchPadTests.SampleTests testFoo] : XCTFail failed - boom",
+        ])
+        errors = verify_loop.extract_top_errors(sample)
+        self.assertEqual(len(errors), 2)
+        self.assertIn("SampleTests.swift:42: error:", errors[0])
+        self.assertIn("XCTFail failed - boom", errors[0])
+        self.assertEqual(errors[1], "error: generic fallback failure")
+
+    def test_visual_exact_files_and_mixed_unmapped_fallback(self) -> None:
+        for visual_path in (
+            "Sources/NotchPad/Infrastructure/L10n.swift",
+            "Sources/NotchPad/App/NotchController.swift",
+            "Sources/NotchPad/App/Snapshot.swift",
+        ):
+            plan = verify_loop.plan_verification(changed_files=[visual_path], mode="fast")
+            self.assertTrue(plan["flags"]["visual_inspect_required"], visual_path)
+
+        backend_plan = verify_loop.plan_verification(
+            changed_files=["Sources/NotchPad/Backends/GitHubStore.swift"],
+            mode="fast",
+        )
+        self.assertFalse(backend_plan["flags"]["visual_inspect_required"])
+
+        mixed_plan = verify_loop.plan_verification(
+            changed_files=["Sources/NotchPadCore/Foo.swift", "Sources/NewTarget/Bar.swift"],
+            mode="fast",
+        )
+        self.assertTrue(mixed_plan["flags"]["fallback_used"])
+        self.assertEqual(mixed_plan["unmappedSources"], ["Sources/NewTarget/Bar.swift"])
+
+    def test_verify_sh_ci_and_loop_gates_stay_in_sync(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        verify_sh = (repo_root / "scripts" / "verify.sh").read_text(encoding="utf-8")
+        ci_yml = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+        self.assertTrue(verify_sh.endswith("\n"), "scripts/verify.sh must end with a newline")
+        self.assertIn('rm -f "$SNAPSHOT_DIR/last-run-shots.json"', verify_sh)
+        self.assertIn("./scripts/verify.sh", ci_yml)
+
+        full_plan = verify_loop.plan_verification(changed_files=[], mode="full")
+        step_cmd_text = "\n".join(" ".join(step["cmd"]) for step in full_plan["steps"])
+        for token in (
+            "scripts/test-lint-arch.py",
+            "scripts/test-verify-loop.py",
+            "scripts/lint-arch.py",
+            "swift test",
+            "./build.sh",
+            "build/NotchPad.app/Contents/MacOS/NotchPad",
+            "build/NotchPad.app/Contents/Resources/LICENSE",
+        ):
+            self.assertIn(token, verify_sh)
+            self.assertIn(token, step_cmd_text)
+
+        for script_cmd in re.findall(r"python3 (scripts/[A-Za-z0-9_.-]+\.py)", verify_sh):
+            self.assertIn(script_cmd, step_cmd_text)
 
 
 if __name__ == "__main__":

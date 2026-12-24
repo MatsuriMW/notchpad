@@ -89,6 +89,7 @@ if [[ -n "$SNAPSHOT_DIR" ]]; then
     exit 1
   fi
   mkdir -p "$SNAPSHOT_DIR"
+  rm -f "$SNAPSHOT_DIR/last-run-shots.json"
   echo "▶ Capturing demo snapshots ($SNAPSHOT_LANG) to $SNAPSHOT_DIR…"
   BEFORE_SNAP=$(python3 -c 'import json, pathlib, sys; d=pathlib.Path(sys.argv[1]); print(json.dumps({p.name: p.stat().st_mtime_ns for p in sorted(d.glob("*.png"))}))' "$SNAPSHOT_DIR")
   LANGS=("$SNAPSHOT_LANG")
