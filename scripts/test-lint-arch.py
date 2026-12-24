@@ -163,11 +163,39 @@ class LintArchTests(unittest.TestCase):
             self.assertIn(("Sources/NotchPad/State/HugeState.swift", "file-size-guard"), pairs)
 
     def test_build_sh_hygiene(self) -> None:
+        cases = [
+            (
+                "COPYFILE_DISABLE=1 ditto --norsrc -c -k --keepParent app zip\n",
+                "Contents/Resources/LICENSE",
+            ),
+            (
+                "cp LICENSE Contents/Resources/LICENSE\nCOPYFILE_DISABLE=1 ditto -c -k --keepParent app zip\n",
+                "--norsrc",
+            ),
+            (
+                "cp LICENSE Contents/Resources/LICENSE\nditto --norsrc -c -k --keepParent app zip\n",
+                "COPYFILE_DISABLE=1",
+            ),
+        ]
+        for content, expected_msg in cases:
+            with self.subTest(expected=expected_msg):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    write_file(root, "build.sh", content)
+                    hygiene = [v for v in lint_arch.check_repo(root) if v.rule == "build-and-hygiene"]
+                    self.assertTrue(
+                        any(expected_msg in v.message for v in hygiene),
+                        hygiene,
+                    )
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            write_file(root, "build.sh", "ditto -c -k --keepParent app zip\n")
-            pairs = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
-            self.assertIn(("build.sh", "build-and-hygiene"), pairs)
+            write_file(
+                root,
+                "build.sh",
+                "cp LICENSE Contents/Resources/LICENSE\nCOPYFILE_DISABLE=1 ditto --norsrc -c -k --keepParent app zip\n",
+            )
+            self.assertEqual(lint_arch.check_repo(root), [])
 
 
 if __name__ == "__main__":
