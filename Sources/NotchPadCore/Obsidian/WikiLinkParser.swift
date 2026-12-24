@@ -79,7 +79,7 @@ public enum WikiLinkParser {
             }
 
             let inner = String(text[afterOpen..<closeRange.lowerBound])
-            let containsNewline = inner.contains("\n") || inner.contains("\r")
+            let containsNewline = inner.unicodeScalars.contains(where: { $0 == "\n" || $0 == "\r" })
             let trimmedInner = inner.trimmingCharacters(in: .whitespaces)
 
             guard !containsNewline, !trimmedInner.isEmpty, let link = parseLink(inner: inner, raw: String(text[openRange.lowerBound..<closeRange.upperBound])) else {

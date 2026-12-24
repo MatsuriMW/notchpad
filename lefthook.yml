@@ -1,0 +1,14 @@
+pre-commit:
+  parallel: true
+  commands:
+    lint-arch:
+      run: python3 scripts/lint-arch.py
+    diff-whitespace:
+      run: git diff --cached --check
+    secrets:
+      run: gitleaks protect --staged --no-banner
+
+pre-push:
+  commands:
+    verify:
+      run: python3 scripts/test-lint-arch.py && python3 scripts/test-verify-loop.py && python3 scripts/lint-arch.py && swift test
