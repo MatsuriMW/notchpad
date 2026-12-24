@@ -1,5 +1,8 @@
 name: Nightly Fuzz
 
+permissions:
+  contents: read
+
 on:
   schedule:
     - cron: '23 19 * * *'
