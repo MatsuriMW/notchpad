@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -229,6 +230,46 @@ class VerifyLoopTests(unittest.TestCase):
 
         for script_cmd in re.findall(r"python3 (scripts/[A-Za-z0-9_.-]+\.py)", verify_sh):
             self.assertIn(script_cmd, step_cmd_text)
+
+    def test_collect_git_changes_unions_branch_diff_and_worktree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+
+            def git(*args: str) -> None:
+                res = subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 0, f"git {' '.join(args)} failed: {res.stderr or res.stdout}")
+
+            git("init", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+            git("add", "README.md")
+            git("commit", "-m", "base")
+
+            git("checkout", "-b", "feat/x")
+            core_file = repo / "Sources" / "NotchPadCore" / "A.swift"
+            core_file.parent.mkdir(parents=True, exist_ok=True)
+            core_file.write_text("public struct A {}\n", encoding="utf-8")
+            git("add", "Sources/NotchPadCore/A.swift")
+            git("commit", "-m", "add A")
+
+            (repo / "README.md").write_text("dirty\n", encoding="utf-8")
+
+            union_info = verify_loop.collect_git_changes(repo, None)
+            self.assertEqual(union_info["diffBase"], "main...HEAD+worktree")
+            self.assertTrue(union_info["hasWorktreeChanges"])
+            self.assertEqual(union_info["changedFiles"], ["README.md", "Sources/NotchPadCore/A.swift"])
+
+            wt_info = verify_loop.collect_git_changes(repo, None, worktree_only=True)
+            self.assertEqual(wt_info["diffBase"], "HEAD+worktree")
+            self.assertEqual(wt_info["changedFiles"], ["README.md"])
 
 
 if __name__ == "__main__":
