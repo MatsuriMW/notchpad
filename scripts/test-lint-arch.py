@@ -284,6 +284,59 @@ class LintArchTests(unittest.TestCase):
             self.assertIn(("Sources/NotchPad/State/BadNet.swift", "backend-network-boundary"), pairs)
             self.assertIn(("Sources/NotchPad/Backends/HugeBackend.swift", "file-size-guard"), pairs)
 
+    def test_check_staged_files_guard(self) -> None:
+        import importlib.util
+        import os
+        import subprocess
+        import sys
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location(
+            "check_staged_files",
+            Path(__file__).resolve().parent / "check-staged-files.py",
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["check_staged_files"] = mod
+        spec.loader.exec_module(mod)
+
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def git(*args: str) -> None:
+                res = subprocess.run(
+                    ["git", *args],
+                    cwd=root,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=30,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+            git("init", "-q")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            (root / "seed.txt").write_text("ok\n", encoding="utf-8")
+            git("add", "seed.txt")
+            git("commit", "-qm", "seed")
+
+            (root / "大图.png").write_bytes(b"x" * (1100 * 1024))
+            git("add", "大图.png")
+            (root / "大图.png").write_bytes(b"small")
+
+            with mock.patch.dict(os.environ, env, clear=True):
+                blocked = mod.validate_staged_files(root=root, allow_large=False)
+                self.assertFalse(blocked["ok"])
+                self.assertTrue(any("大图.png" in err for err in blocked["errors"]))
+
+                bypassed = mod.validate_staged_files(root=root, allow_large=True)
+                self.assertTrue(bypassed["ok"])
+                self.assertTrue(bypassed["warnings"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
