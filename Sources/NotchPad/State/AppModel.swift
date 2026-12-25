@@ -44,6 +44,13 @@ final class AppModel: ObservableObject {
     }
     @Published var expanded = false
     @Published var todoFocusTick = 0
+    @Published var captureTargetDay: CaptureTargetDay = .today
+    @Published var todoSortMode: TodoSortMode {
+        didSet {
+            guard !demo, todoSortMode != oldValue else { return }
+            UserDefaults.standard.set(todoSortMode.rawValue, forKey: "todoSortMode")
+        }
+    }
     /// 仅供 NotchController（AppKit 悬停判断）读取，无需 @Published，避免输入框聚焦/失焦触发整树重绘。
     private(set) var editing = false
     var pickingFile = false
@@ -63,12 +70,15 @@ final class AppModel: ObservableObject {
     let pipelineFiles: MarkdownPipelineState
     let pins: PinState
     let search = SearchState()
+    let fold: FoldState
+    let updates: UpdateState
 
     var makeKey: () -> Void = {}
     var collapse: () -> Void = {}
     var panelChanged: () -> Void = {}
     var hotKeyChanged: () -> Void = {}
     var hotKeyRecordingChanged: (Bool) -> Void = { _ in }
+    var onQuickCaptureSubmitted: ((_ message: String, _ isError: Bool) -> Void)?
 
     let demo: Bool
     let fixedPreset: String?
@@ -174,6 +184,10 @@ final class AppModel: ObservableObject {
         let initialGitHubConfig = loaded.config.visibleTabs.first(where: { $0.type == .github })?.resolvedGitHubConfig ?? GitHubTrackConfig()
         github = GitHubState(backend: demo ? DemoGitHub() : GitHubStore(), demo: demo, initialConfig: initialGitHubConfig)
         pins = PinState(demo: demo)
+        fold = FoldState(demo: demo)
+        updates = UpdateState(demo: demo)
+        let savedSort = demo ? nil : UserDefaults.standard.string(forKey: "todoSortMode")
+        todoSortMode = savedSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
 
         interaction.onEditingStateChanged = { [weak self] active in
             self?.editing = active
@@ -224,6 +238,7 @@ final class AppModel: ObservableObject {
         loadPinned()
         obsidian.refresh(spec: config.obsidian, force: true)
         github.startPolling(spec: githubTabSpec, demo: demo)
+        updates.checkOnLaunchIfNeeded()
         Task { await reminders.connect() }
         if config.tabs.contains(where: { $0.type == .calendar }) {
             Task { await calendar.connect() }

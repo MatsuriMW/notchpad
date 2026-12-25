@@ -80,32 +80,57 @@ struct SectionHeader: View {
     var count: String?
     let color: Color
     var first = false
+    var collapsed: Bool? = nil
+    var onToggleCollapse: (() -> Void)? = nil
     var action: (() -> Void)?
 
     var body: some View {
-        let label = HStack(spacing: 7) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(color)
-            if let count {
-                Text(count)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.faint)
+        HStack(spacing: 6) {
+            if let collapsed, let onToggleCollapse {
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { onToggleCollapse() }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Theme.faint)
+                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                        .animation(.easeOut(duration: 0.14), value: collapsed)
+                        .frame(width: 12, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(collapsed ? L.s("展开分组", "Expand section") : L.s("折叠分组", "Collapse section"))
             }
-            Spacer()
+
+            let titleContent = HStack(spacing: 7) {
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(color)
+                if let count {
+                    Text(count)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.faint)
+                }
+                Spacer()
+            }
+            .contentShape(Rectangle())
+
+            if let action {
+                Button(action: action) { titleContent }
+                    .buttonStyle(.plain)
+                    .help(L.s("点一下，上面的输入框就加到这一段", "Click to make the input add to this section"))
+            } else if let onToggleCollapse {
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { onToggleCollapse() }
+                } label: { titleContent }
+                    .buttonStyle(.plain)
+            } else {
+                titleContent
+            }
         }
         .padding(.leading, 10)
         .padding(.top, first ? 4 : 12)
         .padding(.bottom, 3)
-        .contentShape(Rectangle())
-
-        if let action {
-            Button(action: action) { label }
-                .buttonStyle(.plain)
-                .help(L.s("点一下，上面的输入框就加到这一段", "Click to make the input add to this section"))
-        } else {
-            label
-        }
     }
 }

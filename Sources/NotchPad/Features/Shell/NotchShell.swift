@@ -57,8 +57,9 @@ struct NotchRootView: View {
                     inset: ear
                 )
                     .frame(width: size.width, height: size.height)
+                    .scaleEffect(open ? 1.0 : 0.97, anchor: .top)
                     .transition(.asymmetric(
-                        insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.08)),
+                        insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.06)),
                         removal: .opacity.animation(.easeIn(duration: 0.08))))
             }
         }
@@ -292,6 +293,7 @@ struct HeaderRight: View {
                               "Before \(boundary.formatted) cutoff — Diary and Done still belong to the previous day"))
             }
             SearchHeaderButton(model: model, search: model.search)
+            UpdateHeaderButton(model: model, updates: model.updates)
             let nextPreset = model.nextPanelSizePreset
             Button {
                 model.togglePanelSize()
@@ -324,6 +326,11 @@ struct HeaderRight: View {
                     model.showingSettings = true
                 }
                 Button(L.s("刷新全部", "Refresh All")) { model.refreshAll() }
+                Button(L.s("检查更新…", "Check for Updates…")) {
+                    model.updates.checkNow(userInitiated: true)
+                    model.showingSettings = true
+                    model.settingsSection = .general
+                }
                 Button(L.s("编辑配置文件…", "Edit Config…")) { model.editConfig() }
                 Menu(L.s("换一套预设（当前配置会先备份）", "Switch Preset (current config is backed up)")) {
                     ForEach(ConfigStore.presets, id: \.self) { name in

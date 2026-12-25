@@ -78,6 +78,7 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
     public var title: String
     public var rawTitle: String
     public let childLineCount: Int
+    public let childLines: [String]
     public let timePrefix: String?
     public let effectiveTimePrefix: String?
     public var rawLine: String
@@ -101,6 +102,7 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
         title: String,
         rawTitle: String? = nil,
         childLineCount: Int = 0,
+        childLines: [String] = [],
         timePrefix: String?,
         effectiveTimePrefix: String? = nil,
         rawLine: String
@@ -117,7 +119,8 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
         self.priority = priority
         self.title = title
         self.rawTitle = rawTitle ?? title
-        self.childLineCount = childLineCount
+        self.childLineCount = childLines.isEmpty ? childLineCount : childLines.count
+        self.childLines = childLines
         self.timePrefix = timePrefix
         self.effectiveTimePrefix = effectiveTimePrefix ?? timePrefix
         self.rawLine = rawLine

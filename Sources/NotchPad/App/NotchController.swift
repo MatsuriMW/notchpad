@@ -164,6 +164,7 @@ final class NotchController {
     private let panel: NotchPanel
     private let viewport: NotchViewport
     private let globalHotKey = GlobalHotKey()
+    private let focusCoordinator = FocusCoordinator()
     private var hoverGeometry: NotchGeometry
     private var geometry: NotchGeometry
     private var monitors: [Any] = []
@@ -174,6 +175,8 @@ final class NotchController {
     private var resizeGraceTask: Task<Void, Never>?
     private var inResizeGrace = false
     private var pinned = false
+    private var summonedByHotKey = false
+    private var hoverCooldownUntil: Date = .distantPast
     private let debug = CommandLine.arguments.contains("--debug")
 
     init(model: AppModel) {
@@ -198,11 +201,20 @@ final class NotchController {
         host.sizingOptions = []
         panel.contentView = host
 
-        model.makeKey = { [weak self] in self?.panel.makeKey() }
-        model.collapse = { [weak self] in self?.collapse(force: true) }
+        model.makeKey = { [weak self] in
+            guard let self else { return }
+            self.focusCoordinator.recordPreviousApp()
+            self.panel.makeKey()
+        }
+        model.collapse = { [weak self] in self?.collapse(force: true, restoreFocus: false) }
         model.panelChanged = { [weak self] in self?.screensChanged(animateResize: true) }
         model.hotKeyChanged = { [weak self] in self?.syncGlobalHotKey() }
         model.hotKeyRecordingChanged = { [weak self] recording in self?.setHotKeyRecording(recording) }
+        model.onQuickCaptureSubmitted = { [weak self] message, isError in
+            guard let self, self.summonedByHotKey else { return }
+            self.collapse(force: true, restoreFocus: true)
+            CaptureToastHUD.shared.show(message, isError: isError)
+        }
         globalHotKey.onTrigger = { [weak self] in self?.toggleFromHotKey() }
         syncGlobalHotKey()
         installMonitors()
@@ -216,6 +228,7 @@ final class NotchController {
     func expand(pin: Bool = false, makeKey: Bool = false) {
         expandTask?.cancel(); expandTask = nil
         hideTask?.cancel(); hideTask = nil
+        focusCoordinator.cancelPendingRestore()
         if pin { pinned = true }
         if !pin && geometry != hoverGeometry {
             applyGeometry(hoverGeometry, display: false, animateResize: false)
@@ -225,26 +238,39 @@ final class NotchController {
         }
         guard !model.expanded else {
             if makeKey {
-                panel.orderFrontRegardless()
-                panel.makeKey()
+                if summonedByHotKey {
+                    focusCoordinator.activatePanelForHotKey(panel)
+                } else {
+                    panel.orderFrontRegardless()
+                    panel.makeKey()
+                }
             }
             return
         }
         panel.ignoresMouseEvents = false
-        panel.orderFrontRegardless()
-        if makeKey { panel.makeKey() }
+        if makeKey && summonedByHotKey {
+            focusCoordinator.activatePanelForHotKey(panel)
+        } else {
+            panel.orderFrontRegardless()
+            if makeKey { panel.makeKey() }
+        }
         log("expand")
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { model.expanded = true }
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) { model.expanded = true }
         model.didExpand()
     }
 
-    func collapse(force: Bool = false) {
+    func collapse(force: Bool = false, restoreFocus: Bool = false) {
         collapseTask?.cancel(); collapseTask = nil
         if force { pinned = false }
         guard model.expanded, !pinned else { return }
         resizeFrameTask?.cancel(); resizeFrameTask = nil
         resizeGraceTask?.cancel(); resizeGraceTask = nil
         inResizeGrace = false
+        summonedByHotKey = false
+        if force {
+            hoverCooldownUntil = Date().addingTimeInterval(0.22)
+        }
+        model.captureTargetDay = .today
         model.stopRecordingHotKey()
         model.endEdit(save: true)   // 收起前把正在改的标题存好 / save an in-progress edit before closing
         model.search.close()
@@ -256,16 +282,16 @@ final class NotchController {
         panel.makeFirstResponder(nil)
         panel.ignoresMouseEvents = true
         log("collapse")
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.92)) { model.expanded = false }
-        // 收完再把窗口撤掉：不占渲染，键盘焦点也自然回到原来的 app；若在副屏唤出则归位回悬停屏
-        // Order the window out once collapsed and restore hover screen geometry if summoned elsewhere
-        hideTask = later(.milliseconds(380)) { controller in
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.94)) { model.expanded = false }
+        // 收完再把窗口撤掉：不占渲染，键盘焦点也按需回到原来的 app；若在副屏唤出则归位回悬停屏
+        hideTask = later(.milliseconds(280)) { controller in
             controller.panel.orderOut(nil)
             if controller.geometry != controller.hoverGeometry {
                 controller.applyGeometry(controller.hoverGeometry, display: false, animateResize: false)
             } else if controller.panel.frame != controller.geometry.panelFrame {
                 controller.panel.setFrame(controller.geometry.panelFrame, display: false)
             }
+            controller.focusCoordinator.restorePreviousAppAfterCollapse(shouldRestore: restoreFocus)
         }
     }
 
@@ -279,18 +305,19 @@ final class NotchController {
         let target = NotchGeometry.forHotKey(mouseLocation: NSEvent.mouseLocation, panel: model.config.panel)
         if model.expanded {
             if target.screen != geometry.screen {
+                summonedByHotKey = true
                 model.prepareForHotKeySummon()
                 applyGeometry(target, display: true, animateResize: false)
                 pinned = true
-                panel.orderFrontRegardless()
-                panel.makeKey()
+                focusCoordinator.activatePanelForHotKey(panel)
                 log("move-hotkey")
                 return
             }
-            collapse(force: true)
+            collapse(force: true, restoreFocus: true)
             return
         }
 
+        summonedByHotKey = true
         if geometry != target {
             applyGeometry(target, display: false, animateResize: false)
         }
@@ -377,11 +404,11 @@ final class NotchController {
             MainActor.assumeIsolated { self?.mouseMoved() }
             return event
         })
-        // 点了别的 app → 收起 / a click in another app collapses
+        // 点了别的 app → 收起（不抢回焦点）
         add(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.model.pickingFile else { return }
-                self.collapse(force: true)
+                self.collapse(force: true, restoreFocus: false)
             }
         })
         add(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -397,13 +424,15 @@ final class NotchController {
     private func mouseMoved() {
         let p = NSEvent.mouseLocation
         if model.expanded {
-            let inside = geometry.contentFrame.insetBy(dx: -6, dy: -6).contains(p) || geometry.hotZone.contains(p)
+            let keepRect = geometry.contentFrame.insetBy(dx: -12, dy: -12)
+            let bridgeRect = geometry.hotZone.union(geometry.contentFrame.insetBy(dx: -8, dy: 0))
+            let inside = keepRect.contains(p) || geometry.hotZone.contains(p) || bridgeRect.contains(p)
             if inside || model.isInteractionActive || pinned || inResizeGrace {
                 collapseTask?.cancel(); collapseTask = nil
             } else if collapseTask == nil {
-                collapseTask = later(.milliseconds(300)) { $0.collapse() }
+                collapseTask = later(.milliseconds(300)) { $0.collapse(force: false, restoreFocus: false) }
             }
-        } else if hoverGeometry.hotZone.contains(p) {
+        } else if Date() >= hoverCooldownUntil && hoverGeometry.hotZone.contains(p) {
             if expandTask == nil { expandTask = later(.milliseconds(90)) { $0.expand() } }
         } else {
             expandTask?.cancel(); expandTask = nil
@@ -451,7 +480,7 @@ final class NotchController {
                 model.showingSettings = false
                 return true
             }
-            collapse(force: true)
+            collapse(force: true, restoreFocus: true)
             return true
         }
         // ⌘ + Return：记录到提醒事项（或保存当前编辑器）/ ⌘+Return secondary submit

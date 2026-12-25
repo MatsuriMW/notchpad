@@ -19,10 +19,11 @@ struct SettingsCaptureCard: View {
 
                 HStack(spacing: 12) {
                     if hasObsidian {
-                        shortcutLegend(key: "⏎", label: L.s("记入今日 Obsidian 日记", "Save to today's Obsidian diary"), color: Theme.cyan)
-                        shortcutLegend(key: "⌘⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
+                        shortcutLegend(key: "⌘⏎", label: L.s("记入 Obsidian 日记", "Save to Obsidian diary"), color: Theme.cyan)
+                        shortcutLegend(key: "⇧⌘⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
+                        shortcutLegend(key: "⏎ / ⇥", label: L.s("换行 · 缩进", "Newline · Indent"), color: Theme.dim)
                     } else {
-                        shortcutLegend(key: "⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
+                        shortcutLegend(key: "⌘⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
                         shortcutLegend(key: "⌘1–⌘N", label: L.s("切换模块", "Switch module"), color: Theme.cyan)
                     }
                 }

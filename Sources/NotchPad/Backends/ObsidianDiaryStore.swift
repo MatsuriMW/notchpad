@@ -199,6 +199,153 @@ final class ObsidianDiaryStore: ObsidianBackend {
             }
         }
 
+        func appendOutline(
+            spec: ObsidianSpec,
+            rawText: String,
+            priority: TaskPriority?,
+            keyword: String,
+            dayOffset: Int
+        ) -> Result<[ObsidianTask], ObsidianWriteError> {
+            let fm = FileManager.default
+            let vault = spec.resolvedVaultPath
+            guard fm.fileExists(atPath: vault) else {
+                return .failure(.writeFailed(L.s("找不到 Obsidian 库：\(vault)", "Can't find Obsidian vault: \(vault)")))
+            }
+            guard let target = ObsidianTaskParser.diaryPath(
+                vaultPath: vault,
+                diaryFolder: spec.resolvedDiaryFolder,
+                dateFormat: spec.resolvedDateFormat,
+                dayOffset: dayOffset,
+                dayBoundary: spec.resolvedDayBoundary
+            ) else {
+                return .failure(.writeFailed(L.s("无法解析目标日记路径", "Couldn't resolve target diary path")))
+            }
+
+            let keywords = resolveKeywords(spec: spec, fm: fm)
+            let formattedLines = OutlineMarkdownFormatter.formatOutlineLines(
+                rawText,
+                defaultKeyword: keyword,
+                priority: priority,
+                keywords: keywords
+            )
+            guard !formattedLines.isEmpty else {
+                return .failure(.writeFailed(L.s("待办内容不能为空", "Task content cannot be empty")))
+            }
+
+            let url = URL(fileURLWithPath: target.path)
+            let existingText: String
+            if fm.fileExists(atPath: target.path) {
+                do {
+                    existingText = try String(contentsOf: url, encoding: .utf8)
+                } catch {
+                    return .failure(.fileUnreadable(error.localizedDescription))
+                }
+            } else {
+                do {
+                    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                let siblingText: String? = (dayOffset != 0)
+                    ? ObsidianTaskParser.diaryPath(
+                        vaultPath: vault,
+                        diaryFolder: spec.resolvedDiaryFolder,
+                        dateFormat: spec.resolvedDateFormat,
+                        dayOffset: 0,
+                        dayBoundary: spec.resolvedDayBoundary
+                    ).flatMap { try? String(contentsOfFile: $0.path, encoding: .utf8) }
+                    : nil
+                existingText = ObsidianTaskParser.scaffoldNewDiaryContent(fromSibling: siblingText, targetDayKey: target.dayKey)
+            }
+
+            switch ObsidianTaskParser.appendLines(to: existingText, lines: formattedLines) {
+            case .failure(let err):
+                return .failure(err)
+            case .success(let appended):
+                do {
+                    try appended.updatedText.write(to: url, atomically: true, encoding: .utf8)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                entries.removeValue(forKey: target.path)
+                let parsed = ObsidianTaskParser.parse(
+                    text: appended.updatedText,
+                    filePath: target.path,
+                    day: target.date,
+                    dayKey: target.dayKey,
+                    keywords: keywords
+                )
+                let insertedRange = appended.insertedLineIndex..<(appended.insertedLineIndex + appended.insertedLines.count)
+                return .success(parsed.filter { insertedRange.contains($0.lineIndex) })
+            }
+        }
+
+        func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) -> Result<Int, ObsidianWriteError> {
+            let fm = FileManager.default
+            let vault = spec.resolvedVaultPath
+            guard fm.fileExists(atPath: vault) else {
+                return .failure(.writeFailed(L.s("找不到 Obsidian 库：\(vault)", "Can't find Obsidian vault: \(vault)")))
+            }
+            guard let tomorrow = ObsidianTaskParser.diaryPath(
+                vaultPath: vault,
+                diaryFolder: spec.resolvedDiaryFolder,
+                dateFormat: spec.resolvedDateFormat,
+                dayOffset: 1,
+                dayBoundary: spec.resolvedDayBoundary
+            ) else {
+                return .failure(.writeFailed(L.s("无法解析明天日记路径", "Couldn't resolve tomorrow's diary path")))
+            }
+            if task.filePath == tomorrow.path {
+                return .failure(.writeFailed(L.s("该任务已在明天的日记里", "Task is already in tomorrow's diary")))
+            }
+
+            let sourceURL = URL(fileURLWithPath: task.filePath)
+            let targetURL = URL(fileURLWithPath: tomorrow.path)
+            let sourceText: String
+            do {
+                sourceText = try String(contentsOf: sourceURL, encoding: .utf8)
+            } catch {
+                return .failure(.fileUnreadable(error.localizedDescription))
+            }
+
+            let targetText: String
+            if fm.fileExists(atPath: tomorrow.path) {
+                do {
+                    targetText = try String(contentsOf: targetURL, encoding: .utf8)
+                } catch {
+                    return .failure(.fileUnreadable(error.localizedDescription))
+                }
+            } else {
+                do {
+                    try fm.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                targetText = ObsidianTaskParser.scaffoldNewDiaryContent(fromSibling: sourceText, targetDayKey: tomorrow.dayKey)
+            }
+
+            switch ObsidianTaskParser.moveTaskBlock(
+                from: sourceText,
+                lineIndex: task.lineIndex,
+                expectedRawLine: task.rawLine,
+                into: targetText
+            ) {
+            case .failure(let err):
+                return .failure(err)
+            case .success(let moved):
+                // Write destination first so a failure never loses the task block.
+                do {
+                    try moved.updatedTarget.write(to: targetURL, atomically: true, encoding: .utf8)
+                    try moved.updatedSource.write(to: sourceURL, atomically: true, encoding: .utf8)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                entries.removeValue(forKey: tomorrow.path)
+                entries.removeValue(forKey: task.filePath)
+                return .success(moved.movedLineCount)
+            }
+        }
+
         func updateTitle(task: ObsidianTask, newTitle: String) -> Result<ObsidianTask, ObsidianWriteError> {
             let url = URL(fileURLWithPath: task.filePath)
             let text: String
@@ -301,6 +448,14 @@ final class ObsidianDiaryStore: ObsidianBackend {
 
     func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
         await cache.appendTask(spec: spec, title: title, priority: priority, keyword: keyword)
+    }
+
+    func appendOutline(spec: ObsidianSpec, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError> {
+        await cache.appendOutline(spec: spec, rawText: rawText, priority: priority, keyword: keyword, dayOffset: dayOffset)
+    }
+
+    func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) async -> Result<Int, ObsidianWriteError> {
+        await cache.moveToTomorrow(task: task, spec: spec)
     }
 
     func updateTitle(task: ObsidianTask, newTitle: String) async -> Result<ObsidianTask, ObsidianWriteError> {

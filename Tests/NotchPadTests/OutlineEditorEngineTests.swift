@@ -1,0 +1,127 @@
+import XCTest
+@testable import NotchPadCore
+
+final class OutlineEditorEngineTests: XCTestCase {
+    func testCollapseSoftBreaksJoinsWideAndLatinProperly() {
+        let cjk = "第一行\n\u{200B}  第二行"
+        XCTAssertEqual(OutlineEditorEngine.collapseSoftBreaks(cjk), "第一行第二行")
+
+        let latin = "hello\n\u{200B}  world"
+        XCTAssertEqual(OutlineEditorEngine.collapseSoftBreaks(latin), "hello world")
+
+        let hardBreak = "第一条\n第二条\r\n第三条"
+        XCTAssertEqual(OutlineEditorEngine.collapseSoftBreaks(hardBreak), "第一条\n第二条\n第三条")
+    }
+
+    func testSoftBreakAtomicDelete() {
+        for token in ["\n\u{200B}  ", "\n\u{200B} ", "\n\u{200B}"] {
+            let text = "abc" + token
+            let sel = NSRange(location: (text as NSString).length, length: 0)
+            let edit = OutlineEditorEngine.softBreakDeleteEdit(in: text, selection: sel)
+            XCTAssertNotNil(edit)
+            let updated = (text as NSString).replacingCharacters(in: edit!.replaceRange, with: edit!.replacement)
+            XCTAssertEqual(updated, "abc")
+            XCTAssertEqual(edit!.newSelection, NSRange(location: 3, length: 0))
+        }
+        XCTAssertNil(OutlineEditorEngine.softBreakDeleteEdit(in: "abc\ndef", selection: NSRange(location: 7, length: 0)))
+    }
+
+    func testPairWrapAndDoubleBracketUpgrade() {
+        // ASCII bracket -> double bracket
+        let e1 = OutlineEditorEngine.pairWrapEdit(in: "hello", selection: NSRange(location: 0, length: 5), insertedChar: "[")
+        XCTAssertEqual(e1?.replacement, "[hello]")
+        XCTAssertEqual(e1?.newSelection, NSRange(location: 1, length: 5))
+
+        let e2 = OutlineEditorEngine.pairWrapEdit(in: "[hello]", selection: NSRange(location: 1, length: 5), insertedChar: "[")
+        XCTAssertEqual(e2?.replaceRange, NSRange(location: 0, length: 7))
+        XCTAssertEqual(e2?.replacement, "[[hello]]")
+        XCTAssertEqual(e2?.newSelection, NSRange(location: 2, length: 5))
+
+        // CJK bracket -> double bracket
+        let e3 = OutlineEditorEngine.pairWrapEdit(in: "文字", selection: NSRange(location: 0, length: 2), insertedChar: "【")
+        XCTAssertEqual(e3?.replacement, "【文字】")
+        let e4 = OutlineEditorEngine.pairWrapEdit(in: "【文字】", selection: NSRange(location: 1, length: 2), insertedChar: "【")
+        XCTAssertEqual(e4?.replacement, "[[文字]]")
+
+        // Closing delimiter wraps with opening partner
+        let e5 = OutlineEditorEngine.pairWrapEdit(in: "word", selection: NSRange(location: 0, length: 4), insertedChar: ")")
+        XCTAssertEqual(e5?.replacement, "(word)")
+        XCTAssertEqual(e5?.newSelection, NSRange(location: 1, length: 4))
+
+        // CJK smart quote
+        let e6 = OutlineEditorEngine.pairWrapEdit(in: "引用", selection: NSRange(location: 0, length: 2), insertedChar: "“")
+        XCTAssertEqual(e6?.replacement, "“引用”")
+    }
+
+    func testOutlineReturnContinuesIndentAndOutdentsEmptyIndentedLine() {
+        // Top-level line returns nil (use default newline)
+        XCTAssertNil(OutlineEditorEngine.outlineReturnEdit(in: "top item", selection: NSRange(location: 8, length: 0)))
+
+        // Non-empty indented line continues same indent
+        let text = "parent\n\tchild"
+        let e1 = OutlineEditorEngine.outlineReturnEdit(in: text, selection: NSRange(location: (text as NSString).length, length: 0))
+        XCTAssertEqual(e1?.replacement, "\n\t")
+
+        // Empty indented line outdents one level
+        let blankIndented = "parent\n\t\t"
+        let e2 = OutlineEditorEngine.outlineReturnEdit(in: blankIndented, selection: NSRange(location: (blankIndented as NSString).length, length: 0))
+        XCTAssertEqual(e2?.replacement, "\t")
+        let out = (blankIndented as NSString).replacingCharacters(in: e2!.replaceRange, with: e2!.replacement)
+        XCTAssertEqual(out, "parent\n\t")
+    }
+
+    func testIndentAndOutdentLines() {
+        // Empty caret indent inserts tab
+        let e0 = OutlineEditorEngine.indentLinesEdit(in: "abc", selection: NSRange(location: 0, length: 0), outdent: false)
+        XCTAssertEqual(e0?.replacement, "\t")
+
+        // Multi-line indent
+        let multi = "a\nb\nc"
+        let e1 = OutlineEditorEngine.indentLinesEdit(in: multi, selection: NSRange(location: 0, length: 5), outdent: false)
+        XCTAssertEqual(e1?.replacement, "\ta\n\tb\n\tc")
+        XCTAssertEqual(e1?.newSelection, NSRange(location: 1, length: 7))
+
+        // Multi-line outdent (handles both \t and up to 4 spaces)
+        let indented = "\ta\n    b\n  c"
+        let e2 = OutlineEditorEngine.indentLinesEdit(in: indented, selection: NSRange(location: 1, length: 10), outdent: true)
+        XCTAssertEqual(e2?.replacement, "a\nb\nc")
+    }
+
+    func testFormatOutlineLinesAndSingleLineRemindersNormalization() {
+        let raw = """
+        完善 [[刘海记]] 的大纲录入
+        \t子项一
+        \t- 已有横线子项
+        - TOREVIEW 检查 [[PR]]\n\u{200B}  补充说明
+            四空格缩进子项
+        """
+        let lines = OutlineMarkdownFormatter.formatOutlineLines(raw, defaultKeyword: "TODO", priority: .a)
+        XCTAssertEqual(lines, [
+            "- TODO [#A] 完善 [[刘海记]] 的大纲录入",
+            "\t- 子项一",
+            "\t- 已有横线子项",
+            "- TOREVIEW [#A] 检查 [[PR]]补充说明",
+            "    - 四空格缩进子项",
+        ])
+
+        let plain = OutlineMarkdownFormatter.normalizeSingleLineSubmission("买牛奶\n\u{200B}  低脂\n- 取快递")
+        XCTAssertEqual(plain, "买牛奶低脂 / 取快递")
+    }
+
+    func testDisplayChildLinesComputesRelativeDepthAndCleansBullets() {
+        let raw = [
+            "\t- 一级子项 [[笔记]] ^blk-1",
+            "\t\t- 二级子项 <!-- comment -->",
+            "\t- 另一个一级子项",
+            "   ",
+        ]
+        let display = OutlineMarkdownFormatter.displayChildLines(raw)
+        XCTAssertEqual(display.count, 3)
+        XCTAssertEqual(display[0].depth, 0)
+        XCTAssertEqual(display[0].text, "一级子项 [[笔记]]")
+        XCTAssertEqual(display[1].depth, 2) // tab = 4 visual spaces -> 4 / 2 = 2
+        XCTAssertEqual(display[1].text, "二级子项")
+        XCTAssertEqual(display[2].depth, 0)
+        XCTAssertEqual(display[2].text, "另一个一级子项")
+    }
+}

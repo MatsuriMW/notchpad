@@ -138,6 +138,70 @@ final class ObsidianState: ObservableObject {
         }
     }
 
+    func appendOutline(
+        _ rawText: String,
+        priority: TaskPriority?,
+        targetDay: CaptureTargetDay,
+        spec: ObsidianSpec?,
+        keyword: String = "TODO",
+        onResult: ((Result<Int, BackendError>) -> Void)? = nil
+    ) {
+        guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let spec else { return }
+        writeNotice = nil
+        Task {
+            switch await backend.appendOutline(
+                spec: spec,
+                rawText: rawText,
+                priority: priority,
+                keyword: keyword,
+                dayOffset: targetDay.rawValue
+            ) {
+            case .success(let created):
+                if targetDay == .today && !created.isEmpty {
+                    withAnimation(.snappy) {
+                        tasks.insert(contentsOf: created, at: 0)
+                    }
+                    refresh(spec: spec, force: true)
+                }
+                onResult?(.success(max(1, created.count)))
+            case .failure(let err):
+                let msg = err.localizedMessage
+                writeNotice = msg
+                onResult?(.failure(BackendError(message: msg)))
+            }
+        }
+    }
+
+    func moveToTomorrow(
+        _ task: ObsidianTask,
+        spec: ObsidianSpec?,
+        pins: PinState,
+        onResult: ((Result<Int, BackendError>) -> Void)? = nil
+    ) {
+        guard let spec else { return }
+        writeNotice = nil
+        Task {
+            switch await backend.moveToTomorrow(task: task, spec: spec) {
+            case .success(let movedLines):
+                if editingTaskID == task.id {
+                    editingTaskID = nil
+                    onEditingChanged(false)
+                }
+                pins.unpin(task.pinKey)
+                withAnimation(.snappy) {
+                    tasks.removeAll { $0.id == task.id }
+                }
+                refresh(spec: spec, force: true)
+                onResult?(.success(movedLines))
+            case .failure(let err):
+                let msg = err.localizedMessage
+                writeNotice = msg
+                refresh(spec: spec, force: true)
+                onResult?(.failure(BackendError(message: msg)))
+            }
+        }
+    }
+
     func beginEdit(_ task: ObsidianTask) {
         onBeginEdit()
         onMakeKey()

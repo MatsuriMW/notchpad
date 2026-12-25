@@ -87,6 +87,7 @@ struct RemindersSectionsList: View {
     let model: AppModel
     @ObservedObject var reminders: RemindersState
     @ObservedObject var search: SearchState
+    @ObservedObject var fold: FoldState
     let spec: TabSpec
     let index: Int
     let showDoneItems: Bool
@@ -119,46 +120,53 @@ struct RemindersSectionsList: View {
                         if query.isEmpty || !items.isEmpty {
                             DropSection(accent: colors[i], drop: { reminders.drop(onList: section.listName, undone: false) }) {
                                 let openCount = items.filter { !$0.done }.count
-                                if multiple || hasHeaderAbove {
+                                let sectionKey = "sec:\(index):\(section.listName)"
+                                let hasHeader = multiple || hasHeaderAbove
+                                let collapsed = query.isEmpty && hasHeader && fold.isCollapsed(sectionKey, in: .sections)
+                                if hasHeader {
                                     SectionHeader(
                                         title: section.title,
                                         count: openCount > 0 ? "\(openCount)" : nil,
                                         color: colors[i],
-                                        first: i == 0 && !hasHeaderAbove
+                                        first: i == 0 && !hasHeaderAbove,
+                                        collapsed: collapsed,
+                                        onToggleCollapse: { fold.toggle(sectionKey, in: .sections) }
                                     ) {
                                         reminders.sectionTarget[index] = i
                                     }
                                 } else if items.isEmpty {
                                     EmptyLine(text: L.s("还没有待办。在上面写一条试试。", "Nothing here yet. Add one above."))
                                 }
-                                if showDoneItems == false && items.isEmpty && i == 0 && !hasHeaderAbove {
-                                    EmptyLine(text: L.s("还没有待办。在上面写一条试试。", "Nothing here yet. Add one above."))
-                                }
-                                ForEach(items) { item in
-                                    TodoRow(
-                                        reminders: reminders,
-                                        item: item,
-                                        accent: colors[i],
-                                        toggle: { reminders.toggle(item) },
-                                        moves: sections.indices.filter { $0 != i }.map { j in
-                                            MoveTarget(
-                                                id: j,
-                                                color: model.sectionColor(spec, j),
-                                                title: L.s("移到「\(sections[j].title)」", "Move to “\(sections[j].title)”")
-                                            ) {
-                                                reminders.place(item, list: sections[j].listName, done: item.done)
-                                            }
-                                        }
-                                    ) {
-                                        ForEach(Array(sections.enumerated()), id: \.offset) { j, s in
-                                            if j != i {
-                                                Button(L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
-                                                    reminders.place(item, list: s.listName, done: item.done)
+                                if !collapsed {
+                                    if showDoneItems == false && items.isEmpty && i == 0 && !hasHeaderAbove {
+                                        EmptyLine(text: L.s("还没有待办。在上面写一条试试。", "Nothing here yet. Add one above."))
+                                    }
+                                    ForEach(items) { item in
+                                        TodoRow(
+                                            reminders: reminders,
+                                            item: item,
+                                            accent: colors[i],
+                                            toggle: { reminders.toggle(item) },
+                                            moves: sections.indices.filter { $0 != i }.map { j in
+                                                MoveTarget(
+                                                    id: j,
+                                                    color: model.sectionColor(spec, j),
+                                                    title: L.s("移到「\(sections[j].title)」", "Move to “\(sections[j].title)”")
+                                                ) {
+                                                    reminders.place(item, list: sections[j].listName, done: item.done)
                                                 }
                                             }
+                                        ) {
+                                            ForEach(Array(sections.enumerated()), id: \.offset) { j, s in
+                                                if j != i {
+                                                    Button(L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
+                                                        reminders.place(item, list: s.listName, done: item.done)
+                                                    }
+                                                }
+                                            }
+                                            if multiple { Divider() }
+                                            Button(L.s("删除", "Delete"), role: .destructive) { reminders.delete(item) }
                                         }
-                                        if multiple { Divider() }
-                                        Button(L.s("删除", "Delete"), role: .destructive) { reminders.delete(item) }
                                     }
                                 }
                             }

@@ -1,6 +1,24 @@
 import Foundation
 
 public enum ObsidianTaskParser {
+    /// Returns the diary path for `dayOffset` relative to the logical today (`0` = today, `1` = tomorrow, `-1` = yesterday).
+    public static func diaryPath(
+        vaultPath: String,
+        diaryFolder: String,
+        dateFormat: String,
+        dayOffset: Int,
+        referenceDate: Date = Date(),
+        dayBoundary: DayBoundary = .midnight,
+        calendar: Calendar = .current
+    ) -> (date: Date, dayKey: String, path: String)? {
+        let formatters = makeDiaryFormatters(dateFormat: dateFormat, calendar: calendar)
+        let folderURL = diaryFolderURL(vaultPath: vaultPath, diaryFolder: diaryFolder)
+        let logicalToday = dayBoundary.logicalDay(for: referenceDate, calendar: calendar)
+        guard let date = calendar.date(byAdding: .day, value: dayOffset, to: logicalToday) else { return nil }
+        let name = formatters.file.string(from: date)
+        return (date: date, dayKey: formatters.key.string(from: date), path: folderURL.appendingPathComponent("\(name).md").path)
+    }
+
     /// Returns the last `days` diary paths (newest first), supporting moment-style YYYY/MM/DD tokens.
     public static func diaryPaths(
         vaultPath: String,
@@ -12,30 +30,28 @@ public enum ObsidianTaskParser {
         calendar: Calendar = .current
     ) -> [(date: Date, dayKey: String, path: String)] {
         let count = max(1, days)
-        let expandedVault = NSString(string: vaultPath).expandingTildeInPath
-        let folderURL = URL(fileURLWithPath: expandedVault, isDirectory: true)
-            .appendingPathComponent(diaryFolder, isDirectory: true)
-
-        let swiftFmt = convertMomentDateFormat(dateFormat)
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.calendar = calendar
-        df.timeZone = calendar.timeZone
-        df.dateFormat = swiftFmt
-
-        let keyFmt = DateFormatter()
-        keyFmt.locale = Locale(identifier: "en_US_POSIX")
-        keyFmt.calendar = calendar
-        keyFmt.timeZone = calendar.timeZone
-        keyFmt.dateFormat = "yyyy-MM-dd"
-
+        let folderURL = diaryFolderURL(vaultPath: vaultPath, diaryFolder: diaryFolder)
+        let formatters = makeDiaryFormatters(dateFormat: dateFormat, calendar: calendar)
         let start = dayBoundary.logicalDay(for: referenceDate, calendar: calendar)
         return (0..<count).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: start) else { return nil }
-            let name = df.string(from: date)
-            let path = folderURL.appendingPathComponent("\(name).md").path
-            return (date: date, dayKey: keyFmt.string(from: date), path: path)
+            let name = formatters.file.string(from: date)
+            return (date: date, dayKey: formatters.key.string(from: date), path: folderURL.appendingPathComponent("\(name).md").path)
         }
+    }
+
+    /// Copies a sibling diary's leading YAML frontmatter when creating a new day file, updating `journal-date:`.
+    public static func scaffoldNewDiaryContent(fromSibling siblingText: String?, targetDayKey: String) -> String {
+        guard let siblingText, !siblingText.isEmpty else { return "" }
+        let split = MarkdownLinePrimitives.splitLines(siblingText)
+        let fmEnd = MarkdownLinePrimitives.frontmatterEndIndex(in: split.lines)
+        guard fmEnd > 0 else { return "" }
+        var fmLines = Array(split.lines[0...fmEnd])
+        guard let dateIdx = fmLines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("journal-date:") }) else {
+            return ""
+        }
+        fmLines[dateIdx] = "journal-date: \(targetDayKey)"
+        return fmLines.joined(separator: "\n") + "\n"
     }
 
     public static func parse(
@@ -122,7 +138,7 @@ public enum ObsidianTaskParser {
                 let editableTitle = cleanEditableTitle(afterBox)
                 guard !cleanTitle.isEmpty else { continue }
                 let id = "\(filePath):\(index)"
-                let childCount = MarkdownLinePrimitives.countChildLines(in: lines, parentIndex: index)
+                let childLines = MarkdownLinePrimitives.extractChildLines(in: lines, parentIndex: index)
                 results.append(ObsidianTask(
                     id: id,
                     filePath: filePath,
@@ -136,7 +152,8 @@ public enum ObsidianTaskParser {
                     priority: priority,
                     title: cleanTitle,
                     rawTitle: editableTitle,
-                    childLineCount: childCount,
+                    childLineCount: childLines.count,
+                    childLines: childLines,
                     timePrefix: timePrefix,
                     effectiveTimePrefix: validTimePrefix ?? lastManualTimePrefix,
                     rawLine: rawLine
@@ -183,7 +200,7 @@ public enum ObsidianTaskParser {
             let editableTitle = cleanEditableTitle(afterKw)
             guard !cleanTitle.isEmpty else { continue }
             let id = "\(filePath):\(index)"
-            let childCount = MarkdownLinePrimitives.countChildLines(in: lines, parentIndex: index)
+            let childLines = MarkdownLinePrimitives.extractChildLines(in: lines, parentIndex: index)
             results.append(ObsidianTask(
                 id: id,
                 filePath: filePath,
@@ -197,7 +214,8 @@ public enum ObsidianTaskParser {
                 priority: priority,
                 title: cleanTitle,
                 rawTitle: editableTitle,
-                childLineCount: childCount,
+                childLineCount: childLines.count,
+                childLines: childLines,
                 timePrefix: timePrefix,
                 effectiveTimePrefix: validTimePrefix ?? lastManualTimePrefix,
                 rawLine: rawLine
@@ -304,6 +322,36 @@ public enum ObsidianTaskParser {
         return .success((updatedText: split.joined(), deletedLineCount: removeCount))
     }
 
+    /// Safely append one or more raw lines to a diary document, inserting above Agent Deck's managed section when present.
+    public static func appendLines(
+        to text: String,
+        lines newLines: [String]
+    ) -> Result<(updatedText: String, insertedLines: [String], insertedLineIndex: Int), ObsidianWriteError> {
+        guard !newLines.isEmpty else {
+            return .failure(.writeFailed("待办内容不能为空"))
+        }
+        if text.isEmpty {
+            return .success((updatedText: newLines.joined(separator: "\n") + "\n", insertedLines: newLines, insertedLineIndex: 0))
+        }
+        var split = MarkdownLinePrimitives.splitLines(text)
+        if let markerIdx = split.lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "<!-- agent-deck:layout:start -->" }) {
+            let fmEnd = MarkdownLinePrimitives.frontmatterEndIndex(in: split.lines)
+            var prevNonEmpty = markerIdx - 1
+            while prevNonEmpty >= 0 && split.lines[prevNonEmpty].trimmingCharacters(in: .whitespaces).isEmpty {
+                prevNonEmpty -= 1
+            }
+            let clampedIdx = min(max(fmEnd + 1, prevNonEmpty + 1), markerIdx)
+            split.lines.insert(contentsOf: newLines, at: clampedIdx)
+            if clampedIdx + newLines.count == markerIdx + newLines.count {
+                split.lines.insert("", at: clampedIdx + newLines.count)
+            }
+            return .success((updatedText: split.joined(), insertedLines: newLines, insertedLineIndex: clampedIdx))
+        }
+        let insertIdx = split.lines.count
+        split.lines.append(contentsOf: newLines)
+        return .success((updatedText: split.joined(), insertedLines: newLines, insertedLineIndex: insertIdx))
+    }
+
     /// Safely append a new task line to a diary document, inserting above Agent Deck's managed section when present.
     public static func appendTask(
         to text: String,
@@ -315,39 +363,58 @@ public enum ObsidianTaskParser {
         guard !sanitized.isEmpty else {
             return .failure(.writeFailed("待办内容不能为空"))
         }
-
         let normalizedKeyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let kw = normalizedKeyword.isEmpty ? "TODO" : normalizedKeyword
         let priorityPart = priority.map { " \($0.logseqToken)" } ?? ""
         let insertedLine = "- \(kw)\(priorityPart) \(sanitized)"
-
-        if text.isEmpty {
-            return .success((updatedText: insertedLine + "\n", insertedLine: insertedLine, insertedLineIndex: 0))
+        return appendLines(to: text, lines: [insertedLine]).map {
+            (updatedText: $0.updatedText, insertedLine: insertedLine, insertedLineIndex: $0.insertedLineIndex)
         }
+    }
 
-        var split = MarkdownLinePrimitives.splitLines(text)
-
-        if let markerIdx = split.lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "<!-- agent-deck:layout:start -->" }) {
-            let fmEnd = MarkdownLinePrimitives.frontmatterEndIndex(in: split.lines)
-            var prevNonEmpty = markerIdx - 1
-            while prevNonEmpty >= 0 && split.lines[prevNonEmpty].trimmingCharacters(in: .whitespaces).isEmpty {
-                prevNonEmpty -= 1
-            }
-            let insertIdx = max(fmEnd + 1, prevNonEmpty + 1)
-            let clampedIdx = min(insertIdx, markerIdx)
-            split.lines.insert(insertedLine, at: clampedIdx)
-            if clampedIdx + 1 == markerIdx + 1 {
-                split.lines.insert("", at: clampedIdx + 1)
-            }
-            return .success((updatedText: split.joined(), insertedLine: insertedLine, insertedLineIndex: clampedIdx))
+    /// Moves a task line and its contiguous deeper-indented child lines from `sourceText` into `targetText`.
+    public static func moveTaskBlock(
+        from sourceText: String,
+        lineIndex: Int,
+        expectedRawLine: String,
+        into targetText: String
+    ) -> Result<(updatedSource: String, updatedTarget: String, movedLineCount: Int), ObsidianWriteError> {
+        var sourceSplit = MarkdownLinePrimitives.splitLines(sourceText)
+        guard let targetIndex = MarkdownLinePrimitives.locateTargetLine(in: sourceSplit, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
+            return .failure(.lineChanged)
         }
-
-        let insertIdx = split.lines.count
-        split.lines.append(insertedLine)
-        return .success((updatedText: split.joined(), insertedLine: insertedLine, insertedLineIndex: insertIdx))
+        let childCount = MarkdownLinePrimitives.countChildLines(in: sourceSplit.lines, parentIndex: targetIndex)
+        let block = Array(sourceSplit.lines[targetIndex..<(targetIndex + 1 + childCount)])
+        let appended = appendLines(to: targetText, lines: block)
+        guard case .success(let targetRes) = appended else {
+            if case .failure(let err) = appended { return .failure(err) }
+            return .failure(.writeFailed("移动失败"))
+        }
+        sourceSplit.lines.removeSubrange(targetIndex..<(targetIndex + 1 + childCount))
+        let updatedSource = sourceSplit.lines.isEmpty ? "" : sourceSplit.joined()
+        return .success((updatedSource: updatedSource, updatedTarget: targetRes.updatedText, movedLineCount: block.count))
     }
 
     // MARK: - Helpers
+
+    private static func diaryFolderURL(vaultPath: String, diaryFolder: String) -> URL {
+        URL(fileURLWithPath: NSString(string: vaultPath).expandingTildeInPath, isDirectory: true)
+            .appendingPathComponent(diaryFolder, isDirectory: true)
+    }
+
+    private static func makeDiaryFormatters(dateFormat: String, calendar: Calendar) -> (file: DateFormatter, key: DateFormatter) {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.calendar = calendar
+        df.timeZone = calendar.timeZone
+        df.dateFormat = convertMomentDateFormat(dateFormat)
+        let keyFmt = DateFormatter()
+        keyFmt.locale = Locale(identifier: "en_US_POSIX")
+        keyFmt.calendar = calendar
+        keyFmt.timeZone = calendar.timeZone
+        keyFmt.dateFormat = "yyyy-MM-dd"
+        return (df, keyFmt)
+    }
 
     private static func convertMomentDateFormat(_ fmt: String) -> String {
         fmt

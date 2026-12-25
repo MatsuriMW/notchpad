@@ -66,8 +66,20 @@ extension AppModel {
         return items.sorted { lhs, rhs in
             let lk = lhs.sortKey(isPinned: pins.isPinned(lhs.pinKey), pinnedAt: pins.pinnedDate(lhs.pinKey), boundary: boundary, calendar: cal)
             let rk = rhs.sortKey(isPinned: pins.isPinned(rhs.pinKey), pinnedAt: pins.pinnedDate(rhs.pinKey), boundary: boundary, calendar: cal)
-            return TodoOrdering.isBefore(lk, rk)
+            return todoSortMode == .latest ? TodoOrdering.isBeforeLatest(lk, rk) : TodoOrdering.isBefore(lk, rk)
         }
+    }
+
+    func groupedTodoItems(from items: [UnifiedTodoItem]) -> [(key: TodoWikiLinkGroupKey, items: [UnifiedTodoItem])] {
+        let cal = Calendar.current
+        let boundary = diaryDayBoundary
+        return TodoWikiLinkGrouping.group(
+            items,
+            rawTitle: { $0.richTitle },
+            sortKey: { entry in
+                entry.sortKey(isPinned: pins.isPinned(entry.pinKey), pinnedAt: pins.pinnedDate(entry.pinKey), boundary: boundary, calendar: cal)
+            }
+        )
     }
 
     // MARK: Done 跨源汇总投影

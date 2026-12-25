@@ -129,6 +129,31 @@ public enum TodoOrdering {
 
         return lhs.stableID < rhs.stableID
     }
+
+    /// Strict chronological ordering (ignoring pin/priority): day desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
+    public static func isBeforeLatest(_ lhs: TodoSortKey, _ rhs: TodoSortKey) -> Bool {
+        if lhs.day != rhs.day {
+            return lhs.day > rhs.day
+        }
+
+        if lhs.timestamp != rhs.timestamp {
+            return lhs.timestamp > rhs.timestamp
+        }
+
+        let lPath = lhs.obsidianFilePath ?? ""
+        let rPath = rhs.obsidianFilePath ?? ""
+        if lPath != rPath {
+            return lPath < rPath
+        }
+
+        if !lPath.isEmpty {
+            let li = lhs.obsidianLineIndex ?? Int.min
+            let ri = rhs.obsidianLineIndex ?? Int.min
+            if li != ri { return li > ri }
+        }
+
+        return lhs.stableID < rhs.stableID
+    }
 }
 
 public struct DoneSortKey: Equatable, Sendable {

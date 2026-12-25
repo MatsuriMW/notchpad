@@ -8,11 +8,22 @@ struct FilePipelineView: View {
     let model: AppModel
     @ObservedObject var store: MarkdownPipelineState
     @ObservedObject var search: SearchState
+    @ObservedObject var fold: FoldState
     let spec: TabSpec
     let filePath: String
     let index: Int
 
     @State private var draft = ""
+
+    init(model: AppModel, store: MarkdownPipelineState, search: SearchState, spec: TabSpec, filePath: String, index: Int) {
+        self.model = model
+        self.store = store
+        self.search = search
+        self.fold = model.fold
+        self.spec = spec
+        self.filePath = filePath
+        self.index = index
+    }
 
     private var stages: [ListSpec] { spec.stages ?? [] }
     private var doneTitle: String { spec.resolvedDoneTitle }
@@ -146,44 +157,51 @@ struct FilePipelineView: View {
             : baseItems.filter { SearchMatcher.matches(pipelineFileItem: $0, stageTitle: stage.title, query: query) }
         let last = i + 1 == stages.count
         let next = last ? doneTitle : stages[i + 1].title
+        let sectionKey = "file:\(filePath):stage:\(i)"
+        let collapsed = query.isEmpty && fold.isCollapsed(sectionKey, in: .pipelineSections)
         SectionHeader(
             title: stage.title,
             count: items.isEmpty ? nil : "\(items.count)",
             color: i == 0 ? Theme.text.opacity(0.75) : accent,
-            first: i == 0
+            first: i == 0,
+            collapsed: collapsed,
+            onToggleCollapse: { fold.toggle(sectionKey, in: .pipelineSections) }
         )
-        if items.isEmpty {
-            EmptyLine(text: i == 0
-                      ? L.s("想到什么，先在上面敲下来", "Type above to add one")
-                      : L.s("拖到这里，或点上一段条目前面的圆圈", "Drag items here, or click a circle in the section above"))
-        }
-        ForEach(items) { item in
-            FilePipelineRow(
-                store: store,
-                item: item,
-                accent: accent,
-                spec: spec,
-                toggle: { store.advance(item, spec: spec) },
-                hint: last
-                    ? L.s("点一下标记「\(next)」", "Click to mark as “\(next)”")
-                    : L.s("点一下移到「\(next)」", "Click to move to “\(next)”")
-            ) {
-                ForEach(Array(stages.enumerated()), id: \.offset) { j, s in
-                    if j != i {
-                        Button(L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
-                            store.place(item, toStageIndex: j, toDone: false, spec: spec)
+        if !collapsed {
+            if items.isEmpty {
+                EmptyLine(text: i == 0
+                          ? L.s("想到什么，先在上面敲下来", "Type above to add one")
+                          : L.s("拖到这里，或点上一段条目前面的圆圈", "Drag items here, or click a circle in the section above"))
+            }
+            ForEach(items) { item in
+                FilePipelineRow(
+                    store: store,
+                    fold: fold,
+                    item: item,
+                    accent: accent,
+                    spec: spec,
+                    toggle: { store.advance(item, spec: spec) },
+                    hint: last
+                        ? L.s("点一下标记「\(next)」", "Click to mark as “\(next)”")
+                        : L.s("点一下移到「\(next)」", "Click to move to “\(next)”")
+                ) {
+                    ForEach(Array(stages.enumerated()), id: \.offset) { j, s in
+                        if j != i {
+                            Button(L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
+                                store.place(item, toStageIndex: j, toDone: false, spec: spec)
+                            }
                         }
                     }
-                }
-                Button(L.s("标记「\(doneTitle)」", "Mark as “\(doneTitle)”")) {
-                    store.place(item, toStageIndex: nil, toDone: true, spec: spec)
-                }
-                Button(L.s("打开绑定文件", "Open bound file")) {
-                    model.openLocalOrObsidianFile(filePath)
-                }
-                Divider()
-                Button(L.s("删除", "Delete"), role: .destructive) {
-                    store.delete(item, spec: spec)
+                    Button(L.s("标记「\(doneTitle)」", "Mark as “\(doneTitle)”")) {
+                        store.place(item, toStageIndex: nil, toDone: true, spec: spec)
+                    }
+                    Button(L.s("打开绑定文件", "Open bound file")) {
+                        model.openLocalOrObsidianFile(filePath)
+                    }
+                    Divider()
+                    Button(L.s("删除", "Delete"), role: .destructive) {
+                        store.delete(item, spec: spec)
+                    }
                 }
             }
         }
@@ -195,28 +213,39 @@ struct FilePipelineView: View {
         let done = query.isEmpty
             ? baseDone
             : baseDone.filter { SearchMatcher.matches(pipelineFileItem: $0, stageTitle: doneTitle, query: query) }
-        SectionHeader(title: doneTitle, count: done.isEmpty ? nil : "\(done.count)", color: Theme.faint)
-        ForEach(done) { item in
-            let back = stages.last?.title ?? ""
-            FilePipelineRow(
-                store: store,
-                item: item,
-                accent: accent,
-                spec: spec,
-                toggle: { store.advance(item, spec: spec) },
-                hint: L.s("点一下退回「\(back)」", "Click to move back to “\(back)”")
-            ) {
-                ForEach(Array(stages.enumerated()), id: \.offset) { j, s in
-                    Button(L.s("退回「\(s.title)」", "Move back to “\(s.title)”")) {
-                        store.place(item, toStageIndex: j, toDone: false, spec: spec)
+        let doneKey = "file:\(filePath):done"
+        let collapsed = query.isEmpty && fold.isCollapsed(doneKey, in: .pipelineSections)
+        SectionHeader(
+            title: doneTitle,
+            count: done.isEmpty ? nil : "\(done.count)",
+            color: Theme.faint,
+            collapsed: collapsed,
+            onToggleCollapse: { fold.toggle(doneKey, in: .pipelineSections) }
+        )
+        if !collapsed {
+            ForEach(done) { item in
+                let back = stages.last?.title ?? ""
+                FilePipelineRow(
+                    store: store,
+                    fold: fold,
+                    item: item,
+                    accent: accent,
+                    spec: spec,
+                    toggle: { store.advance(item, spec: spec) },
+                    hint: L.s("点一下退回「\(back)」", "Click to move back to “\(back)”")
+                ) {
+                    ForEach(Array(stages.enumerated()), id: \.offset) { j, s in
+                        Button(L.s("退回「\(s.title)」", "Move back to “\(s.title)”")) {
+                            store.place(item, toStageIndex: j, toDone: false, spec: spec)
+                        }
                     }
-                }
-                Button(L.s("打开绑定文件", "Open bound file")) {
-                    model.openLocalOrObsidianFile(filePath)
-                }
-                Divider()
-                Button(L.s("删除", "Delete"), role: .destructive) {
-                    store.delete(item, spec: spec)
+                    Button(L.s("打开绑定文件", "Open bound file")) {
+                        model.openLocalOrObsidianFile(filePath)
+                    }
+                    Divider()
+                    Button(L.s("删除", "Delete"), role: .destructive) {
+                        store.delete(item, spec: spec)
+                    }
                 }
             }
         }
@@ -225,6 +254,7 @@ struct FilePipelineView: View {
 
 private struct FilePipelineRow<M: View>: View {
     @ObservedObject var store: MarkdownPipelineState
+    @ObservedObject var fold: FoldState
     let item: MarkdownPipelineItem
     let accent: Color
     let spec: TabSpec
@@ -236,56 +266,66 @@ private struct FilePipelineRow<M: View>: View {
 
     var body: some View {
         let isEditing = store.editingItemID == item.id
+        let expandedKey = "pipe:\(item.id)"
+        let childrenExpanded = !item.childLines.isEmpty && fold.isChildrenExpanded(expandedKey)
 
-        HStack(alignment: .top, spacing: 8) {
-            Button(action: toggle) {
-                ZStack {
-                    Circle().strokeBorder(item.isDone ? Theme.faint : accent, lineWidth: 1.3)
-                    if item.isDone {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 7, weight: .black))
-                            .foregroundStyle(Theme.dim)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: 8) {
+                Button(action: toggle) {
+                    ZStack {
+                        Circle().strokeBorder(item.isDone ? Theme.faint : accent, lineWidth: 1.3)
+                        if item.isDone {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 7, weight: .black))
+                                .foregroundStyle(Theme.dim)
+                        }
                     }
+                    .frame(width: 14, height: 14)
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
                 }
-                .frame(width: 14, height: 14)
-                .frame(width: 20, height: 18)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(hint ?? "")
+                .buttonStyle(.plain)
+                .help(hint ?? "")
 
-            if isEditing {
-                EditField(
-                    text: $store.editDraft,
-                    onCancel: { store.endEdit(save: false, spec: spec) },
-                    onSave: { store.endEdit(save: true, spec: spec) }
-                )
-                .padding(.top, 1)
-            } else {
-                HStack(spacing: 6) {
-                    WikiLinkText(
-                        text: item.rawTitle,
-                        font: .system(size: 13),
-                        color: item.isDone ? Theme.dim : Theme.text,
-                        strikethrough: item.isDone,
-                        strikethroughColor: Theme.dim,
-                        lineLimit: 2
+                if isEditing {
+                    EditField(
+                        text: $store.editDraft,
+                        onCancel: { store.endEdit(save: false, spec: spec) },
+                        onSave: { store.endEdit(save: true, spec: spec) }
                     )
-                    if item.childLineCount > 0 {
-                        Text("+\(item.childLineCount)")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.faint)
+                    .padding(.top, 1)
+                } else {
+                    HStack(spacing: 6) {
+                        WikiLinkText(
+                            text: item.rawTitle,
+                            font: .system(size: 13),
+                            color: item.isDone ? Theme.dim : Theme.text,
+                            strikethrough: item.isDone,
+                            strikethroughColor: Theme.dim,
+                            lineLimit: 2
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(TitleHitArea(
+                            text: item.title,
+                            onClick: { store.beginEdit(item) },
+                            onDragStart: { store.titleDragActive = true; store.beginDrag(item) },
+                            onDragEnd: { store.clearDrag() }
+                        ))
+                        if item.childLineCount > 0 {
+                            ChildLinesDisclosureBadge(
+                                count: item.childLineCount,
+                                expanded: childrenExpanded
+                            ) {
+                                fold.toggleChildren(expandedKey)
+                            }
+                        }
                     }
+                    .padding(.top, 1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 1)
-                .overlay(TitleHitArea(
-                    text: item.title,
-                    onClick: { store.beginEdit(item) },
-                    onDragStart: { store.titleDragActive = true; store.beginDrag(item) },
-                    onDragEnd: { store.clearDrag() }
-                ))
+            }
+
+            if childrenExpanded {
+                OutlineChildrenPreview(childLines: item.childLines, leadingPadding: 28)
             }
         }
         .padding(.vertical, 5)

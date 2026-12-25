@@ -465,4 +465,58 @@ final class ObsidianTaskParserTests: XCTestCase {
         XCTAssertNil(tasks[4].timePrefix)
         XCTAssertEqual(tasks[4].effectiveTimePrefix, "14:30")
     }
+
+    func testChildLinesDiaryOffsetMoveAndScaffold() {
+        let source = """
+        ---
+        journal: 每日
+        journal-date: 2026-12-25
+        ---
+        - TODO 父任务
+        \t- 子项1
+        \t\t- 孙项
+        - TODO 保留项
+
+        <!-- agent-deck:layout:start -->
+        ## 正在做
+        <!-- agent-deck:layout:end -->
+        """
+        let tasks = ObsidianTaskParser.parse(text: source, filePath: "/vault/日记/2026_12_25.md", day: sampleDay, dayKey: "2026-12-25")
+        XCTAssertEqual(tasks[0].childLines, ["\t- 子项1", "\t\t- 孙项"])
+        XCTAssertEqual(tasks[0].childLineCount, 2)
+
+        // Scaffold tomorrow's diary frontmatter
+        let scaffold = ObsidianTaskParser.scaffoldNewDiaryContent(fromSibling: source, targetDayKey: "2026-12-26")
+        XCTAssertEqual(scaffold, "---\njournal: 每日\njournal-date: 2026-12-26\n---\n")
+
+        // Move task block including children into tomorrow's diary
+        guard case .success(let moved) = ObsidianTaskParser.moveTaskBlock(
+            from: source,
+            lineIndex: tasks[0].lineIndex,
+            expectedRawLine: tasks[0].rawLine,
+            into: scaffold
+        ) else {
+            return XCTFail("Expected moveTaskBlock success")
+        }
+        XCTAssertEqual(moved.movedLineCount, 3)
+        XCTAssertFalse(moved.updatedSource.contains("父任务"))
+        XCTAssertTrue(moved.updatedSource.contains("- TODO 保留项"))
+        XCTAssertTrue(moved.updatedTarget.contains("journal-date: 2026-12-26\n---\n- TODO 父任务\n\t- 子项1\n\t\t- 孙项\n"))
+
+        // diaryPath(dayOffset: 1) respects custom dayBoundary
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let ref = cal.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 2, minute: 0))!
+        let tomorrow = ObsidianTaskParser.diaryPath(
+            vaultPath: "/vault",
+            diaryFolder: "日记",
+            dateFormat: "YYYY_MM_DD",
+            dayOffset: 1,
+            referenceDate: ref,
+            dayBoundary: DayBoundary(hour: 7),
+            calendar: cal
+        )
+        XCTAssertEqual(tomorrow?.dayKey, "2026-12-26")
+        XCTAssertEqual(tomorrow?.path, "/vault/日记/2026_12_26.md")
+    }
 }
