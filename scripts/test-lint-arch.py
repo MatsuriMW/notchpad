@@ -289,6 +289,7 @@ class LintArchTests(unittest.TestCase):
         import os
         import subprocess
         import sys
+        from unittest import mock
 
         spec = importlib.util.spec_from_file_location(
             "check_staged_files",
@@ -327,13 +328,14 @@ class LintArchTests(unittest.TestCase):
             git("add", "大图.png")
             (root / "大图.png").write_bytes(b"small")
 
-            blocked = mod.validate_staged_files(root=root, allow_large=False)
-            self.assertFalse(blocked["ok"])
-            self.assertTrue(any("大图.png" in err for err in blocked["errors"]))
+            with mock.patch.dict(os.environ, env, clear=True):
+                blocked = mod.validate_staged_files(root=root, allow_large=False)
+                self.assertFalse(blocked["ok"])
+                self.assertTrue(any("大图.png" in err for err in blocked["errors"]))
 
-            bypassed = mod.validate_staged_files(root=root, allow_large=True)
-            self.assertTrue(bypassed["ok"])
-            self.assertTrue(bypassed["warnings"])
+                bypassed = mod.validate_staged_files(root=root, allow_large=True)
+                self.assertTrue(bypassed["ok"])
+                self.assertTrue(bypassed["warnings"])
 
 
 if __name__ == "__main__":
