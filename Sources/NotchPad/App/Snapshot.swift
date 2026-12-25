@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 /// `--snapshot <文件夹>`：把每个 tab、关键子视图与设置分段各存一张 PNG，然后退出。
 /// 加 `--snapshot-transparent` 可输出透明底的刘海面板本体，方便后续合成海报或宣传图。
@@ -61,6 +64,34 @@ enum Snapshot {
             try? await Task.sleep(for: .milliseconds(250))
             await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
                           to: dir.appendingPathComponent("\(lang)-settings-capture.png"))
+
+            model.settingsSection = .general
+            try? await Task.sleep(for: .milliseconds(250))
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-settings-general.png"))
+
+            let originalConfig = model.config
+            var smallConfig = originalConfig
+            smallConfig.panel = PanelSpec(size: .small, width: nil, height: nil)
+            model.setConfig(smallConfig)
+            let smallG = NotchGeometry.current(panel: model.config.panel)
+            let smallCanvas = transparent
+                ? CGSize(width: smallG.size.width + NotchGeometry.margin * 2, height: smallG.size.height + NotchGeometry.margin)
+                : CGSize(width: smallG.size.width + 200, height: smallG.size.height + 70)
+
+            model.showingSettings = false
+            model.tabIndex = 0
+            try? await Task.sleep(for: .milliseconds(300))
+            await capture(model: model, geometry: smallG, canvas: smallCanvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-small-todo.png"))
+
+            model.showingSettings = true
+            model.settingsSection = .general
+            try? await Task.sleep(for: .milliseconds(250))
+            await capture(model: model, geometry: smallG, canvas: smallCanvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-small-settings-general.png"))
+
+            model.setConfig(originalConfig)
 
             NSApp.terminate(nil)
         }

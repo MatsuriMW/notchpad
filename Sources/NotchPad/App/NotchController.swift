@@ -83,9 +83,16 @@ struct NotchGeometry: Equatable {
         let descriptor = descriptor(from: screen)
         let metrics = ScreenSelector.notchMetrics(for: descriptor)
         let notch = CGSize(width: metrics.notchWidth, height: metrics.hotZoneHeight)
-        let width = panel?.width.map { CGFloat($0) } ?? 740
-        let height = panel?.height.map { CGFloat($0) } ?? 460
-        let size = CGSize(width: max(width, notch.width + 380), height: min(max(height, 200), screen.frame.height - 40))
+        let resolved = PanelSizePolicy.clampedSize(
+            preset: panel?.size,
+            customWidth: panel?.width,
+            customHeight: panel?.height,
+            notchWidth: metrics.notchWidth,
+            screenWidth: Double(screen.frame.width),
+            screenHeight: Double(screen.frame.height),
+            windowMargin: Double(Self.margin)
+        )
+        let size = CGSize(width: resolved.width, height: resolved.height)
         return NotchGeometry(
             screen: screen.frame,
             notch: notch,
@@ -122,12 +129,40 @@ struct NotchGeometry: Equatable {
     }
 }
 
+@MainActor
+private final class NotchViewport: ObservableObject {
+    @Published var geometry: NotchGeometry
+
+    init(geometry: NotchGeometry) {
+        self.geometry = geometry
+    }
+}
+
+private struct NotchHostedView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var viewport: NotchViewport
+
+    var body: some View {
+        let g = viewport.geometry
+        NotchRootView(
+            model: model,
+            notch: g.notch,
+            headerHeight: g.headerHeight,
+            hasPhysicalNotch: g.hasPhysicalNotch,
+            size: g.size,
+            margin: NotchGeometry.margin
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
 /// 管窗口和鼠标：碰到刘海展开，移开收起；支持全局热键在鼠标所在屏幕顶部居中唤醒
 /// owns the window: hover the notch to expand, leave to collapse, or summon via global hotkey on the active display
 @MainActor
 final class NotchController {
     private let model: AppModel
     private let panel: NotchPanel
+    private let viewport: NotchViewport
     private let globalHotKey = GlobalHotKey()
     private var hoverGeometry: NotchGeometry
     private var geometry: NotchGeometry
@@ -135,6 +170,9 @@ final class NotchController {
     private var expandTask: Task<Void, Never>?
     private var collapseTask: Task<Void, Never>?
     private var hideTask: Task<Void, Never>?
+    private var resizeFrameTask: Task<Void, Never>?
+    private var resizeGraceTask: Task<Void, Never>?
+    private var inResizeGrace = false
     private var pinned = false
     private let debug = CommandLine.arguments.contains("--debug")
 
@@ -142,6 +180,7 @@ final class NotchController {
         self.model = model
         hoverGeometry = .defaultHover(panel: model.config.panel)
         geometry = hoverGeometry
+        viewport = NotchViewport(geometry: geometry)
         panel = NotchPanel(contentRect: geometry.panelFrame,
                            styleMask: [.borderless, .nonactivatingPanel],
                            backing: .buffered, defer: false)
@@ -155,11 +194,13 @@ final class NotchController {
         panel.becomesKeyOnlyIfNeeded = true   // 点按钮不抢键盘，点输入框才接管
         panel.isReleasedWhenClosed = false
         panel.appearance = NSAppearance(named: .darkAqua)
-        mountContent(display: false)
+        let host = NSHostingView(rootView: NotchHostedView(model: model, viewport: viewport))
+        host.sizingOptions = []
+        panel.contentView = host
 
         model.makeKey = { [weak self] in self?.panel.makeKey() }
         model.collapse = { [weak self] in self?.collapse(force: true) }
-        model.panelChanged = { [weak self] in self?.screensChanged() }
+        model.panelChanged = { [weak self] in self?.screensChanged(animateResize: true) }
         model.hotKeyChanged = { [weak self] in self?.syncGlobalHotKey() }
         model.hotKeyRecordingChanged = { [weak self] recording in self?.setHotKeyRecording(recording) }
         globalHotKey.onTrigger = { [weak self] in self?.toggleFromHotKey() }
@@ -168,7 +209,7 @@ final class NotchController {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.screensChanged() }
+            MainActor.assumeIsolated { self?.screensChanged(animateResize: false) }
         }
     }
 
@@ -177,8 +218,10 @@ final class NotchController {
         hideTask?.cancel(); hideTask = nil
         if pin { pinned = true }
         if !pin && geometry != hoverGeometry {
-            geometry = hoverGeometry
-            mountContent(display: false)
+            applyGeometry(hoverGeometry, display: false, animateResize: false)
+        } else if panel.frame != geometry.panelFrame {
+            resizeFrameTask?.cancel(); resizeFrameTask = nil
+            panel.setFrame(geometry.panelFrame, display: false)
         }
         guard !model.expanded else {
             if makeKey {
@@ -199,6 +242,9 @@ final class NotchController {
         collapseTask?.cancel(); collapseTask = nil
         if force { pinned = false }
         guard model.expanded, !pinned else { return }
+        resizeFrameTask?.cancel(); resizeFrameTask = nil
+        resizeGraceTask?.cancel(); resizeGraceTask = nil
+        inResizeGrace = false
         model.stopRecordingHotKey()
         model.endEdit(save: true)   // 收起前把正在改的标题存好 / save an in-progress edit before closing
         model.showingSettings = false
@@ -215,8 +261,9 @@ final class NotchController {
         hideTask = later(.milliseconds(380)) { controller in
             controller.panel.orderOut(nil)
             if controller.geometry != controller.hoverGeometry {
-                controller.geometry = controller.hoverGeometry
-                controller.mountContent(display: false)
+                controller.applyGeometry(controller.hoverGeometry, display: false, animateResize: false)
+            } else if controller.panel.frame != controller.geometry.panelFrame {
+                controller.panel.setFrame(controller.geometry.panelFrame, display: false)
             }
         }
     }
@@ -232,8 +279,7 @@ final class NotchController {
         if model.expanded {
             if target.screen != geometry.screen {
                 model.prepareForHotKeySummon()
-                geometry = target
-                mountContent(display: true)
+                applyGeometry(target, display: true, animateResize: false)
                 pinned = true
                 panel.orderFrontRegardless()
                 panel.makeKey()
@@ -245,8 +291,7 @@ final class NotchController {
         }
 
         if geometry != target {
-            geometry = target
-            mountContent(display: false)
+            applyGeometry(target, display: false, animateResize: false)
         }
         model.prepareForHotKeySummon()
         expand(pin: true, makeKey: true)
@@ -274,18 +319,52 @@ final class NotchController {
         }
     }
 
-    private func mountContent(display: Bool) {
-        panel.setFrame(geometry.panelFrame, display: display)
-        let host = NSHostingView(rootView: NotchRootView(
-            model: model,
-            notch: geometry.notch,
-            headerHeight: geometry.headerHeight,
-            hasPhysicalNotch: geometry.hasPhysicalNotch,
-            size: geometry.size,
-            margin: NotchGeometry.margin
-        ))
-        host.sizingOptions = []
-        panel.contentView = host
+    private func applyGeometry(_ next: NotchGeometry, display: Bool, animateResize: Bool) {
+        let previous = geometry
+        geometry = next
+        resizeFrameTask?.cancel()
+        resizeFrameTask = nil
+        resizeGraceTask?.cancel()
+        resizeGraceTask = nil
+        inResizeGrace = false
+
+        if animateResize && model.expanded && previous.screen == next.screen {
+            let prevFrame = previous.panelFrame
+            let nextFrame = next.panelFrame
+            let maxWidth = max(panel.frame.width, prevFrame.width, nextFrame.width)
+            let maxHeight = max(panel.frame.height, prevFrame.height, nextFrame.height)
+            let animationFrame = NSRect(
+                x: next.screen.midX - maxWidth / 2,
+                y: next.screen.maxY - maxHeight,
+                width: maxWidth,
+                height: maxHeight
+            )
+            if panel.frame != animationFrame {
+                panel.setFrame(animationFrame, display: false)
+            }
+            collapseTask?.cancel()
+            collapseTask = nil
+            inResizeGrace = true
+            resizeGraceTask = later(.milliseconds(650)) { controller in
+                controller.inResizeGrace = false
+                controller.resizeGraceTask = nil
+                controller.mouseMoved()
+            }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                viewport.geometry = next
+            }
+            if panel.frame != nextFrame {
+                resizeFrameTask = later(.milliseconds(560)) { controller in
+                    controller.resizeFrameTask = nil
+                    guard controller.panel.frame != controller.geometry.panelFrame else { return }
+                    controller.panel.setFrame(controller.geometry.panelFrame, display: false)
+                }
+            }
+            return
+        }
+
+        viewport.geometry = next
+        panel.setFrame(next.panelFrame, display: display)
     }
 
     private func installMonitors() {
@@ -318,7 +397,7 @@ final class NotchController {
         let p = NSEvent.mouseLocation
         if model.expanded {
             let inside = geometry.contentFrame.insetBy(dx: -6, dy: -6).contains(p) || geometry.hotZone.contains(p)
-            if inside || model.isInteractionActive || pinned {
+            if inside || model.isInteractionActive || pinned || inResizeGrace {
                 collapseTask?.cancel(); collapseTask = nil
             } else if collapseTask == nil {
                 collapseTask = later(.milliseconds(300)) { $0.collapse() }
@@ -404,18 +483,16 @@ final class NotchController {
         return mods
     }
 
-    private func screensChanged() {
+    private func screensChanged(animateResize: Bool = false) {
         hoverGeometry = NotchGeometry.defaultHover(panel: model.config.panel)
         if model.expanded {
             let center = NSPoint(x: geometry.screen.midX, y: geometry.screen.midY)
             let next = NotchGeometry.containing(center: center, panel: model.config.panel) ?? hoverGeometry
             guard next != geometry else { return }
-            geometry = next
-            mountContent(display: true)
+            applyGeometry(next, display: true, animateResize: animateResize)
         } else {
             guard hoverGeometry != geometry else { return }
-            geometry = hoverGeometry
-            mountContent(display: false)
+            applyGeometry(hoverGeometry, display: false, animateResize: false)
         }
     }
 

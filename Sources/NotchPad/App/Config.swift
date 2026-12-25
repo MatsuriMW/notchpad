@@ -33,6 +33,7 @@ struct AppConfig: Codable, Equatable {
 }
 
 struct PanelSpec: Codable, Equatable {
+    var size: PanelSizePreset?
     var width: Double?
     var height: Double?
 }
