@@ -50,24 +50,20 @@ extension AppModel {
         }
     }
 
-    func searchCounts(for query: SearchQuery) -> (currentMatched: Int, currentTotal: Int, allMatched: Int) {
+    func searchCountLabel(for query: SearchQuery, scope: SearchScope) -> String {
         let tabs = visibleTabs
         let currentIdx = min(tabIndex, max(0, tabs.count - 1))
-        guard !query.isEmpty else {
-            return (0, 0, 0)
+        guard !query.isEmpty, tabs.indices.contains(currentIdx) else {
+            return ""
         }
-        var currentMatched = 0
-        var currentTotal = 0
-        var allMatched = 0
-        for (i, spec) in tabs.enumerated() {
-            let pair = tabSearchCount(spec: spec, index: i, query: query)
-            allMatched += pair.matched
-            if i == currentIdx {
-                currentMatched = pair.matched
-                currentTotal = pair.total
-            }
+        switch scope {
+        case .allTabs:
+            let total = globalSearchSections(for: query).reduce(0) { $0 + $1.hits.count }
+            return "\(total)"
+        case .currentTab:
+            let current = tabSearchCount(spec: tabs[currentIdx], index: currentIdx, query: query)
+            return "\(current.matched)/\(current.total)"
         }
-        return (currentMatched, currentTotal, allMatched)
     }
 
     func globalSearchSections(for query: SearchQuery) -> [GlobalSearchSection] {
@@ -104,13 +100,14 @@ extension AppModel {
             }
             return (scoped.filter { SearchMatcher.matches(github: $0, query: query) }.count, scoped.count)
         case .pipeline:
+            let showDone = spec.showDone ?? true
             if let path = spec.resolvedPipelineFilePath(obsidian: config.obsidian) {
-                let all = pipelineFiles.items(for: path)
-                let matched = all.filter { item in
+                let visible = pipelineFiles.items(for: path).filter { !$0.isDone || showDone }
+                let matched = visible.filter { item in
                     let stageTitle = item.isDone ? spec.resolvedDoneTitle : item.stageIndex.flatMap { spec.stages?.indices.contains($0) == true ? spec.stages?[$0].title : nil }
                     return SearchMatcher.matches(pipelineFileItem: item, stageTitle: stageTitle, query: query)
                 }.count
-                return (matched, all.count)
+                return (matched, visible.count)
             }
             var total = 0, matched = 0
             for stage in spec.stages ?? [] {
@@ -118,7 +115,7 @@ extension AppModel {
                 total += open.count
                 matched += open.filter { SearchMatcher.matches(reminder: $0, sectionTitle: stage.title, query: query) }.count
             }
-            if spec.showDone ?? true {
+            if showDone {
                 let done = reminders.doneItems(spec, limit: nil).items
                 total += done.count
                 matched += done.filter { SearchMatcher.matches(reminder: $0, sectionTitle: spec.resolvedDoneTitle, query: query) }.count
@@ -236,8 +233,9 @@ extension AppModel {
             }
         case .pipeline:
             if let path = spec.resolvedPipelineFilePath(obsidian: config.obsidian) {
+                let showDone = spec.showDone ?? true
                 let doneTitle = spec.resolvedDoneTitle
-                for item in pipelineFiles.items(for: path) {
+                for item in pipelineFiles.items(for: path) where !item.isDone || showDone {
                     let stageTitle = item.isDone ? doneTitle : item.stageIndex.flatMap { spec.stages?.indices.contains($0) == true ? spec.stages?[$0].title : nil }
                     guard let s = SearchMatcher.score(pipelineFileItem: item, stageTitle: stageTitle, query: query) else { continue }
                     push(GlobalSearchHit(

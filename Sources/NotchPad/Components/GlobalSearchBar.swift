@@ -168,10 +168,7 @@ private struct SearchCountBadge: View {
     @ObservedObject var pins: PinState
 
     var body: some View {
-        let counts = model.searchCounts(for: search.query)
-        let label = search.scope == .allTabs
-            ? "\(counts.allMatched)"
-            : "\(counts.currentMatched)/\(counts.currentTotal)"
+        let label = model.searchCountLabel(for: search.query, scope: search.scope)
 
         Text(label)
             .font(.system(size: 10, weight: .medium))
