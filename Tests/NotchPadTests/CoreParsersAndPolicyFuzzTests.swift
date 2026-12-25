@@ -656,7 +656,7 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
         }
     }
 
-    func testDoneOrderingFuzzInvariants() {
+    func testDoneOrderingAndSearchQueryFuzzInvariants() {
         let seed = fuzzSeed
         let iters = fuzzIterations
         var rng = SplitMix64(seed: seed)
@@ -702,6 +702,23 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
             let sorted = keys.sorted(by: DoneOrdering.isBefore)
             let permuted = shuffle(keys, rng: &rng).sorted(by: DoneOrdering.isBefore)
             XCTAssertEqual(permuted, sorted, "DoneOrdering not permutation-deterministic seed=\(seed) iter=\(iter)")
+
+            // SearchQuery invariants
+            let rawFragments = ["", " ", "Outline", "outline", "Ｏｕｔｌｉｎｅ", "ＰＲ", "pr", "14", "１４", "Café", "cafe", "刘海记", "todo", "\t", "\n"]
+            let rawQuery = (0..<rng.nextInt(in: 0...4)).map { _ in rng.pick(rawFragments) }.joined(separator: " ")
+            let query = SearchQuery(rawQuery)
+            let primary = (0..<rng.nextInt(in: 0...4)).map { _ in rng.pick(rawFragments) }.joined(separator: " ")
+            let secondary: [String?] = [rng.pick(rawFragments), nil, rng.pick(rawFragments)]
+            let allFields: [String?] = [primary] + secondary
+
+            let matched = query.matches(fields: allFields)
+            let scored = query.score(primary: primary, secondary: secondary)
+            XCTAssertEqual(scored != nil, matched, "score != nil must equal matches seed=\(seed) iter=\(iter)")
+            if query.isEmpty {
+                XCTAssertTrue(matched, "Empty query must match all fields seed=\(seed) iter=\(iter)")
+                XCTAssertEqual(scored, 0, "Empty query must score 0 seed=\(seed) iter=\(iter)")
+            }
+            XCTAssertEqual(SearchQuery(rawQuery.lowercased()).matches(fields: allFields), matched, "Case invariance violated seed=\(seed) iter=\(iter)")
         }
     }
 
