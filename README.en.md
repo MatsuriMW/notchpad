@@ -31,7 +31,8 @@ NotchPad is a lightweight native macOS panel tucked into your MacBook's notch. H
   - **Sections**: Parallel Apple Reminders checklists (such as quadrants) with an optional read-only pinned card.
   - **Jots**: Saves one-line notes into Apple Notes with a timestamp and optional dictation.
 - **Everyday details**:
-  - **Quick capture**: In Todo, press `⏎` to save to today's Obsidian daily note (falls back to Reminders without Obsidian), or `⌘⏎` to save to Apple Reminders.
+  - **Quick capture**: In Todo, press `⏎` to save to today's Obsidian daily note (falls back to Reminders without Obsidian), or `⌘⏎` to save to Apple Reminders. Same-day items stay sorted newest-first across sources while respecting your day-start boundary.
+  - **Global unified search**: Click the header magnifying glass or press `⌘F` to filter all 7 view types in place (keeping your query across tab switches), or switch to **All** for grouped cross-tab results.
   - **Inline editing & safe delete**: Click any item to edit text, set priority, pin it, or open its source. Deleting an Obsidian task that has child lines asks for confirmation first.
   - **Obsidian WikiLinks**: Highlights `[[Note]]`, `[[Note|Alias]]`, `[[Note#Heading]]`, and `[[Note#^block]]`, and jumps straight to Obsidian from the editor card or context menu.
   - **Built-in Settings**: Click the gear icon or **⋯ › Settings…** to reorder and toggle tabs, adjust Obsidian lookback days and day-start time, choose tracked macOS Calendar categories, pick GitHub scope (whole account or selected repos), switch language, or turn on Launch at Login.
@@ -68,7 +69,8 @@ Requires macOS 14 or later.
 | `⌘⏎` | Todo / Done: save to Apple Reminders |
 | `⌥⏎` | Jots: insert a newline |
 | `⌘1` .. `⌘N` | Switch between enabled tabs |
-| `Esc` | Cancel inline edit, close Settings, or collapse the panel |
+| `⌘F` | Open and focus the global unified search bar (current tab or all views) |
+| `Esc` | Cancel inline edit, close search, close Settings, or collapse the panel |
 | Right-click / `Control+Click` | PR & Issue: jump to the PR/Issue or repo homepage. Other lists: move, edit, open WikiLink, or delete |
 | Drag | Move items across stages/sections, or drop into another app to paste the title |
 

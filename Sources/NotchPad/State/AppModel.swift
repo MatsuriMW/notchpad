@@ -11,7 +11,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var configNotice: String?
     @Published var showingSettings = false {
         didSet {
-            if !showingSettings { stopRecordingHotKey() }
+            if showingSettings {
+                search.close()
+            } else {
+                stopRecordingHotKey()
+            }
         }
     }
     @Published var settingsSection: SettingsSection = .modules
@@ -25,6 +29,9 @@ final class AppModel: ObservableObject {
             stopRecordingHotKey()
             endEdit(save: true)
             clearFocus()
+            if search.scope == .allTabs {
+                search.scope = .currentTab
+            }
             switch tab.type {
             case .jots: notes.refresh(folder: tab.folderName)
             case .github: github.refreshIfStale(spec: githubTabSpec)
@@ -55,6 +62,7 @@ final class AppModel: ObservableObject {
     let notes: NotesState
     let pipelineFiles: MarkdownPipelineState
     let pins: PinState
+    let search = SearchState()
 
     var makeKey: () -> Void = {}
     var collapse: () -> Void = {}
@@ -109,7 +117,7 @@ final class AppModel: ObservableObject {
     }
 
     var isInteractionActive: Bool {
-        editing || reminders.titleDragActive || pipelineFiles.titleDragActive || hasActiveInlineEdit || recordingHotKey || pickingFile
+        editing || search.isPresented || reminders.titleDragActive || pipelineFiles.titleDragActive || hasActiveInlineEdit || recordingHotKey || pickingFile
     }
 
     var activeHotKey: HotKeyShortcut? {

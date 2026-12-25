@@ -9,6 +9,7 @@ struct DoneTabView: View {
     let model: AppModel
     @ObservedObject var obsidian: ObsidianState
     @ObservedObject var reminders: RemindersState
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let index: Int
 
@@ -17,7 +18,9 @@ struct DoneTabView: View {
         let boundary = model.diaryDayBoundary
         let hasObsidian = model.config.obsidian != nil
         let targetReminderList = spec.list ?? model.primaryReminderListName
-        let doneItems = model.unifiedDoneItems(days: obsidian.diaryDays)
+        let query = search.activeQuery
+        let allDoneItems = model.unifiedDoneItems(days: obsidian.diaryDays)
+        let doneItems = query.isEmpty ? allDoneItems : allDoneItems.filter { SearchMatcher.matches(done: $0, query: query) }
         let obsCount = doneItems.filter { if case .obsidian = $0 { return true }; return false }.count
         let remCount = doneItems.count - obsCount
         let groups = Dictionary(grouping: doneItems, by: { $0.logicalDay(using: boundary) }).sorted { $0.key > $1.key }
@@ -68,9 +71,11 @@ struct DoneTabView: View {
                     customRange: DayRangePolicy.diary.allowedRange
                 )
                 Spacer()
-                Text(hasObsidian
-                     ? L.s("Obsidian \(obsCount) · 提醒事项 \(remCount)", "Obsidian \(obsCount) · Reminders \(remCount)")
-                     : L.s("已完成 \(remCount) 条", "\(remCount) completed"))
+                Text(!query.isEmpty
+                     ? L.s("命中 \(doneItems.count) / 共 \(allDoneItems.count)", "\(doneItems.count) / \(allDoneItems.count) matched")
+                     : (hasObsidian
+                        ? L.s("Obsidian \(obsCount) · 提醒事项 \(remCount)", "Obsidian \(obsCount) · Reminders \(remCount)")
+                        : L.s("已完成 \(remCount) 条", "\(remCount) completed")))
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.dim)
@@ -78,11 +83,15 @@ struct DoneTabView: View {
             .padding(.horizontal, 4)
 
             if doneItems.isEmpty {
-                Hint(text: hasObsidian
-                     ? L.s("最近 \(obsidian.diaryDays) 天还没有已完成的非 AI 任务。",
-                           "No completed manual tasks in the last \(obsidian.diaryDays) day(s).")
-                     : L.s("最近 \(obsidian.diaryDays) 天还没有已完成的提醒事项。",
-                           "No completed reminders in the last \(obsidian.diaryDays) day(s)."))
+                if search.isActive {
+                    SearchEmptyState(model: model, search: search, accent: accent)
+                } else {
+                    Hint(text: hasObsidian
+                         ? L.s("最近 \(obsidian.diaryDays) 天还没有已完成的非 AI 任务。",
+                               "No completed manual tasks in the last \(obsidian.diaryDays) day(s).")
+                         : L.s("最近 \(obsidian.diaryDays) 天还没有已完成的提醒事项。",
+                               "No completed reminders in the last \(obsidian.diaryDays) day(s)."))
+                }
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {

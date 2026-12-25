@@ -3,6 +3,7 @@ import SwiftUI
 /// 原有纯提醒事项分段清单（向后兼容，复用 RemindersSectionsList）。
 struct SectionsView: View {
     let model: AppModel
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let index: Int
 
@@ -11,7 +12,7 @@ struct SectionsView: View {
     var body: some View {
         VStack(spacing: 8) {
             if let pinned = spec.pinned {
-                PinnedCard(model: model, spec: pinned, state: model.pinned[index])
+                PinnedCard(model: model, spec: pinned, state: model.pinned[index], query: search.activeQuery)
             }
             if !sections.isEmpty {
                 RemindersQuickInput(
@@ -27,6 +28,7 @@ struct SectionsView: View {
                     RemindersSectionsList(
                         model: model,
                         reminders: model.reminders,
+                        search: search,
                         spec: spec,
                         index: index,
                         showDoneItems: true,

@@ -8,6 +8,7 @@ import NotchPadCore
 
 struct TodoTabView: View {
     let model: AppModel
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let index: Int
 
@@ -17,7 +18,7 @@ struct TodoTabView: View {
 
         VStack(spacing: 8) {
             if let pinned = spec.pinned {
-                PinnedCard(model: model, spec: pinned, state: model.pinned[index])
+                PinnedCard(model: model, spec: pinned, state: model.pinned[index], query: search.activeQuery)
             }
             if hasObsidian || spec.primaryTodoListName != nil {
                 QuickCaptureBar(
@@ -56,6 +57,7 @@ struct TodoTabView: View {
                 obsidian: model.obsidian,
                 reminders: model.reminders,
                 pins: model.pins,
+                search: search,
                 spec: spec,
                 accent: accent,
                 hasObsidian: hasObsidian
@@ -80,6 +82,7 @@ private struct UnifiedTodoList: View {
     @ObservedObject var obsidian: ObsidianState
     @ObservedObject var reminders: RemindersState
     @ObservedObject var pins: PinState
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let accent: Color
     let hasObsidian: Bool
@@ -91,13 +94,20 @@ private struct UnifiedTodoList: View {
     }
 
     var body: some View {
-        let items = model.unifiedTodoItems(for: spec)
+        let query = search.activeQuery
+        let allItems = model.unifiedTodoItems(for: spec)
+        let items = query.isEmpty ? allItems : allItems.filter { SearchMatcher.matches(todo: $0, query: query) }
         let focusedCount = items.filter(isFocused).count
         let showReminderInlineError = hasObsidian && !listNames.isEmpty && (reminders.state == .denied || isFailed(reminders.state))
 
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                if focusedCount > 0 {
+                if !query.isEmpty {
+                    Text(L.s("命中 \(items.count) / 共 \(allItems.count)", "\(items.count) / \(allItems.count) matched"))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.dim)
+                } else if focusedCount > 0 {
                     Text(L.s("置顶/优先 \(focusedCount) · 共 \(items.count)", "\(focusedCount) focused · \(items.count) total"))
                         .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
@@ -184,7 +194,9 @@ private struct UnifiedTodoList: View {
     @ViewBuilder
     private func listContent(items: [UnifiedTodoItem], focusedCount: Int) -> some View {
         if items.isEmpty {
-            if hasObsidian, case .failed(let msg) = obsidian.state {
+            if search.isActive {
+                SearchEmptyState(model: model, search: search, accent: accent)
+            } else if hasObsidian, case .failed(let msg) = obsidian.state {
                 EmptyLine(text: msg)
             } else if (hasObsidian && obsidian.state == .idle) || (!listNames.isEmpty && reminders.state == .idle) {
                 EmptyLine(text: L.s("正在读取待办…", "Loading tasks…"))

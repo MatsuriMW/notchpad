@@ -247,6 +247,7 @@ final class NotchController {
         inResizeGrace = false
         model.stopRecordingHotKey()
         model.endEdit(save: true)   // 收起前把正在改的标题存好 / save an in-progress edit before closing
+        model.search.close()
         model.showingSettings = false
         model.clearPendingTodoFocus()
         model.clearFocus()
@@ -442,6 +443,10 @@ final class NotchController {
                 model.endEdit(save: false)
                 return true
             }
+            if model.search.isPresented {
+                model.closeGlobalSearch()
+                return true
+            }
             if model.showingSettings {
                 model.showingSettings = false
                 return true
@@ -458,11 +463,16 @@ final class NotchController {
                 return true
             }
         }
+        // ⌘F：打开并聚焦全局统一搜索框 / ⌘F open and focus global search
+        if mods == .command && (event.keyCode == 3 || event.charactersIgnoringModifiers?.lowercased() == "f") {
+            if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
+            model.openGlobalSearch()
+            return true
+        }
         // ⌘1、⌘2… 切换 tab / ⌘1, ⌘2… switch tabs
         if event.modifierFlags.contains(.command),
            let c = event.charactersIgnoringModifiers, let n = Int(c), (1...model.visibleTabs.count).contains(n) {
-            model.showingSettings = false
-            model.tabIndex = n - 1
+            model.selectTab(n - 1)
             return true
         }
         return false
