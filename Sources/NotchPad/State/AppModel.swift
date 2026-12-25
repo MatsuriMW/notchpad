@@ -117,6 +117,30 @@ final class AppModel: ObservableObject {
         return nil
     }
 
+    var activePanelSizePreset: PanelSizePreset? {
+        PanelSizePolicy.activePreset(
+            preset: config.panel?.size,
+            customWidth: config.panel?.width,
+            customHeight: config.panel?.height
+        )
+    }
+
+    var nextPanelSizePreset: PanelSizePreset {
+        PanelSizePolicy.nextTogglePreset(
+            preset: config.panel?.size,
+            customWidth: config.panel?.width,
+            customHeight: config.panel?.height
+        )
+    }
+
+    var customPanelDimensionsText: String? {
+        PanelSizePolicy.customDimensionsText(
+            preset: config.panel?.size,
+            customWidth: config.panel?.width,
+            customHeight: config.panel?.height
+        )
+    }
+
     init(demo: Bool, preset: String?) {
         self.demo = demo
         fixedPreset = preset

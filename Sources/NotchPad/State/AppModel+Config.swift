@@ -28,6 +28,21 @@ extension AppModel {
         persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
     }
 
+    // MARK: 面板尺寸
+
+    func setPanelSize(_ preset: PanelSizePreset) {
+        if activePanelSizePreset == preset, config.panel?.width == nil, config.panel?.height == nil {
+            return
+        }
+        var updated = config
+        updated.panel = (preset == .defaultPreset) ? nil : PanelSpec(size: preset, width: nil, height: nil)
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func togglePanelSize() {
+        setPanelSize(nextPanelSizePreset)
+    }
+
     // MARK: 模块顺序与开关
 
     func canDisableTab(at rawIndex: Int) -> Bool {
