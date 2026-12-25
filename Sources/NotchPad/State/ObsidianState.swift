@@ -120,7 +120,7 @@ final class ObsidianState: ObservableObject {
         }
     }
 
-    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, keyword: String = "TODO", onSuccess: (() -> Void)? = nil) {
+    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, keyword: String = "TODO", onSuccess: (() -> Void)? = nil, onFailure: ((String) -> Void)? = nil) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let spec else { return }
         writeNotice = nil
@@ -133,7 +133,9 @@ final class ObsidianState: ObservableObject {
                 refresh(spec: spec, force: true)
                 onSuccess?()
             case .failure(let err):
-                writeNotice = err.localizedMessage
+                let msg = err.localizedMessage
+                writeNotice = msg
+                onFailure?(msg)
             }
         }
     }
@@ -163,7 +165,13 @@ final class ObsidianState: ObservableObject {
                     }
                     refresh(spec: spec, force: true)
                 }
-                onResult?(.success(max(1, created.count)))
+                if created.isEmpty {
+                    let msg = L.s("待办内容不能为空", "Task content cannot be empty")
+                    writeNotice = msg
+                    onResult?(.failure(BackendError(message: msg)))
+                } else {
+                    onResult?(.success(created.count))
+                }
             case .failure(let err):
                 let msg = err.localizedMessage
                 writeNotice = msg

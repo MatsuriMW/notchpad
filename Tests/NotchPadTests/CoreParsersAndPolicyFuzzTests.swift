@@ -1069,7 +1069,7 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
             {"tag_name":"\(tag)","name":"Release","html_url":"\(scheme)://example.com/rel","draft":\(draft)}
             """.data(using: .utf8)!
             let parsed = ReleaseUpdateParser.parseLatestRelease(from: payload)
-            if draft || (scheme != "https" && scheme != "http") || SemanticVersion(tag) == nil {
+            if draft || scheme != "https" || SemanticVersion(tag) == nil {
                 XCTAssertNil(parsed, "Unsafe/invalid release accepted: draft=\(draft) scheme=\(scheme) tag=\(tag) seed=\(seed) iter=\(iter)")
             } else {
                 XCTAssertNotNil(parsed, "Valid release rejected: seed=\(seed) iter=\(iter)")

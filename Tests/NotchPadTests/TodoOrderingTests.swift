@@ -161,4 +161,24 @@ final class TodoOrderingTests: XCTestCase {
         XCTAssertEqual(groups[1].items.map(\.id), ["n1", "n2"])
         XCTAssertEqual(groups[2].items.map(\.id), ["plain"])
     }
+
+    func testWikiLinkGroupingDoesNotCollideWithUngroupedSentinel() {
+        struct Entry {
+            let id: String
+            let raw: String
+            let key: TodoSortKey
+        }
+        let day = Date(timeIntervalSince1970: 1_798_000_000)
+        let entries = [
+            Entry(id: "plain", raw: "无链接任务", key: TodoSortKey(isPinned: false, day: day, timestamp: day, stableID: "plain")),
+            Entry(id: "sentinel", raw: "[[__ungrouped__]] 碰撞测试", key: TodoSortKey(isPinned: false, day: day, timestamp: day, stableID: "sentinel")),
+        ]
+        let groups = TodoWikiLinkGrouping.group(entries, rawTitle: \.raw, sortKey: \.key)
+        XCTAssertEqual(groups.count, 2)
+        XCTAssertFalse(groups[0].key.isUngrouped)
+        XCTAssertEqual(groups[0].key.title, "__ungrouped__")
+        XCTAssertEqual(groups[0].items.map(\.id), ["sentinel"])
+        XCTAssertTrue(groups[1].key.isUngrouped)
+        XCTAssertEqual(groups[1].items.map(\.id), ["plain"])
+    }
 }

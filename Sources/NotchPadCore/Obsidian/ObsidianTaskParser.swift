@@ -47,11 +47,11 @@ public enum ObsidianTaskParser {
         let fmEnd = MarkdownLinePrimitives.frontmatterEndIndex(in: split.lines)
         guard fmEnd > 0 else { return "" }
         var fmLines = Array(split.lines[0...fmEnd])
-        guard let dateIdx = fmLines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("journal-date:") }) else {
+        guard let dateIdx = fmLines.firstIndex(where: { $0.hasPrefix("journal-date:") }) else {
             return ""
         }
         fmLines[dateIdx] = "journal-date: \(targetDayKey)"
-        return fmLines.joined(separator: "\n") + "\n"
+        return fmLines.joined(separator: split.separator) + split.separator
     }
 
     public static func parse(
@@ -384,7 +384,20 @@ public enum ObsidianTaskParser {
             return .failure(.lineChanged)
         }
         let childCount = MarkdownLinePrimitives.countChildLines(in: sourceSplit.lines, parentIndex: targetIndex)
-        let block = Array(sourceSplit.lines[targetIndex..<(targetIndex + 1 + childCount)])
+        let rawBlock = Array(sourceSplit.lines[targetIndex..<(targetIndex + 1 + childCount)])
+        let rootLeading = String(rawBlock[0].prefix(while: { $0 == " " || $0 == "\t" }))
+        let block: [String]
+        if rootLeading.isEmpty {
+            block = rawBlock
+        } else {
+            let rootVisual = MarkdownLinePrimitives.visualIndent(of: rawBlock[0])
+            block = rawBlock.map { line in
+                if line.hasPrefix(rootLeading) {
+                    return String(line.dropFirst(rootLeading.count))
+                }
+                return MarkdownLinePrimitives.stripVisualIndent(line, columns: rootVisual)
+            }
+        }
         let appended = appendLines(to: targetText, lines: block)
         guard case .success(let targetRes) = appended else {
             if case .failure(let err) = appended { return .failure(err) }

@@ -44,8 +44,13 @@ public enum OutlineMarkdownFormatter {
         let knownKeywords = keywords.openSet.union(keywords.doneSet)
         let normalizedDefault = defaultKeyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
+        let baseIndent = nonEmpty.map { MarkdownLinePrimitives.visualIndent(of: $0) }.min() ?? 0
+        let normalizedLines = baseIndent > 0
+            ? nonEmpty.map { MarkdownLinePrimitives.stripVisualIndent($0, columns: baseIndent) }
+            : nonEmpty
+
         var out: [String] = []
-        for (idx, line) in nonEmpty.enumerated() {
+        for (idx, line) in normalizedLines.enumerated() {
             let leading = String(line.prefix(while: { $0 == " " || $0 == "\t" }))
             let trimmed = String(line.dropFirst(leading.count))
             let isChild = idx > 0 && !leading.isEmpty
@@ -62,37 +67,38 @@ public enum OutlineMarkdownFormatter {
             let body = stripFirstMatch(unorderedBulletRegex, in: trimmed) ?? trimmed
             if body.isEmpty { continue }
 
-            // Preserve explicit checkbox marker
+            // Preserve explicit checkbox marker; skip bare markers with no displayable title.
             if let boxRange = firstMatchRange(checkboxRegex, in: body) {
                 let marker = String(body[boxRange])
                 let after = body[boxRange.upperBound...].trimmingCharacters(in: .whitespaces)
+                let withoutPriority = stripFirstMatch(priorityRegex, in: after)?.trimmingCharacters(in: .whitespaces) ?? after
+                guard !MarkdownLinePrimitives.cleanDisplayTitle(withoutPriority).isEmpty else { continue }
                 if let priority, !matches(priorityRegex, in: after) {
-                    let tail = after.isEmpty ? "" : " \(after)"
-                    out.append("- \(marker) \(priority.logseqToken)\(tail)")
+                    out.append("- \(marker) \(priority.logseqToken) \(after)")
                 } else {
-                    let tail = after.isEmpty ? "" : " \(after)"
-                    out.append("- \(marker)\(tail)")
+                    out.append("- \(marker) \(after)")
                 }
                 continue
             }
 
-            // Preserve explicit recognized task keyword
+            // Preserve explicit recognized task keyword; skip bare keywords with no displayable title.
             if let kwRange = firstMatchRange(keywordRegex, in: body) {
                 let kw = String(body[kwRange]).uppercased()
                 if knownKeywords.contains(kw) {
                     let after = body[kwRange.upperBound...].trimmingCharacters(in: .whitespaces)
+                    let withoutPriority = stripFirstMatch(priorityRegex, in: after)?.trimmingCharacters(in: .whitespaces) ?? after
+                    guard !MarkdownLinePrimitives.cleanDisplayTitle(withoutPriority).isEmpty else { continue }
                     if let priority, !matches(priorityRegex, in: after) {
-                        let tail = after.isEmpty ? "" : " \(after)"
-                        out.append("- \(kw) \(priority.logseqToken)\(tail)")
+                        out.append("- \(kw) \(priority.logseqToken) \(after)")
                     } else {
-                        let tail = after.isEmpty ? "" : " \(after)"
-                        out.append("- \(kw)\(tail)")
+                        out.append("- \(kw) \(after)")
                     }
                     continue
                 }
             }
 
-            let priorityPart = priority.map { " \($0.logseqToken)" } ?? ""
+            let hasExplicitPriority = matches(priorityRegex, in: body)
+            let priorityPart = (!hasExplicitPriority ? priority.map { " \($0.logseqToken)" } : nil) ?? ""
             if normalizedDefault.isEmpty {
                 out.append("- \(body)")
             } else {

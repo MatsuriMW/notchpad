@@ -11,6 +11,10 @@ final class OutlineEditorEngineTests: XCTestCase {
 
         let hardBreak = "第一条\n第二条\r\n第三条"
         XCTAssertEqual(OutlineEditorEngine.collapseSoftBreaks(hardBreak), "第一条\n第二条\n第三条")
+
+        // Leading soft break must not inject a stray leading space.
+        XCTAssertEqual(OutlineEditorEngine.collapseSoftBreaks("\n\u{200B}  hello"), "hello")
+        XCTAssertEqual(OutlineEditorEngine.collapseSoftBreaks("line1\n\n\u{200B}  hello"), "line1\nhello")
     }
 
     func testSoftBreakAtomicDelete() {
@@ -62,6 +66,9 @@ final class OutlineEditorEngineTests: XCTestCase {
         let e1 = OutlineEditorEngine.outlineReturnEdit(in: text, selection: NSRange(location: (text as NSString).length, length: 0))
         XCTAssertEqual(e1?.replacement, "\n\t")
 
+        // Caret before leading indent must not double-indent the existing line.
+        XCTAssertNil(OutlineEditorEngine.outlineReturnEdit(in: "\t- task", selection: NSRange(location: 0, length: 0)))
+
         // Empty indented line outdents one level
         let blankIndented = "parent\n\t\t"
         let e2 = OutlineEditorEngine.outlineReturnEdit(in: blankIndented, selection: NSRange(location: (blankIndented as NSString).length, length: 0))
@@ -106,6 +113,23 @@ final class OutlineEditorEngineTests: XCTestCase {
 
         let plain = OutlineMarkdownFormatter.normalizeSingleLineSubmission("买牛奶\n\u{200B}  低脂\n- 取快递")
         XCTAssertEqual(plain, "买牛奶低脂 / 取快递")
+
+        // Bare markers/priorities must not emit empty diary tasks.
+        XCTAssertEqual(OutlineMarkdownFormatter.formatOutlineLines("TODO", defaultKeyword: "TODO", priority: .a), [])
+        XCTAssertEqual(OutlineMarkdownFormatter.formatOutlineLines("[ ]", defaultKeyword: "TODO", priority: .a), [])
+        XCTAssertEqual(OutlineMarkdownFormatter.formatOutlineLines("- [ ] [#A]", defaultKeyword: "TODO", priority: .b), [])
+
+        // Avoid duplicate priority tokens when body already starts with [#A].
+        XCTAssertEqual(
+            OutlineMarkdownFormatter.formatOutlineLines("[#A] Buy milk", defaultKeyword: "TODO", priority: .b),
+            ["- TODO [#A] Buy milk"]
+        )
+
+        // Pasted sibling lines sharing leading indent remain top-level siblings.
+        XCTAssertEqual(
+            OutlineMarkdownFormatter.formatOutlineLines("\tTask A\n\tTask B", defaultKeyword: "TODO"),
+            ["- TODO Task A", "- TODO Task B"]
+        )
     }
 
     func testDisplayChildLinesComputesRelativeDepthAndCleansBullets() {

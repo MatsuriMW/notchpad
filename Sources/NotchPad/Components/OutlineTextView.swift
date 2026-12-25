@@ -146,7 +146,7 @@ struct OutlineCaptureEditor: NSViewRepresentable {
             )
         }
 
-        func scheduleFocus(delay: Duration) {
+        func scheduleFocus(delay: Duration, attempt: Int = 0) {
             focusTask?.cancel()
             focusTask = Task { @MainActor [weak self] in
                 if delay > .zero {
@@ -156,8 +156,14 @@ struct OutlineCaptureEditor: NSViewRepresentable {
                       !self.parent.model.showingSettings, !self.parent.model.hasActiveInlineEdit,
                       let textView = self.textView
                 else { return }
+                guard let window = textView.window else {
+                    if attempt < 1 {
+                        self.scheduleFocus(delay: .milliseconds(60), attempt: attempt + 1)
+                    }
+                    return
+                }
                 self.parent.model.makeKey()
-                textView.window?.makeFirstResponder(textView)
+                window.makeFirstResponder(textView)
             }
         }
 
@@ -394,9 +400,9 @@ final class OutlineNSTextView: NSTextView {
         }
 
         custom.addItem(.separator())
-        for item in baseMenu.items.reversed() {
+        for item in baseMenu.items {
             baseMenu.removeItem(item)
-            custom.insertItem(item, at: custom.items.count)
+            custom.addItem(item)
         }
         return custom
     }
@@ -421,7 +427,10 @@ final class OutlineNSTextView: NSTextView {
     private func applyEdit(_ edit: TextSelectionEdit) {
         breakUndoCoalescing()
         guard shouldChangeText(in: edit.replaceRange, replacementString: edit.replacement) else { return }
-        textStorage?.replaceCharacters(in: edit.replaceRange, with: edit.replacement)
+        textStorage?.replaceCharacters(
+            in: edit.replaceRange,
+            with: NSAttributedString(string: edit.replacement, attributes: typingAttributes)
+        )
         didChangeText()
         setSelectedRange(edit.newSelection)
         scrollRangeToVisible(edit.newSelection)

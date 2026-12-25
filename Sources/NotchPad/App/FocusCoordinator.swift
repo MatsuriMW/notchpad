@@ -29,6 +29,11 @@ final class FocusCoordinator {
         pendingRestoreTask = nil
     }
 
+    func discardPendingRestore() {
+        cancelPendingRestore()
+        previousApp = nil
+    }
+
     func restorePreviousAppAfterCollapse(shouldRestore: Bool) {
         cancelPendingRestore()
         let prev = previousApp
@@ -36,7 +41,7 @@ final class FocusCoordinator {
         guard shouldRestore, let prev, !prev.isTerminated else { return }
         pendingRestoreTask = Task { [weak prev] in
             try? await Task.sleep(for: .milliseconds(12))
-            guard !Task.isCancelled, let prev, !prev.isTerminated else { return }
+            guard !Task.isCancelled, NSApp.isActive, let prev, !prev.isTerminated else { return }
             prev.activate()
         }
     }

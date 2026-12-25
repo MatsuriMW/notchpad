@@ -176,6 +176,7 @@ final class NotchController {
     private var inResizeGrace = false
     private var pinned = false
     private var summonedByHotKey = false
+    private var pendingRestoreFocus = false
     private var hoverCooldownUntil: Date = .distantPast
     private let debug = CommandLine.arguments.contains("--debug")
 
@@ -211,9 +212,14 @@ final class NotchController {
         model.hotKeyChanged = { [weak self] in self?.syncGlobalHotKey() }
         model.hotKeyRecordingChanged = { [weak self] recording in self?.setHotKeyRecording(recording) }
         model.onQuickCaptureSubmitted = { [weak self] message, isError in
-            guard let self, self.summonedByHotKey else { return }
+            guard let self else { return }
+            if isError {
+                CaptureToastHUD.shared.show(message, isError: true)
+                return
+            }
+            guard self.summonedByHotKey else { return }
             self.collapse(force: true, restoreFocus: true)
-            CaptureToastHUD.shared.show(message, isError: isError)
+            CaptureToastHUD.shared.show(message, isError: false)
         }
         globalHotKey.onTrigger = { [weak self] in self?.toggleFromHotKey() }
         syncGlobalHotKey()
@@ -228,6 +234,7 @@ final class NotchController {
     func expand(pin: Bool = false, makeKey: Bool = false) {
         expandTask?.cancel(); expandTask = nil
         hideTask?.cancel(); hideTask = nil
+        pendingRestoreFocus = false
         focusCoordinator.cancelPendingRestore()
         if pin { pinned = true }
         if !pin && geometry != hoverGeometry {
@@ -261,8 +268,16 @@ final class NotchController {
 
     func collapse(force: Bool = false, restoreFocus: Bool = false) {
         collapseTask?.cancel(); collapseTask = nil
+        if force && !restoreFocus {
+            pendingRestoreFocus = false
+            focusCoordinator.discardPendingRestore()
+        }
         if force { pinned = false }
         guard model.expanded, !pinned else { return }
+        pendingRestoreFocus = restoreFocus
+        if !restoreFocus {
+            focusCoordinator.discardPendingRestore()
+        }
         resizeFrameTask?.cancel(); resizeFrameTask = nil
         resizeGraceTask?.cancel(); resizeGraceTask = nil
         inResizeGrace = false
@@ -291,7 +306,9 @@ final class NotchController {
             } else if controller.panel.frame != controller.geometry.panelFrame {
                 controller.panel.setFrame(controller.geometry.panelFrame, display: false)
             }
-            controller.focusCoordinator.restorePreviousAppAfterCollapse(shouldRestore: restoreFocus)
+            let shouldRestore = controller.pendingRestoreFocus
+            controller.pendingRestoreFocus = false
+            controller.focusCoordinator.restorePreviousAppAfterCollapse(shouldRestore: shouldRestore)
         }
     }
 
@@ -408,6 +425,8 @@ final class NotchController {
         add(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.model.pickingFile else { return }
+                self.pendingRestoreFocus = false
+                self.focusCoordinator.discardPendingRestore()
                 self.collapse(force: true, restoreFocus: false)
             }
         })

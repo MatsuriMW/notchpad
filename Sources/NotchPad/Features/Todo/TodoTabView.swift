@@ -41,7 +41,7 @@ struct TodoTabView: View {
                     secondaryMenuLabel: (hasObsidian && spec.primaryTodoListName != nil)
                         ? L.s("记入 Apple 提醒事项", "Save to Apple Reminders")
                         : nil,
-                    onPrimarySubmit: { rawText, priority, showFeedback in
+                    onPrimarySubmit: { rawText, priority, showFeedback, restoreDraft in
                         if hasObsidian {
                             let label = targetDay == .tomorrow
                                 ? L.s("已记入明日日记", "Saved to tomorrow's diary")
@@ -54,6 +54,7 @@ struct TodoTabView: View {
                                     showFeedback(msg, color)
                                     model.onQuickCaptureSubmitted?(msg, false)
                                 case .failure(let err):
+                                    restoreDraft()
                                     showFeedback(err.message, Theme.pink)
                                     model.onQuickCaptureSubmitted?(err.message, true)
                                 }
@@ -67,7 +68,7 @@ struct TodoTabView: View {
                             model.onQuickCaptureSubmitted?(msg, false)
                         }
                     },
-                    onSecondarySubmit: spec.primaryTodoListName != nil ? { rawText, priority, showFeedback in
+                    onSecondarySubmit: spec.primaryTodoListName != nil ? { rawText, priority, showFeedback, _ in
                         guard let targetList = spec.primaryTodoListName else {
                             showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
                             return

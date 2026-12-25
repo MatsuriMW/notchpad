@@ -32,7 +32,7 @@ public enum TodoWikiLinkGrouping {
         guard !title.isEmpty else {
             return TodoWikiLinkGroupKey(id: TodoWikiLinkGroupKey.ungroupedID, title: "", isUngrouped: true)
         }
-        return TodoWikiLinkGroupKey(id: title.lowercased(), title: title, isUngrouped: false)
+        return TodoWikiLinkGroupKey(id: "link:\(title.lowercased())", title: title, isUngrouped: false)
     }
 
     /// Groups items by primary WikiLink keyword, sorting items inside each group with `TodoOrdering.isBefore`,
@@ -88,8 +88,11 @@ public enum TodoWikiLinkGrouping {
             if lhs.items.count != rhs.items.count {
                 return lhs.items.count > rhs.items.count
             }
-            if lhs.firstKey != rhs.firstKey {
-                return TodoOrdering.isBefore(lhs.firstKey, rhs.firstKey)
+            if TodoOrdering.isBefore(lhs.firstKey, rhs.firstKey) {
+                return true
+            }
+            if TodoOrdering.isBefore(rhs.firstKey, lhs.firstKey) {
+                return false
             }
             return lhs.key.id < rhs.key.id
         }.map { (key: $0.key, items: $0.items) }

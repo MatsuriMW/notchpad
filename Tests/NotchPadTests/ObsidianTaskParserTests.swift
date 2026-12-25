@@ -519,4 +519,31 @@ final class ObsidianTaskParserTests: XCTestCase {
         XCTAssertEqual(tomorrow?.dayKey, "2026-12-26")
         XCTAssertEqual(tomorrow?.path, "/vault/日记/2026_12_26.md")
     }
+
+    func testScaffoldPreservesCRLFAndMoveTaskBlockDedentsNestedSubtask() {
+        let crlfSibling = "---\r\njournal: 每日\r\njournal-date: 2026-12-25\r\n---\r\n- TODO 昨天\r\n"
+        let crlfScaffold = ObsidianTaskParser.scaffoldNewDiaryContent(fromSibling: crlfSibling, targetDayKey: "2026-12-26")
+        XCTAssertEqual(crlfScaffold, "---\r\njournal: 每日\r\njournal-date: 2026-12-26\r\n---\r\n")
+
+        // Moving a nested subtask into a diary ending with a 🤖 AI line must dedent root to 0
+        // so it does not become hidden underneath the AI entry.
+        let nestedSource = "- TODO 父任务\n\t- TODO 子任务\n\t\t- 孙行说明\n- TODO 保留项\n"
+        let aiTarget = "- 🤖 自动记录\n"
+        let parsed = ObsidianTaskParser.parse(text: nestedSource, filePath: "/v/2026_12_25.md", day: sampleDay, dayKey: "2026-12-25")
+        let subtask = parsed[1]
+        guard case .success(let moved) = ObsidianTaskParser.moveTaskBlock(
+            from: nestedSource,
+            lineIndex: subtask.lineIndex,
+            expectedRawLine: subtask.rawLine,
+            into: aiTarget
+        ) else {
+            return XCTFail("Expected nested moveTaskBlock success")
+        }
+        XCTAssertEqual(moved.movedLineCount, 2)
+        XCTAssertEqual(moved.updatedSource, "- TODO 父任务\n- TODO 保留项\n")
+        XCTAssertEqual(moved.updatedTarget, "- 🤖 自动记录\n- TODO 子任务\n\t- 孙行说明\n")
+        let targetParsed = ObsidianTaskParser.parse(text: moved.updatedTarget, filePath: "/v/2026_12_26.md", day: sampleDay, dayKey: "2026-12-26")
+        XCTAssertEqual(targetParsed.map(\.title), ["子任务"])
+        XCTAssertEqual(targetParsed[0].childLines, ["\t- 孙行说明"])
+    }
 }

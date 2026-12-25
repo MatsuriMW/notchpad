@@ -21,6 +21,14 @@ final class ReleaseUpdateCheckerTests: XCTestCase {
         XCTAssertNil(SemanticVersion("invalid"))
         XCTAssertNil(SemanticVersion("v1"))
         XCTAssertNil(SemanticVersion("1.2.3-"))
+        XCTAssertNil(SemanticVersion("+1.2.3"))
+        XCTAssertNil(SemanticVersion("1.-2.3"))
+
+        // Leading-zero numeric prerelease tokens must continue comparing later identifiers (strict weak ordering).
+        let preA = SemanticVersion("1.0.0-01.a")!
+        let preB = SemanticVersion("1.0.0-1.b")!
+        XCTAssertTrue(preA < preB)
+        XCTAssertFalse(preB < preA)
     }
 
     func testParseLatestReleaseDecodesValidAndRejectsDraftOrUnsafeURL() {
@@ -56,5 +64,29 @@ final class ReleaseUpdateCheckerTests: XCTestCase {
         }
         """.data(using: .utf8)!
         XCTAssertNil(ReleaseUpdateParser.parseLatestRelease(from: badSchemeJSON))
+
+        let httpJSON = """
+        {
+          "tag_name": "v2.0.0",
+          "html_url": "http://github.com/MatsuriMW/notchpad/releases/tag/v2.0.0",
+          "draft": false
+        }
+        """.data(using: .utf8)!
+        XCTAssertNil(ReleaseUpdateParser.parseLatestRelease(from: httpJSON))
+
+        let hostlessJSON = """
+        {
+          "tag_name": "v2.0.0",
+          "html_url": "https://",
+          "draft": false
+        }
+        """.data(using: .utf8)!
+        XCTAssertNil(ReleaseUpdateParser.parseLatestRelease(from: hostlessJSON))
+
+        // Malformed repo must fall back safely instead of force-unwrapping nil.
+        XCTAssertEqual(
+            ReleaseUpdateParser.releasesPageURL(repo: "bad repo\nname").absoluteString,
+            "https://github.com/\(ReleaseUpdateParser.defaultRepo)/releases"
+        )
     }
 }

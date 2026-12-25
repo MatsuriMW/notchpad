@@ -82,6 +82,24 @@ public enum MarkdownLinePrimitives {
         return count
     }
 
+    public static func stripVisualIndent(_ line: String, columns: Int) -> String {
+        var remaining = columns
+        var idx = line.startIndex
+        while idx < line.endIndex && remaining > 0 {
+            let ch = line[idx]
+            if ch == "\t" {
+                remaining -= 4
+                idx = line.index(after: idx)
+            } else if ch == " " {
+                remaining -= 1
+                idx = line.index(after: idx)
+            } else {
+                break
+            }
+        }
+        return String(line[idx...])
+    }
+
     public static func extractChildLines(in lines: [String], parentIndex: Int, limit: Int? = nil) -> [String] {
         guard lines.indices.contains(parentIndex) else { return [] }
         let parentIndent = visualIndent(of: lines[parentIndex])

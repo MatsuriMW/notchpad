@@ -47,17 +47,20 @@ struct DoneTabView: View {
                     primaryPillColor: hasObsidian ? Theme.cyan : Theme.pink,
                     primaryMenuLabel: hasObsidian ? L.s("记入今日日记 DONE", "Log DONE to Today's Diary") : L.s("补记到 Apple 提醒事项", "Log to Apple Reminders"),
                     secondaryMenuLabel: (hasObsidian && targetReminderList != nil) ? L.s("补记到 Apple 提醒事项", "Log to Apple Reminders") : nil,
-                    onPrimarySubmit: { text, _, showFeedback in
+                    onPrimarySubmit: { text, _, showFeedback, restoreDraft in
                         if hasObsidian {
-                            obsidian.append(text, priority: nil, spec: model.config.obsidian, keyword: "DONE") {
+                            obsidian.append(text, priority: nil, spec: model.config.obsidian, keyword: "DONE", onSuccess: {
                                 showFeedback(L.s("已记入今日日记 DONE", "Saved as DONE in diary"), Theme.cyan)
-                            }
+                            }, onFailure: { msg in
+                                restoreDraft()
+                                showFeedback(msg, Theme.pink)
+                            })
                         } else if let list = targetReminderList {
                             reminders.add(text, list: list, completed: true)
                             showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.pink)
                         }
                     },
-                    onSecondarySubmit: targetReminderList != nil ? { text, _, showFeedback in
+                    onSecondarySubmit: targetReminderList != nil ? { text, _, showFeedback, _ in
                         guard let list = targetReminderList else {
                             showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
                             return

@@ -18,8 +18,8 @@ struct QuickCaptureBar: View {
     var primaryPillColor: Color = Theme.cyan
     var primaryMenuLabel: String?
     var secondaryMenuLabel: String?
-    let onPrimarySubmit: (_ text: String, _ priority: TaskPriority?, _ showFeedback: @escaping (String, Color) -> Void) -> Void
-    var onSecondarySubmit: ((_ text: String, _ priority: TaskPriority?, _ showFeedback: @escaping (String, Color) -> Void) -> Void)? = nil
+    let onPrimarySubmit: (_ text: String, _ priority: TaskPriority?, _ showFeedback: @escaping (String, Color) -> Void, _ restoreDraft: @escaping () -> Void) -> Void
+    var onSecondarySubmit: ((_ text: String, _ priority: TaskPriority?, _ showFeedback: @escaping (String, Color) -> Void, _ restoreDraft: @escaping () -> Void) -> Void)? = nil
 
     @State private var draft = ""
     @State private var draftPriority: TaskPriority?
@@ -27,7 +27,10 @@ struct QuickCaptureBar: View {
     @StateObject private var feedback = CaptureFeedbackState()
 
     private var hasDraft: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !draft
+            .replacingOccurrences(of: "\u{200B}", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty
     }
 
     private var resolvedPrimaryMenuLabel: String {
@@ -248,26 +251,36 @@ struct QuickCaptureBar: View {
 
     private func triggerPrimary() {
         let raw = outlineMode ? draft : draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !raw.replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let priority = showPriority ? draftPriority : nil
         draft = ""
         draftPriority = nil
         editorHeight = OutlineCaptureEditor.minHeight
-        onPrimarySubmit(raw, priority) { msg, color in
+        onPrimarySubmit(raw, priority, { msg, color in
             feedback.show(msg, color: color)
-        }
+        }, {
+            if draft.isEmpty {
+                draft = raw
+                draftPriority = priority
+            }
+        })
     }
 
     private func triggerSecondary() {
         guard let onSecondarySubmit else { return }
         let raw = outlineMode ? draft : draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !raw.replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let priority = showPriority ? draftPriority : nil
         draft = ""
         draftPriority = nil
         editorHeight = OutlineCaptureEditor.minHeight
-        onSecondarySubmit(raw, priority) { msg, color in
+        onSecondarySubmit(raw, priority, { msg, color in
             feedback.show(msg, color: color)
-        }
+        }, {
+            if draft.isEmpty {
+                draft = raw
+                draftPriority = priority
+            }
+        })
     }
 }

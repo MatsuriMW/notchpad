@@ -80,7 +80,13 @@ final class UpdateState: ObservableObject {
             switch result {
             case .success(let info):
                 UserDefaults.standard.set(Date(), forKey: lastCheckKey)
-                if let currentVersion, ReleaseUpdateParser.isNewer(info.version, than: currentVersion) {
+                guard let currentVersion else {
+                    status = userInitiated
+                        ? .failed(L.s("无法解析当前版本号：\(currentVersionString)", "Unable to parse current version: \(currentVersionString)"))
+                        : .idle
+                    return
+                }
+                if ReleaseUpdateParser.isNewer(info.version, than: currentVersion) {
                     if userInitiated && dismissedTag == info.tagName {
                         dismissedTag = nil
                         UserDefaults.standard.removeObject(forKey: dismissedTagKey)

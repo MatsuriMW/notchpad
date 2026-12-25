@@ -31,12 +31,12 @@ public struct SemanticVersion: Comparable, Equatable, Hashable, Sendable {
 
         let nums = corePart.split(separator: ".", omittingEmptySubsequences: false)
         guard nums.count >= 2, nums.count <= 3 else { return nil }
-        guard let major = Int(nums[0]), major >= 0,
-              let minor = Int(nums[1]), minor >= 0
+        guard Self.isASCIIDigits(nums[0]), let major = Int(nums[0]),
+              Self.isASCIIDigits(nums[1]), let minor = Int(nums[1])
         else { return nil }
         let patch: Int
         if nums.count == 3 {
-            guard let p = Int(nums[2]), p >= 0 else { return nil }
+            guard Self.isASCIIDigits(nums[2]), let p = Int(nums[2]) else { return nil }
             patch = p
         } else {
             patch = 0
@@ -77,16 +77,22 @@ public struct SemanticVersion: Comparable, Equatable, Hashable, Sendable {
             let l = lhs.prerelease[i]
             let r = rhs.prerelease[i]
             if l == r { continue }
-            let lNum = Int(l)
-            let rNum = Int(r)
+            let lNum = Self.isASCIIDigits(l) ? Int(l) : nil
+            let rNum = Self.isASCIIDigits(r) ? Int(r) : nil
             switch (lNum, rNum) {
-            case (let ln?, let rn?): return ln < rn
+            case (let ln?, let rn?):
+                if ln != rn { return ln < rn }
+                continue
             case (_?, nil): return true
             case (nil, _?): return false
             case (nil, nil): return l < r
             }
         }
         return false
+    }
+
+    private static func isASCIIDigits<S: StringProtocol>(_ token: S) -> Bool {
+        !token.isEmpty && token.allSatisfy { $0.isASCII && $0.isNumber }
     }
 }
 
@@ -114,7 +120,15 @@ public enum ReleaseUpdateParser {
     }
 
     public static func releasesPageURL(repo: String = defaultRepo) -> URL {
-        URL(string: "https://github.com/\(repo)/releases")!
+        if isValidRepoSlug(repo),
+           let url = URL(string: "https://github.com/\(repo)/releases") {
+            return url
+        }
+        return URL(string: "https://github.com/\(defaultRepo)/releases")!
+    }
+
+    private static func isValidRepoSlug(_ repo: String) -> Bool {
+        repo.range(of: #"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil
     }
 
     public static func isNewer(_ remote: SemanticVersion, than current: SemanticVersion) -> Bool {
@@ -139,7 +153,8 @@ public enum ReleaseUpdateParser {
               let urlRaw = payload.html_url?.trimmingCharacters(in: .whitespacesAndNewlines),
               let url = URL(string: urlRaw),
               let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http"
+              scheme == "https",
+              !(url.host?.isEmpty ?? true)
         else { return nil }
 
         let titleRaw = payload.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

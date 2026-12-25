@@ -49,17 +49,17 @@ public enum OutlineEditorEngine {
         for match in matches.reversed() {
             let nsCurrent = result as NSString
             guard let swiftRange = Range(match.range, in: result) else { continue }
-            let beforeIsWide: Bool = {
-                guard swiftRange.lowerBound > result.startIndex else { return false }
+            let beforeIsNewlineOrWide: Bool = {
+                guard swiftRange.lowerBound > result.startIndex else { return true }
                 let prev = result[result.index(before: swiftRange.lowerBound)]
-                return isWideScalar(prev.unicodeScalars.last)
+                return prev == "\n" || isWideScalar(prev.unicodeScalars.last)
             }()
-            let afterIsWide: Bool = {
-                guard swiftRange.upperBound < result.endIndex else { return false }
+            let afterIsNewlineOrWide: Bool = {
+                guard swiftRange.upperBound < result.endIndex else { return true }
                 let next = result[swiftRange.upperBound]
-                return isWideScalar(next.unicodeScalars.first)
+                return next == "\n" || isWideScalar(next.unicodeScalars.first)
             }()
-            let replacement = (beforeIsWide || afterIsWide) ? "" : " "
+            let replacement = (beforeIsNewlineOrWide || afterIsNewlineOrWide) ? "" : " "
             result = nsCurrent.replacingCharacters(in: match.range, with: replacement)
         }
         return result.replacingOccurrences(of: "\u{200B}", with: "")
@@ -148,6 +148,10 @@ public enum OutlineEditorEngine {
                 newSelection: NSRange(location: lineRange.location + (outdented as NSString).length, length: 0)
             )
         }
+
+        // Only continue indentation when the caret is at or past the end of leading whitespace.
+        let indentEnd = lineRange.location + (indent as NSString).length
+        guard selection.location >= indentEnd else { return nil }
 
         let replacement = "\n" + indent
         let newCaret = selection.location + (replacement as NSString).length

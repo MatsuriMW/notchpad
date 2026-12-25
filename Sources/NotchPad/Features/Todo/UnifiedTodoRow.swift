@@ -113,7 +113,7 @@ struct UnifiedTodoRow: View {
                 )
             } else {
                 let childLines = entry.obsidianTask?.childLines ?? []
-                let childrenExpanded = !childLines.isEmpty && fold.isChildrenExpanded(entry.id)
+                let childrenExpanded = !childLines.isEmpty && fold.isChildrenExpanded(entry.pinKey)
                 VStack(alignment: .leading, spacing: 5) {
                     rowBody
                     if childrenExpanded {
@@ -212,9 +212,9 @@ struct UnifiedTodoRow: View {
             if childLineCount > 0 {
                 ChildLinesDisclosureBadge(
                     count: childLineCount,
-                    expanded: fold.isChildrenExpanded(entry.id)
+                    expanded: fold.isChildrenExpanded(entry.pinKey)
                 ) {
-                    fold.toggleChildren(entry.id)
+                    fold.toggleChildren(entry.pinKey)
                 }
                 .padding(.top, 2)
             }

@@ -211,11 +211,13 @@ final class ObsidianDiaryStore: ObsidianBackend {
             guard fm.fileExists(atPath: vault) else {
                 return .failure(.writeFailed(L.s("找不到 Obsidian 库：\(vault)", "Can't find Obsidian vault: \(vault)")))
             }
+            let now = Date()
             guard let target = ObsidianTaskParser.diaryPath(
                 vaultPath: vault,
                 diaryFolder: spec.resolvedDiaryFolder,
                 dateFormat: spec.resolvedDateFormat,
                 dayOffset: dayOffset,
+                referenceDate: now,
                 dayBoundary: spec.resolvedDayBoundary
             ) else {
                 return .failure(.writeFailed(L.s("无法解析目标日记路径", "Couldn't resolve target diary path")))
@@ -246,15 +248,14 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 } catch {
                     return .failure(.writeFailed(error.localizedDescription))
                 }
-                let siblingText: String? = (dayOffset != 0)
-                    ? ObsidianTaskParser.diaryPath(
-                        vaultPath: vault,
-                        diaryFolder: spec.resolvedDiaryFolder,
-                        dateFormat: spec.resolvedDateFormat,
-                        dayOffset: 0,
-                        dayBoundary: spec.resolvedDayBoundary
-                    ).flatMap { try? String(contentsOfFile: $0.path, encoding: .utf8) }
-                    : nil
+                let siblingText = ObsidianTaskParser.diaryPath(
+                    vaultPath: vault,
+                    diaryFolder: spec.resolvedDiaryFolder,
+                    dateFormat: spec.resolvedDateFormat,
+                    dayOffset: dayOffset - 1,
+                    referenceDate: now,
+                    dayBoundary: spec.resolvedDayBoundary
+                ).flatMap { try? String(contentsOfFile: $0.path, encoding: .utf8) }
                 existingText = ObsidianTaskParser.scaffoldNewDiaryContent(fromSibling: siblingText, targetDayKey: target.dayKey)
             }
 
@@ -336,12 +337,12 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 // Write destination first so a failure never loses the task block.
                 do {
                     try moved.updatedTarget.write(to: targetURL, atomically: true, encoding: .utf8)
+                    entries.removeValue(forKey: tomorrow.path)
                     try moved.updatedSource.write(to: sourceURL, atomically: true, encoding: .utf8)
+                    entries.removeValue(forKey: task.filePath)
                 } catch {
                     return .failure(.writeFailed(error.localizedDescription))
                 }
-                entries.removeValue(forKey: tomorrow.path)
-                entries.removeValue(forKey: task.filePath)
                 return .success(moved.movedLineCount)
             }
         }
