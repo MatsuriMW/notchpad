@@ -93,7 +93,10 @@ def validate_staged_files(
         if rel in allowlist:
             continue
         size = sizes.get(sha)
-        if size is None or size <= max_bytes:
+        if size is None:
+            errors.append(f"Unable to determine staged blob size for {rel} ({sha})")
+            continue
+        if size <= max_bytes:
             continue
         kb = size / 1024
         lim_kb = max_bytes / 1024

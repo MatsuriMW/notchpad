@@ -337,6 +337,54 @@ class LintArchTests(unittest.TestCase):
                 self.assertTrue(bypassed["ok"])
                 self.assertTrue(bypassed["warnings"])
 
+            # Exact 1024 * 1024 boundary passes; +1 byte fails.
+            git("reset", "-q", "HEAD", "大图.png")
+            (root / "大图.png").unlink()
+            (root / "exact.bin").write_bytes(b"a" * (1024 * 1024))
+            git("add", "exact.bin")
+            exact_res = mod.validate_staged_files(root=root, allow_large=False)
+            self.assertTrue(exact_res["ok"], exact_res["errors"])
+
+            (root / "over.bin").write_bytes(b"a" * (1024 * 1024 + 1))
+            git("add", "over.bin")
+            over_res = mod.validate_staged_files(root=root, allow_large=False)
+            self.assertFalse(over_res["ok"])
+            self.assertTrue(any("over.bin" in err for err in over_res["errors"]))
+
+            # Raw status parsing covers rename/copy destination and skips delete/symlink/submodule.
+            sha_a = "a" * 40
+            sha_b = "b" * 40
+            raw_sample = "\0".join([
+                f":100644 100644 {sha_a} {sha_b} R100", "old.txt", "renamed.bin",
+                f":100644 100644 {sha_a} {sha_b} C100", "src.txt", "copied.bin",
+                f":100644 000000 {sha_a} {'0' * 40} D", "deleted.bin",
+                f":000000 120000 {'0' * 40} {sha_b} A", "link.bin",
+                f":000000 160000 {'0' * 40} {sha_b} A", "submod",
+                "",
+            ])
+            self.assertEqual(
+                mod.parse_raw_staged_entries(raw_sample),
+                [("renamed.bin", sha_b), ("copied.bin", sha_b)],
+            )
+
+            # Missing blob size in cat-file output fails closed.
+            git("reset", "-q", "HEAD")
+            (root / "exact.bin").unlink()
+            (root / "over.bin").unlink()
+            (root / "seed.txt").write_text("changed\n", encoding="utf-8")
+            git("add", "seed.txt")
+            orig_run = mod._git_run
+
+            def fake_git_run(r: Path, args: list[str], *, input_text: str | None = None):
+                if args and args[0] == "cat-file":
+                    return subprocess.CompletedProcess(args=args, returncode=0, stdout="deadbeef missing\n", stderr="")
+                return orig_run(r, args, input_text=input_text)
+
+            with mock.patch.object(mod, "_git_run", side_effect=fake_git_run):
+                missing_res = mod.validate_staged_files(root=root, allow_large=False)
+            self.assertFalse(missing_res["ok"])
+            self.assertTrue(any("Unable to determine staged blob size" in err for err in missing_res["errors"]))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

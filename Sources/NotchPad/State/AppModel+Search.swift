@@ -105,7 +105,7 @@ extension AppModel {
             let items = calendar.filteredEvents()
             return (items.filter { SearchMatcher.matches(event: $0, query: query) }.count, items.count)
         case .github:
-            let base = (spec.hideBots ?? false) ? github.items.filter { !$0.isBot } : github.items
+            let base = github.hideBots ? github.items.filter { !$0.isBot } : github.items
             let open = GitHubGraphQL.openItems(base)
             let scoped: [GitHubItem]
             switch github.filter {
@@ -115,7 +115,13 @@ extension AppModel {
             case .issue: scoped = open.filter { $0.kind == .issue }
             case .handledToday: scoped = GitHubGraphQL.handledPRsToday(base, dayBoundary: diaryDayBoundary)
             }
-            return (scoped.filter { SearchMatcher.matches(github: $0, query: query) }.count, scoped.count)
+            let byRepo: [GitHubItem]
+            if let selectedRepo = github.selectedRepo {
+                byRepo = scoped.filter { $0.repo.lowercased() == selectedRepo.lowercased() }
+            } else {
+                byRepo = scoped
+            }
+            return (byRepo.filter { SearchMatcher.matches(github: $0, query: query) }.count, byRepo.count)
         case .pipeline:
             let showDone = spec.showDone ?? true
             if let path = spec.resolvedPipelineFilePath(obsidian: config.obsidian) {
@@ -232,7 +238,7 @@ extension AppModel {
                 ))
             }
         case .github:
-            let base = (spec.hideBots ?? false) ? github.items.filter { !$0.isBot } : github.items
+            let base = github.hideBots ? github.items.filter { !$0.isBot } : github.items
             for item in base {
                 guard let s = SearchMatcher.score(github: item, query: query) else { continue }
                 let badge = item.kind == .pr ? (item.state == .merged ? L.s("已合并", "Merged") : (item.state == .closed ? L.s("已关闭", "Closed") : "PR")) : "Issue"

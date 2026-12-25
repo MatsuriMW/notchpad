@@ -186,4 +186,24 @@ final class MarkdownPipelineParserTests: XCTestCase {
         XCTAssertFalse(deleted.contains("child"))
         XCTAssertTrue(deleted.contains("- [ ] Second"))
     }
+
+    func testDeleteItemRespectsSectionBoundary() {
+        let doc = """
+        ## Ideas
+          - Indented item
+        ## Ready to Film
+        - Keep me
+        """
+        let lines = doc.components(separatedBy: "\n")
+        guard case .success(let deleted) = MarkdownPipelineParser.deleteItem(
+            in: doc,
+            lineIndex: 1,
+            expectedRawLine: lines[1],
+            stages: stages,
+            doneTitle: "Filmed"
+        ) else { return XCTFail("Expected delete success") }
+        XCTAssertFalse(deleted.contains("Indented item"))
+        XCTAssertTrue(deleted.contains("## Ready to Film"))
+        XCTAssertTrue(deleted.contains("- Keep me"))
+    }
 }

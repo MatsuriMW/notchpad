@@ -40,7 +40,7 @@ final class MarkdownPipelineState: ObservableObject {
 
     func doneItems(for filePath: String, limit: Int? = 10) -> [MarkdownPipelineItem] {
         let done = Array(items(for: filePath).filter(\.isDone).reversed())
-        return limit.map { Array(done.prefix($0)) } ?? done
+        return limit.map { Array(done.prefix(max(0, $0))) } ?? done
     }
 
     func refresh(filePath: String, spec: TabSpec, force: Bool = false) {
@@ -111,7 +111,9 @@ final class MarkdownPipelineState: ObservableObject {
         }
     }
 
-    func beginEdit(_ item: MarkdownPipelineItem) {
+    func beginEdit(_ item: MarkdownPipelineItem, spec: TabSpec? = nil) {
+        // Save any previously edited item before notifying the coordinator for this session.
+        endEdit(save: true, spec: spec)
         onBeginEdit()
         onMakeKey()
         editDraft = item.rawTitle

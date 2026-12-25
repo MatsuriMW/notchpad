@@ -15,11 +15,11 @@ struct GitHubTabView: View {
     let spec: TabSpec
     let index: Int
 
-    @State private var hideBots: Bool
     @State private var groupByRepo: Bool
-    @State private var selectedRepo: String?
 
     private var filter: GitHubFilter { github.filter }
+    private var hideBots: Bool { github.hideBots }
+    private var selectedRepo: String? { github.selectedRepo }
 
     init(model: AppModel, github: GitHubState, search: SearchState, spec: TabSpec, index: Int) {
         self.model = model
@@ -28,7 +28,6 @@ struct GitHubTabView: View {
         self.fold = model.fold
         self.spec = spec
         self.index = index
-        _hideBots = State(initialValue: spec.hideBots ?? false)
         let savedGroup = UserDefaults.standard.object(forKey: Self.groupPrefKey) as? Bool
         _groupByRepo = State(initialValue: savedGroup ?? true)
     }
@@ -134,7 +133,7 @@ struct GitHubTabView: View {
                     title: L.s("隐藏 Bot", "Hide bots"),
                     on: hideBots
                 ) {
-                    hideBots.toggle()
+                    github.hideBots.toggle()
                 }
 
                 if let updated = github.updatedAt {
@@ -167,7 +166,7 @@ struct GitHubTabView: View {
                             on: selectedRepo == nil,
                             hasAttention: false,
                             accent: accent
-                        ) { selectedRepo = nil }
+                        ) { github.selectedRepo = nil }
 
                         ForEach(allRepoGroups) { group in
                             let isSelected = selectedRepo?.lowercased() == group.id
@@ -180,7 +179,7 @@ struct GitHubTabView: View {
                                 helpText: L.s("左键筛选 · 右键直达仓库 \(group.repo)", "Click to filter · Right-click to open \(group.repo)"),
                                 onRightClick: { github.openRepo(group.repo, collapse: model.collapse) }
                             ) {
-                                selectedRepo = isSelected ? nil : group.repo
+                                github.selectedRepo = isSelected ? nil : group.repo
                             }
                         }
                     }
@@ -256,7 +255,7 @@ struct GitHubTabView: View {
         }
         .onChange(of: allRepoGroups.map(\.id)) { _, ids in
             if let selected = selectedRepo, !ids.contains(selected.lowercased()) {
-                selectedRepo = nil
+                github.selectedRepo = nil
             }
         }
     }

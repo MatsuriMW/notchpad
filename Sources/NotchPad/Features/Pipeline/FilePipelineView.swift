@@ -307,7 +307,7 @@ private struct FilePipelineRow<M: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(TitleHitArea(
                             text: item.title,
-                            onClick: { store.beginEdit(item) },
+                            onClick: { store.beginEdit(item, spec: spec) },
                             onDragStart: { store.titleDragActive = true; store.beginDrag(item) },
                             onDragEnd: { store.clearDrag() }
                         ))

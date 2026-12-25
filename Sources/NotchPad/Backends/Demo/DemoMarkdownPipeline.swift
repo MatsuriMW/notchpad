@@ -55,7 +55,9 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
         return MarkdownPipelineParser.deleteItem(
             in: current,
             lineIndex: item.lineIndex,
-            expectedRawLine: item.rawLine
+            expectedRawLine: item.rawLine,
+            stages: stages,
+            doneTitle: doneTitle
         ).map { updated in
             docs[item.filePath] = updated
             return MarkdownPipelineParser.parse(text: updated, filePath: item.filePath, stages: stages, doneTitle: doneTitle)

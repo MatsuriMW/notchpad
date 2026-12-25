@@ -331,13 +331,17 @@ public enum MarkdownPipelineParser {
     public static func deleteItem(
         in text: String,
         lineIndex: Int,
-        expectedRawLine: String
+        expectedRawLine: String,
+        stages: [MarkdownPipelineStage] = [],
+        doneTitle: String = ""
     ) -> Result<String, MarkdownPipelineError> {
         var split = MarkdownLinePrimitives.splitLines(text)
         guard let targetIndex = MarkdownLinePrimitives.locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
             return .failure(.lineChanged)
         }
-        let childCount = MarkdownLinePrimitives.countChildLines(in: split.lines, parentIndex: targetIndex)
+        let sections = analyzeSections(lines: split.lines, stages: stages, doneTitle: doneTitle)
+        let currentSection = sections.first { targetIndex >= $0.bodyStart && targetIndex < $0.bodyEnd }
+        let childCount = MarkdownLinePrimitives.countChildLines(in: split.lines, parentIndex: targetIndex, limit: currentSection?.bodyEnd)
         split.lines.removeSubrange(targetIndex..<(targetIndex + 1 + childCount))
         return split.lines.isEmpty ? .success("") : .success(split.joined())
     }

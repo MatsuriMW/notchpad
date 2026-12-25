@@ -143,7 +143,7 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             } catch {
                 return .failure(.fileUnreadable(error.localizedDescription))
             }
-            switch MarkdownPipelineParser.deleteItem(in: text, lineIndex: item.lineIndex, expectedRawLine: item.rawLine) {
+            switch MarkdownPipelineParser.deleteItem(in: text, lineIndex: item.lineIndex, expectedRawLine: item.rawLine, stages: stages, doneTitle: doneTitle) {
             case .failure(let err):
                 return .failure(err)
             case .success(let updated):

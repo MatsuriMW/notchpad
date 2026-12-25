@@ -84,7 +84,7 @@ final class RemindersState: ObservableObject {
         let monthStart = Calendar.current.dateInterval(of: .month, for: Date())?.start ?? Date()
         let done = (tab.stages ?? []).flatMap { items($0.listName) }.filter(\.done)
             .sorted(by: Self.doneIsBefore)
-        let limited = limit.map { Array(done.prefix($0)) } ?? done
+        let limited = limit.map { Array(done.prefix(max(0, $0))) } ?? done
         return (limited, done.filter { ($0.completed ?? .distantPast) >= monthStart }.count)
     }
 
