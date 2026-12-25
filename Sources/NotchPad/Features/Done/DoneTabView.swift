@@ -45,8 +45,8 @@ struct DoneTabView: View {
                     showPriority: false,
                     primaryPillLabel: hasObsidian ? L.s("⏎ DONE 日记", "⏎ Diary DONE") : L.s("⏎ 提醒已完成", "⏎ Rem Done"),
                     primaryPillColor: hasObsidian ? Theme.cyan : Theme.pink,
-                    secondaryPillLabel: (hasObsidian && targetReminderList != nil) ? L.s("⌘⏎ 提醒", "⌘⏎ Rem") : nil,
-                    secondaryPillColor: Theme.pink,
+                    primaryMenuLabel: hasObsidian ? L.s("记入今日日记 DONE", "Log DONE to Today's Diary") : L.s("补记到 Apple 提醒事项", "Log to Apple Reminders"),
+                    secondaryMenuLabel: (hasObsidian && targetReminderList != nil) ? L.s("补记到 Apple 提醒事项", "Log to Apple Reminders") : nil,
                     onPrimarySubmit: { text, _, showFeedback in
                         if hasObsidian {
                             obsidian.append(text, priority: nil, spec: model.config.obsidian, keyword: "DONE") {
@@ -146,11 +146,8 @@ struct DoneTabView: View {
 
     private func resolvedPlaceholder(hasObsidian: Bool, targetList: String?) -> String {
         if let placeholder = spec.placeholder { return placeholder }
-        if hasObsidian && targetList != nil {
-            return L.s("补记一条完成 · ⏎ 记入日记 DONE · ⌘⏎ 提醒事项", "Log a done item · ⏎ Diary DONE · ⌘⏎ Reminders")
-        }
         if hasObsidian {
-            return L.s("补记一条完成到今日日记 DONE，回车保存", "Log DONE to today's diary — press Return")
+            return L.s("补记一条完成，回车记入今日日记", "Log a done item — press Return")
         }
         return L.s("补记一条已完成提醒事项，回车保存", "Log a completed reminder — press Return")
     }
@@ -310,40 +307,16 @@ struct DoneItemRow: View {
                             .padding(.top, 2)
                         }
 
-                        if hover {
-                            HStack(spacing: 3) {
-                                Button(action: beginEdit) {
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundStyle(Theme.dim)
-                                        .frame(width: 18, height: 18)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .help(L.s("编辑", "Edit"))
-
-                                if let onOpen {
-                                    Button(action: onOpen) {
-                                        Image(systemName: "arrow.up.right")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundStyle(Theme.cyan.opacity(0.85))
-                                            .frame(width: 18, height: 18)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
-                                }
-
-                                Button { requestDelete() } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundStyle(Theme.pink.opacity(0.8))
-                                        .frame(width: 18, height: 18)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .help(L.s("删除", "Delete"))
+                        if hover, let onOpen {
+                            Button(action: onOpen) {
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Theme.cyan.opacity(0.85))
+                                    .frame(width: 18, height: 18)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
                         }
 
                         Text(badge)

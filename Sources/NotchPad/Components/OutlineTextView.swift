@@ -13,6 +13,13 @@ struct OutlineCaptureEditor: NSViewRepresentable {
     let placeholder: String
     let focusTick: Int
     var consumeAutoFocus: (() -> Bool)? = nil
+    var primaryMenuTitle: String = L.s("提交", "Save")
+    var secondaryMenuTitle: String? = nil
+    var currentPriority: TaskPriority? = nil
+    var showPriorityMenu = false
+    var onSelectPriority: ((TaskPriority?) -> Void)? = nil
+    var targetDay: CaptureTargetDay? = nil
+    var onSelectTargetDay: ((CaptureTargetDay) -> Void)? = nil
     let onPrimarySubmit: () -> Void
     let onSecondarySubmit: (() -> Void)?
 
@@ -45,6 +52,7 @@ struct OutlineCaptureEditor: NSViewRepresentable {
         textView.onSecondarySubmit = { [weak coordinator = context.coordinator] in
             coordinator?.parent.onSecondarySubmit?()
         }
+        syncMenuConfig(on: textView, coordinator: context.coordinator)
 
         scrollView.documentView = textView
         context.coordinator.textView = textView
@@ -60,6 +68,8 @@ struct OutlineCaptureEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = context.coordinator.textView else { return }
+
+        syncMenuConfig(on: textView, coordinator: context.coordinator)
 
         if textView.placeholderText != placeholder {
             textView.placeholderText = placeholder
@@ -84,6 +94,20 @@ struct OutlineCaptureEditor: NSViewRepresentable {
                 _ = consumeAutoFocus?()
                 context.coordinator.scheduleFocus(delay: .milliseconds(10))
             }
+        }
+    }
+
+    private func syncMenuConfig(on textView: OutlineNSTextView, coordinator: Coordinator) {
+        textView.primaryMenuTitle = primaryMenuTitle
+        textView.secondaryMenuTitle = secondaryMenuTitle
+        textView.currentPriority = currentPriority
+        textView.showPriorityMenu = showPriorityMenu
+        textView.targetDay = targetDay
+        textView.onSelectPriority = { [weak coordinator] p in
+            coordinator?.parent.onSelectPriority?(p)
+        }
+        textView.onSelectTargetDay = { [weak coordinator] day in
+            coordinator?.parent.onSelectTargetDay?(day)
         }
     }
 
@@ -163,9 +187,16 @@ struct OutlineCaptureEditor: NSViewRepresentable {
 
 final class OutlineNSTextView: NSTextView {
     var placeholderText = ""
+    var primaryMenuTitle = L.s("提交", "Save")
+    var secondaryMenuTitle: String?
+    var currentPriority: TaskPriority?
+    var showPriorityMenu = false
+    var targetDay: CaptureTargetDay?
     var onFocusChanged: ((Bool) -> Void)?
     var onPrimarySubmit: (() -> Void)?
     var onSecondarySubmit: (() -> Void)?
+    var onSelectPriority: ((TaskPriority?) -> Void)?
+    var onSelectTargetDay: ((CaptureTargetDay) -> Void)?
 
     func configureOutlineStyle(placeholder: String) {
         self.placeholderText = placeholder
@@ -295,6 +326,96 @@ final class OutlineNSTextView: NSTextView {
             }
         }
         super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let baseMenu = super.menu(for: event) ?? NSMenu()
+        let hasText = !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        let custom = NSMenu()
+        custom.autoenablesItems = false
+
+        let primaryItem = NSMenuItem(title: primaryMenuTitle, action: #selector(handleMenuPrimarySubmit), keyEquivalent: "")
+        primaryItem.target = self
+        primaryItem.isEnabled = hasText
+        custom.addItem(primaryItem)
+
+        if let secondaryMenuTitle, onSecondarySubmit != nil {
+            let secondaryItem = NSMenuItem(title: secondaryMenuTitle, action: #selector(handleMenuSecondarySubmit), keyEquivalent: "")
+            secondaryItem.target = self
+            secondaryItem.isEnabled = hasText
+            custom.addItem(secondaryItem)
+        }
+
+        if showPriorityMenu || targetDay != nil {
+            custom.addItem(.separator())
+        }
+
+        if showPriorityMenu {
+            let prioMenu = NSMenu(title: L.s("优先级", "Priority"))
+            prioMenu.autoenablesItems = false
+            for p in TaskPriority.allCases {
+                let item = NSMenuItem(title: p.label, action: #selector(handleMenuPriority(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = p.rawValue
+                item.state = currentPriority == p ? .on : .off
+                prioMenu.addItem(item)
+            }
+            prioMenu.addItem(.separator())
+            let noneItem = NSMenuItem(title: L.s("无优先级", "None"), action: #selector(handleMenuPriority(_:)), keyEquivalent: "")
+            noneItem.target = self
+            noneItem.tag = 0
+            noneItem.state = currentPriority == nil ? .on : .off
+            prioMenu.addItem(noneItem)
+
+            let prioRoot = NSMenuItem(title: L.s("优先级", "Priority"), action: nil, keyEquivalent: "")
+            prioRoot.submenu = prioMenu
+            custom.addItem(prioRoot)
+        }
+
+        if let targetDay {
+            let dayMenu = NSMenu(title: L.s("目标日记", "Target Diary"))
+            dayMenu.autoenablesItems = false
+            let todayItem = NSMenuItem(title: L.s("今天", "Today"), action: #selector(handleMenuTargetDay(_:)), keyEquivalent: "")
+            todayItem.target = self
+            todayItem.tag = CaptureTargetDay.today.rawValue
+            todayItem.state = targetDay == .today ? .on : .off
+            dayMenu.addItem(todayItem)
+
+            let tomorrowItem = NSMenuItem(title: L.s("明天", "Tomorrow"), action: #selector(handleMenuTargetDay(_:)), keyEquivalent: "")
+            tomorrowItem.target = self
+            tomorrowItem.tag = CaptureTargetDay.tomorrow.rawValue
+            tomorrowItem.state = targetDay == .tomorrow ? .on : .off
+            dayMenu.addItem(tomorrowItem)
+
+            let dayRoot = NSMenuItem(title: L.s("目标日记", "Target Diary"), action: nil, keyEquivalent: "")
+            dayRoot.submenu = dayMenu
+            custom.addItem(dayRoot)
+        }
+
+        custom.addItem(.separator())
+        for item in baseMenu.items.reversed() {
+            baseMenu.removeItem(item)
+            custom.insertItem(item, at: custom.items.count)
+        }
+        return custom
+    }
+
+    @objc private func handleMenuPrimarySubmit() {
+        onPrimarySubmit?()
+    }
+
+    @objc private func handleMenuSecondarySubmit() {
+        onSecondarySubmit?()
+    }
+
+    @objc private func handleMenuPriority(_ sender: NSMenuItem) {
+        onSelectPriority?(TaskPriority(rawValue: sender.tag))
+    }
+
+    @objc private func handleMenuTargetDay(_ sender: NSMenuItem) {
+        guard let day = CaptureTargetDay(rawValue: sender.tag) else { return }
+        onSelectTargetDay?(day)
     }
 
     private func applyEdit(_ edit: TextSelectionEdit) {

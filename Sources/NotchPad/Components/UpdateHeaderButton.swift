@@ -44,35 +44,20 @@ struct UpdateHeaderButton: View {
             .fixedSize()
             .help(L.s("发现新版本 \(release.tagName)（当前 v\(updates.currentVersionString)）",
                       "Update available: \(release.tagName) (current v\(updates.currentVersionString))"))
-        } else {
+        } else if updates.isChecking {
             Button {
                 updates.checkNow(userInitiated: true)
             } label: {
                 Image(systemName: "arrow.down.circle")
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(updates.isChecking ? Theme.cyan : Theme.dim)
-                    .opacity(updates.isChecking ? 0.8 : 1.0)
+                    .foregroundStyle(Theme.cyan)
+                    .opacity(0.8)
                     .frame(width: 18, height: 18)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(updates.isChecking)
-            .help(helpText)
-        }
-    }
-
-    private var helpText: String {
-        switch updates.status {
-        case .checking:
-            return L.s("正在检查更新…", "Checking for updates…")
-        case .upToDate:
-            return L.s("已是最新版 v\(updates.currentVersionString) · 点击重新检查",
-                       "Up to date (v\(updates.currentVersionString)) · Click to check again")
-        case .failed(let msg):
-            return L.s("检查更新失败：\(msg) · 点击重试", "Update check failed: \(msg) · Click to retry")
-        default:
-            return L.s("检查更新（当前 v\(updates.currentVersionString)）",
-                       "Check for updates (current v\(updates.currentVersionString))")
+            .disabled(true)
+            .help(L.s("正在检查更新…", "Checking for updates…"))
         }
     }
 }

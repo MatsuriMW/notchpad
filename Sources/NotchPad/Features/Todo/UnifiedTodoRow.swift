@@ -219,63 +219,16 @@ struct UnifiedTodoRow: View {
                 .padding(.top, 2)
             }
 
-            if hover {
-                HStack(spacing: 3) {
-                    if !isPinned {
-                        Button(action: onTogglePin) {
-                            Image(systemName: "pin")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(Theme.dim)
-                                .frame(width: 18, height: 18)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(L.s("置顶", "Pin"))
-                    }
-                    if entry.priority == nil {
-                        Button { onSetPriority(.a) } label: {
-                            Text("A")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(Theme.pink.opacity(0.85))
-                                .frame(width: 17, height: 16)
-                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.pink.opacity(0.12)))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(L.s("设为优先级 A", "Set priority A"))
-                    }
-                    Button(action: onBeginEdit) {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(Theme.dim)
-                            .frame(width: 18, height: 18)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(L.s("编辑", "Edit"))
-
-                    if let onOpenSource {
-                        Button(action: onOpenSource) {
-                            Image(systemName: "arrow.up.right")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Theme.cyan.opacity(0.85))
-                                .frame(width: 18, height: 18)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
-                    }
-
-                    Button { requestDelete() } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(Theme.pink.opacity(0.8))
-                            .frame(width: 18, height: 18)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(L.s("删除", "Delete"))
+            if hover, let onOpenSource {
+                Button(action: onOpenSource) {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.cyan.opacity(0.85))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
             }
 
             Text(sourceLabel)

@@ -141,6 +141,7 @@ struct SettingsPipelineCard: View {
         panel.directoryURL = defaultDirectoryURL(currentPath: currentPath)
 
         model.pickingFile = true
+        // lint-allow: focus-ownership -- bring native file picker modal to front
         NSApp.activate(ignoringOtherApps: true)
         let response = panel.runModal()
         model.pickingFile = false
@@ -161,6 +162,7 @@ struct SettingsPipelineCard: View {
         panel.nameFieldStringValue = "\(tab.title).md"
 
         model.pickingFile = true
+        // lint-allow: focus-ownership -- bring native file picker modal to front
         NSApp.activate(ignoringOtherApps: true)
         let response = panel.runModal()
         model.pickingFile = false

@@ -237,6 +237,53 @@ class LintArchTests(unittest.TestCase):
             )
             self.assertEqual(lint_arch.check_repo(root), [])
 
+    def test_fold_focus_network_and_app_backend_size(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Todo/BadFold.swift",
+                "@State private var collapsedGroups: Set<String> = []\n@State var expandedRows = false\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Settings/AllowedFocus.swift",
+                "// lint-allow: focus-ownership -- bring modal picker to front\nNSApp.activate(ignoringOtherApps: true)\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/App/FocusCoordinator.swift",
+                "let f = NSWorkspace.shared.frontmostApplication\nNSApp.activate(ignoringOtherApps: true)\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/App/BadFocus.swift",
+                "NSApp.activate(ignoringOtherApps: true)\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Backends/GoodNet.swift",
+                "let s = URLSession.shared\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/State/BadNet.swift",
+                "let s = URLSession.shared\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Backends/HugeBackend.swift",
+                "\n".join(["let x = 1"] * 605) + "\n",
+            )
+            pairs = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
+            self.assertIn(("Sources/NotchPad/Features/Todo/BadFold.swift", "fold-state-ownership"), pairs)
+            self.assertNotIn(("Sources/NotchPad/Features/Settings/AllowedFocus.swift", "focus-ownership"), pairs)
+            self.assertNotIn(("Sources/NotchPad/App/FocusCoordinator.swift", "focus-ownership"), pairs)
+            self.assertIn(("Sources/NotchPad/App/BadFocus.swift", "focus-ownership"), pairs)
+            self.assertNotIn(("Sources/NotchPad/Backends/GoodNet.swift", "backend-network-boundary"), pairs)
+            self.assertIn(("Sources/NotchPad/State/BadNet.swift", "backend-network-boundary"), pairs)
+            self.assertIn(("Sources/NotchPad/Backends/HugeBackend.swift", "file-size-guard"), pairs)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

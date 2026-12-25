@@ -26,8 +26,8 @@ final class DemoObsidian: ObsidianBackend {
                 title: L.s("优化 刘海记 的编辑体验与 Outline Sidebar 双链展示", "Polish NotchPad editing and Outline Sidebar links"),
                 rawTitle: L.s("优化 [[刘海记]] 的编辑体验与 [[outline sidebar|Outline Sidebar]] 双链展示", "Polish [[NotchPad]] editing and [[outline sidebar|Outline Sidebar]] links"),
                 childLines: L.zh
-                    ? ["\t- 接管 Option+Space 多行大纲录入", "\t- 支持 [[双链]] 分组与折叠记忆"]
-                    : ["\t- Replace Option+Space multi-line outline capture", "\t- Support [[WikiLink]] grouping and persistent fold state"],
+                    ? ["\t- 接管 Option+Space 多行大纲录入", "\t- 支持按关键词分组与折叠记忆"]
+                    : ["\t- Replace Option+Space multi-line outline capture", "\t- Support keyword grouping and persistent fold state"],
                 timePrefix: nil, rawLine: "- TODO [#A] ..."
             ),
             ObsidianTask(

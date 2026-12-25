@@ -163,7 +163,7 @@ def plan_verification(
             needs_lint_arch = True
             matched_sources.add(rel)
         elif (
-            rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/"))
+            rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/", "Sources/NotchPad/Backends/Demo/"))
             or rel in VISUAL_EXACT_FILES
             or rel.startswith("Resources/presets/")
         ):

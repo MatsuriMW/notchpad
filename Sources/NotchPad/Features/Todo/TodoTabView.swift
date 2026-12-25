@@ -35,8 +35,12 @@ struct TodoTabView: View {
                         ? (targetDay == .tomorrow ? L.s("⌘⏎ 明日日记", "⌘⏎ Tomorrow") : L.s("⌘⏎ 今日日记", "⌘⏎ Diary"))
                         : L.s("⌘⏎ 提醒", "⌘⏎ Rem"),
                     primaryPillColor: hasObsidian ? (targetDay == .tomorrow ? Theme.amber : Theme.cyan) : Theme.pink,
-                    secondaryPillLabel: (hasObsidian && spec.primaryTodoListName != nil) ? L.s("⇧⌘⏎ 提醒", "⇧⌘⏎ Rem") : nil,
-                    secondaryPillColor: Theme.pink,
+                    primaryMenuLabel: hasObsidian
+                        ? (targetDay == .tomorrow ? L.s("记入明日日记", "Save to Tomorrow's Diary") : L.s("记入今日日记", "Save to Today's Diary"))
+                        : L.s("记入 Apple 提醒事项", "Save to Apple Reminders"),
+                    secondaryMenuLabel: (hasObsidian && spec.primaryTodoListName != nil)
+                        ? L.s("记入 Apple 提醒事项", "Save to Apple Reminders")
+                        : nil,
                     onPrimarySubmit: { rawText, priority, showFeedback in
                         if hasObsidian {
                             let label = targetDay == .tomorrow
@@ -94,10 +98,9 @@ struct TodoTabView: View {
     private func resolvedPlaceholder(hasObsidian: Bool, targetList: String?, targetDay: CaptureTargetDay) -> String {
         if let placeholder = spec.placeholder { return placeholder }
         if hasObsidian {
-            let dayText = targetDay == .tomorrow ? L.s("明日日记", "tomorrow's diary") : L.s("今日日记", "today's diary")
-            return targetList != nil
-                ? L.s("大纲录入（⏎ 换行 · ⇥ 缩进）· ⌘⏎ \(dayText) · ⇧⌘⏎ 提醒", "Outline capture (⏎ newline · ⇥ indent) · ⌘⏎ \(dayText) · ⇧⌘⏎ Rem")
-                : L.s("大纲录入（⏎ 换行 · ⇥ 缩进）· ⌘⏎ 记入\(dayText)", "Outline capture (⏎ newline · ⇥ indent) · ⌘⏎ Save to \(dayText)")
+            return targetDay == .tomorrow
+                ? L.s("写给明天的日记…（⌘⏎ 提交）", "Write for tomorrow's diary… (⌘⏎ Save)")
+                : L.s("写点什么…（⌘⏎ 记入今日日记）", "Write something… (⌘⏎ Today's diary)")
         }
         return L.s("写一条待办到提醒事项（⌘⏎ 保存）", "Add a reminder — press ⌘⏎ to save")
     }
@@ -239,14 +242,14 @@ private struct UnifiedTodoList: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(L.s("排序与双链分组", "Sort and WikiLink grouping"))
+        .help(L.s("排序与关键词分组", "Sort and keyword grouping"))
     }
 
     private func sortModeTitle(_ mode: TodoSortMode) -> String {
         switch mode {
         case .smart: return L.s("默认（置顶 / 优先 / 最新）", "Default (Pinned / Priority / Latest)")
         case .latest: return L.s("按最新时间", "Latest First")
-        case .wikiLinkGroup: return L.s("按双链关键词分组", "Group by [[WikiLink]]")
+        case .wikiLinkGroup: return L.s("按关键词分组", "Group by Keyword")
         }
     }
 
@@ -254,7 +257,7 @@ private struct UnifiedTodoList: View {
         switch mode {
         case .smart: return L.s("默认", "Smart")
         case .latest: return L.s("最新", "Latest")
-        case .wikiLinkGroup: return L.s("双链分组", "Grouped")
+        case .wikiLinkGroup: return L.s("按关键词", "Keyword")
         }
     }
 
@@ -309,7 +312,7 @@ private struct UnifiedTodoList: View {
                     if model.todoSortMode == .wikiLinkGroup {
                         ForEach(grouped, id: \.key.id) { group in
                             let collapsed = !search.isActive && fold.isCollapsed(group.key.id, in: .todoGroups)
-                            let title = group.key.isUngrouped ? L.s("未关联双链", "No WikiLink") : group.key.title
+                            let title = group.key.isUngrouped ? L.s("未分组", "Other") : group.key.title
                             let titleColor = group.key.isUngrouped ? Theme.dim : Theme.violet
                             CollapsibleGroupHeader(
                                 title: title,
@@ -318,7 +321,7 @@ private struct UnifiedTodoList: View {
                                 collapsed: collapsed,
                                 helpText: group.key.isUngrouped
                                     ? L.s("左键折叠", "Click to collapse")
-                                    : L.s("左键折叠 · 右键在 Obsidian 中打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
+                                    : L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
                                 onRightClick: group.key.isUngrouped ? nil : {
                                     let link = WikiLink(target: group.key.title, raw: "[[\(group.key.title)]]")
                                     obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)

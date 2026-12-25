@@ -69,7 +69,7 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
         ## \(s0)
         - \(L.s("用 [[刘海记]] 管理日常选题", "Track daily ideas with [[NotchPad]]"))
         \t- \(L.s("支持行内折叠与展开子项", "Inline expand/collapse for child lines"))
-        \t- \(L.s("按 [[双链]] 关键词一键分组", "Group items by [[WikiLink]] keyword"))
+        \t- \(L.s("按关键词一键分组（兼容 [[双链]]）", "Group items by keyword (supports [[WikiLink]])"))
         - \(L.s("录制 macOS 全局快捷键工作流演示", "Record a global shortcut workflow demo"))
 
         ## \(s1)

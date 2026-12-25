@@ -23,7 +23,7 @@ NotchPad is a lightweight native macOS panel tucked into your MacBook's notch. H
 
 - **Hover or press hotkey to open**: Move your cursor to the notch to expand and move away to close, or press the global shortcut (default **`⌥⇧N`**, customizable or disableable in Settings) to toggle at the top center of the **display under your cursor** — including external monitors without a notch. It stays open while you are typing, editing an item, recording a shortcut, or viewing Settings.
 - **Seven mix-and-match modules** (up to 8 tabs; reorder or toggle them in Settings):
-  - **Todo**: Combines recent Obsidian daily note tasks and Apple Reminders in one list, with pinning and A/B/C priority sorting. Adjust the lookback window and custom day-start time (handy for late-night schedules), and automatically filter out automated AI log lines. Also works with Apple Reminders alone without Obsidian, and supports an optional read-only pinned goal card at the top.
+  - **Todo**: Combines recent Obsidian daily note tasks and Apple Reminders in one list, with pinning and A/B/C priority sorting. Switch between Smart, Latest, and **Group by Keyword** (**compatible with Obsidian `[[WikiLink]]` syntax** — `[[Keyword]]`, `[[Keyword|Alias]]`, and `[[Keyword#Heading]]` automatically group together with right-click open). Toggle Today/Tomorrow diary capture target, lookback window, and custom day-start time, and automatically filter out automated AI log lines. Also works with Apple Reminders alone without Obsidian, with an optional read-only pinned goal card.
   - **Calendar**: Shows the macOS Calendar categories you pick in Settings on a clean daily vertical timeline with a live current-time line and all-day items. Switch between Today, 3d, 7d, 30d, or a custom range, and add events inline in natural language (for example `tmr 14:00-15:30 review` or `all day trip`).
   - **PR & Issue**: Reuses your local signed-in `gh` CLI to track open PRs and issues across your whole GitHub account or selected repositories. Highlights items that need attention (external PRs, failing CI, merge conflicts, or pending reviews), lets you collapse and filter by repo, and opens links directly on click or right-click.
   - **Done**: Groups recently completed Obsidian tasks and Apple Reminders by day. Quickly log already-finished items, undo completion, or edit in place.
@@ -31,9 +31,11 @@ NotchPad is a lightweight native macOS panel tucked into your MacBook's notch. H
   - **Sections**: Parallel Apple Reminders checklists (such as quadrants) with an optional read-only pinned card.
   - **Jots**: Saves one-line notes into Apple Notes with a timestamp and optional dictation.
 - **Everyday details**:
-  - **Quick capture**: In Todo, press `⏎` to save to today's Obsidian daily note (falls back to Reminders without Obsidian), or `⌘⏎` to save to Apple Reminders. Same-day items stay sorted newest-first across sources while respecting your day-start boundary.
+  - **Multi-line outline capture**: Todo uses a native outline editor — `⏎` inserts a new indented line, `⇥` / `⇧⇥` indents or outdents lines, `⇧⏎` inserts a soft break (deleted atomically on Backspace), typing delimiters wraps selected text (pressing `[` / `【` twice upgrades to `[[WikiLink]]`), and `⌘⏎` saves to today's or tomorrow's Obsidian diary (auto-collapsing and restoring previous app focus when summoned via hotkey). Lower-frequency actions (save to Apple Reminders, set priority) live in the right-click context menu while preserving the `⇧⌘⏎` shortcut.
+  - **Persistent folding & inline children**: Keyword groups, GitHub repos, Done day groups, Pipeline stages, Sections, Calendar multi-day headers and free days, and the pinned card all remember their collapsed state with one-click collapse/expand all (auto-expanding during search). Obsidian tasks and file-backed pipeline items show a `> N` badge to preview nested child lines inline.
+  - **Release update check**: Checks GitHub Releases periodically; an icon appears in the header only when an update is available, keeping the top bar clean (manual check lives under `⋯ › Check for Updates…` and **Settings › General**).
   - **Global unified search**: Click the header magnifying glass or press `⌘F` to filter all 7 view types in place (keeping your query across tab switches), or switch to **All** for grouped cross-tab results.
-  - **Inline editing & safe delete**: Click any item to edit text, set priority, pin it, or open its source. Deleting an Obsidian task that has child lines asks for confirmation first.
+  - **Inline editing & safe delete**: Click any item title to edit inline, and right-click to pin, set priority, move to tomorrow's diary, open WikiLinks, or delete. Deleting an Obsidian task that has child lines asks for confirmation first.
   - **Obsidian WikiLinks**: Highlights `[[Note]]`, `[[Note|Alias]]`, `[[Note#Heading]]`, and `[[Note#^block]]`, and jumps straight to Obsidian from the editor card or context menu.
   - **Built-in Settings**: Click the gear icon or **⋯ › Settings…** to reorder and toggle tabs, adjust Obsidian lookback days and day-start time, choose tracked macOS Calendar categories, pick GitHub scope (whole account or selected repos), switch language, or turn on Launch at Login.
 
@@ -65,8 +67,11 @@ Requires macOS 14 or later.
 | Action | Behavior |
 |---|---|
 | `⌥⇧N` (global) | Toggle at the top center of the display under your cursor (including external non-notch monitors); record or disable in Settings |
-| `⏎` | Todo: save to today's Obsidian daily note (falls back to Reminders without Obsidian). Done: quick-add completed item. Calendar: quick-add event. Other tabs: save item |
-| `⌘⏎` | Todo / Done: save to Apple Reminders |
+| `⏎` | Todo: new outline line (continues indent). Done: quick-add completed item. Calendar: quick-add event. Other tabs: save item |
+| `⇥` / `⇧⇥` | Todo: indent / outdent current or selected lines |
+| `⇧⏎` | Todo: insert a soft line break (collapsed cleanly on save) |
+| `⌘⏎` | Todo: save to today's or tomorrow's Obsidian diary (falls back to Reminders without Obsidian). Done: save to Apple Reminders |
+| `⇧⌘⏎` | Todo: save to Apple Reminders (also available via right-click menu) |
 | `⌥⏎` | Jots: insert a newline |
 | `⌘1` .. `⌘N` | Switch between enabled tabs |
 | `⌘F` | Open and focus the global unified search bar (current tab or all views) |
