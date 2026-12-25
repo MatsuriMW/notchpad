@@ -36,12 +36,20 @@ jobs:
             echo "Error: invalid fuzz_seed '$SEED' (expected non-negative integer matching ^[0-9]+$)" >&2
             exit 1
           fi
+          if [ -n "$SEED" ] && ! python3 -c 'import sys; s = sys.argv[1].lstrip("0") or "0"; sys.exit(0 if len(s) <= 20 and int(s) <= 18446744073709551615 else 1)' "$SEED"; then
+            echo "Error: invalid fuzz_seed '$SEED' (exceeds UInt64.max 18446744073709551615)" >&2
+            exit 1
+          fi
           if [ -z "$SEED" ]; then
             SEED="$(python3 -c 'import secrets; print(secrets.randbits(63))')"
           fi
           ITERS="${INPUT_ITERS:-400}"
           if ! [[ "$ITERS" =~ ^[0-9]+$ ]] || [[ "$ITERS" =~ ^0+$ ]]; then
             echo "Error: invalid fuzz_iters '$ITERS' (expected positive integer matching ^[0-9]+$)" >&2
+            exit 1
+          fi
+          if ! python3 -c 'import sys; s = sys.argv[1].lstrip("0") or "0"; sys.exit(0 if len(s) <= 19 and int(s) <= 9223372036854775807 else 1)' "$ITERS"; then
+            echo "Error: invalid fuzz_iters '$ITERS' (exceeds Int.max 9223372036854775807)" >&2
             exit 1
           fi
           echo "Running CoreParsersAndPolicyFuzzTests with FUZZ_SEED=$SEED FUZZ_ITERS=$ITERS"
