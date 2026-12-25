@@ -10,6 +10,7 @@ struct GitHubTabView: View {
 
     let model: AppModel
     @ObservedObject var github: GitHubState
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let index: Int
 
@@ -20,9 +21,10 @@ struct GitHubTabView: View {
 
     private var filter: GitHubFilter { github.filter }
 
-    init(model: AppModel, github: GitHubState, spec: TabSpec, index: Int) {
+    init(model: AppModel, github: GitHubState, search: SearchState, spec: TabSpec, index: Int) {
         self.model = model
         self.github = github
+        self.search = search
         self.spec = spec
         self.index = index
         _hideBots = State(initialValue: spec.hideBots ?? false)
@@ -53,8 +55,15 @@ struct GitHubTabView: View {
     }
 
     private var filtered: [GitHubItem] {
-        guard let selectedRepo else { return scopedByFilter }
-        return scopedByFilter.filter { $0.repo.lowercased() == selectedRepo.lowercased() }
+        let query = search.activeQuery
+        let byRepo: [GitHubItem]
+        if let selectedRepo {
+            byRepo = scopedByFilter.filter { $0.repo.lowercased() == selectedRepo.lowercased() }
+        } else {
+            byRepo = scopedByFilter
+        }
+        guard !query.isEmpty else { return byRepo }
+        return byRepo.filter { SearchMatcher.matches(github: $0, query: query) }
     }
 
     var body: some View {
@@ -188,13 +197,17 @@ struct GitHubTabView: View {
                     ? L.s("正在读取账号下的全部活跃仓库…", "Checking all active repositories in your account…")
                     : L.s("正在读取 \(configuredRepos.count) 个仓库…", "Checking \(configuredRepos.count) repositories…"))
             } else if filtered.isEmpty {
-                Hint(text: emptyHint(repoCount: trackedRepoCount, isAccountMode: isAccountMode))
+                if search.isActive {
+                    SearchEmptyState(model: model, search: search, accent: accent)
+                } else {
+                    Hint(text: emptyHint(repoCount: trackedRepoCount, isAccountMode: isAccountMode))
+                }
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         if groupByRepo && selectedRepo == nil {
                             ForEach(displayGroups) { group in
-                                let collapsed = collapsedRepos.contains(group.id)
+                                let collapsed = !search.isActive && collapsedRepos.contains(group.id)
                                 repoGroupHeader(group: group, collapsed: collapsed, accent: accent)
                                 if !collapsed {
                                     ForEach(group.items) { item in

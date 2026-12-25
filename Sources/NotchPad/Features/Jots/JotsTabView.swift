@@ -5,6 +5,7 @@ import SwiftUI
 struct JotsView: View {
     let model: AppModel
     @ObservedObject var notes: NotesState
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let index: Int
 
@@ -14,7 +15,9 @@ struct JotsView: View {
     var body: some View {
         let accent = model.accent(index)
         let folder = spec.folderName
-        let jots = notes.jots[folder] ?? []
+        let allJots = notes.jots[folder] ?? []
+        let query = search.activeQuery
+        let jots = query.isEmpty ? allJots : allJots.filter { SearchMatcher.matches(jot: $0, query: query) }
         VStack(spacing: 8) {
             InputShell(alignment: .firstTextBaseline) {
                 Group {
@@ -51,9 +54,13 @@ struct JotsView: View {
             }
             SourceGate(state: notes.state, what: L.s("备忘录", "Notes"), pane: .automation) {
                 if jots.isEmpty {
-                    Hint(text: notes.state == .ready
-                         ? L.s("还没有记录。点上面，写一句或说一句。", "Nothing yet. Click above to write or dictate.")
-                         : L.s("正在打开备忘录…", "Opening Notes…"))
+                    if search.isActive {
+                        SearchEmptyState(model: model, search: search, accent: accent)
+                    } else {
+                        Hint(text: notes.state == .ready
+                             ? L.s("还没有记录。点上面，写一句或说一句。", "Nothing yet. Click above to write or dictate.")
+                             : L.s("正在打开备忘录…", "Opening Notes…"))
+                    }
                 } else {
                     list(jots, folder: folder, accent: accent)
                 }

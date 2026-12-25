@@ -54,6 +54,20 @@ enum Snapshot {
                 }
             }
 
+            model.showingSettings = false
+            model.tabIndex = 0
+            model.search.open(scope: .currentTab)
+            model.search.queryText = "Outline"
+            try? await Task.sleep(for: .milliseconds(300))
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-search-todo.png"))
+
+            model.setSearchScope(.allTabs)
+            try? await Task.sleep(for: .milliseconds(300))
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-search-all.png"))
+            model.search.close()
+
             model.showingSettings = true
             model.settingsSection = .modules
             try? await Task.sleep(for: .milliseconds(300))
@@ -84,6 +98,13 @@ enum Snapshot {
             try? await Task.sleep(for: .milliseconds(300))
             await capture(model: model, geometry: smallG, canvas: smallCanvas, transparent: transparent,
                           to: dir.appendingPathComponent("\(lang)-small-todo.png"))
+
+            model.search.open(scope: .currentTab)
+            model.search.queryText = "Outline"
+            try? await Task.sleep(for: .milliseconds(300))
+            await capture(model: model, geometry: smallG, canvas: smallCanvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-small-search.png"))
+            model.search.close()
 
             model.showingSettings = true
             model.settingsSection = .general

@@ -1,10 +1,14 @@
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 // MARK: - 流水线（Ideas）
 
 struct PipelineView: View {
     let model: AppModel
     @ObservedObject var reminders: RemindersState
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let index: Int
 
@@ -19,6 +23,7 @@ struct PipelineView: View {
             FilePipelineView(
                 model: model,
                 store: model.pipelineFiles,
+                search: search,
                 spec: spec,
                 filePath: filePath,
                 index: index
@@ -47,29 +52,51 @@ struct PipelineView: View {
                 if reminders.state != .ready {
                     Hint(text: L.s("正在读取提醒事项…", "Loading Reminders…"))
                 } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(stages.enumerated()), id: \.offset) { i, stage in
-                                DropSection(accent: accent, drop: { reminders.drop(onList: stage.listName, undone: true) }) {
-                                    stageRows(i, stage, accent)
+                    let query = search.activeQuery
+                    let matchedStageCounts = stages.map { stage in
+                        reminders.openItems(stage.listName)
+                            .filter { query.isEmpty || SearchMatcher.matches(reminder: $0, sectionTitle: stage.title, query: query) }
+                            .count
+                    }
+                    let matchedDoneCount = showDone
+                        ? reminders.doneItems(spec, limit: query.isEmpty ? 10 : nil).items
+                            .filter { query.isEmpty || SearchMatcher.matches(reminder: $0, sectionTitle: doneTitle, query: query) }
+                            .count
+                        : 0
+                    let totalMatches = matchedStageCounts.reduce(0, +) + matchedDoneCount
+
+                    if !query.isEmpty && totalMatches == 0 {
+                        SearchEmptyState(model: model, search: search, accent: accent)
+                    } else {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(stages.enumerated()), id: \.offset) { i, stage in
+                                    if query.isEmpty || matchedStageCounts[i] > 0 {
+                                        DropSection(accent: accent, drop: { reminders.drop(onList: stage.listName, undone: true) }) {
+                                            stageRows(i, stage, accent, query: query)
+                                        }
+                                    }
                                 }
-                            }
-                            if showDone {
-                                DropSection(accent: accent, drop: { reminders.dropDone() }) {
-                                    doneRows(accent)
+                                if showDone && (query.isEmpty || matchedDoneCount > 0) {
+                                    DropSection(accent: accent, drop: { reminders.dropDone() }) {
+                                        doneRows(accent, query: query)
+                                    }
                                 }
                             }
                         }
+                        .scrollIndicators(.never)
                     }
-                    .scrollIndicators(.never)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func stageRows(_ i: Int, _ stage: ListSpec, _ accent: Color) -> some View {
-        let items = reminders.openItems(stage.listName)
+    private func stageRows(_ i: Int, _ stage: ListSpec, _ accent: Color, query: SearchQuery) -> some View {
+        let baseItems = reminders.openItems(stage.listName)
+        let items = query.isEmpty
+            ? baseItems
+            : baseItems.filter { SearchMatcher.matches(reminder: $0, sectionTitle: stage.title, query: query) }
         let last = i + 1 == stages.count
         let next = last ? doneTitle : stages[i + 1].title
         SectionHeader(title: stage.title, count: items.isEmpty ? nil : "\(items.count)",
@@ -96,10 +123,17 @@ struct PipelineView: View {
     }
 
     @ViewBuilder
-    private func doneRows(_ accent: Color) -> some View {
-        let done = reminders.doneItems(spec)
-        SectionHeader(title: doneTitle, count: L.s("本月 \(done.thisMonth)", "\(done.thisMonth) this month"), color: Theme.faint)
-        ForEach(done.items) { item in
+    private func doneRows(_ accent: Color, query: SearchQuery) -> some View {
+        let done = reminders.doneItems(spec, limit: query.isEmpty ? 10 : nil)
+        let items = query.isEmpty
+            ? done.items
+            : done.items.filter { SearchMatcher.matches(reminder: $0, sectionTitle: doneTitle, query: query) }
+        SectionHeader(
+            title: doneTitle,
+            count: query.isEmpty ? L.s("本月 \(done.thisMonth)", "\(done.thisMonth) this month") : "\(items.count)",
+            color: Theme.faint
+        )
+        ForEach(items) { item in
             let back = stages.first { $0.listName == item.list }?.title ?? stages.last?.title ?? ""
             TodoRow(reminders: reminders, item: item, accent: accent, toggle: { reminders.advance(item, in: spec) },
                     hint: L.s("点一下退回「\(back)」", "Click to move back to “\(back)”")) {

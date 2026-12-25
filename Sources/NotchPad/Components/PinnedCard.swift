@@ -7,6 +7,7 @@ struct PinnedCard: View {
     let model: AppModel
     let spec: PinnedSpec
     let state: PinnedState?
+    var query: SearchQuery = SearchQuery("")
 
     private let columns = [
         GridItem(.flexible(), spacing: 16, alignment: .leading),
@@ -14,43 +15,52 @@ struct PinnedCard: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                Text(spec.title ?? spec.heading)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                if let list = state?.list, let label = list.monthLabel {
-                    Text(list.isStale ? L.s("\(label) · 该更新了", "\(label) · time to update") : label)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(list.isStale ? Theme.amber : Theme.faint)
-                }
-                Spacer()
-                Button { model.openPinned(spec) } label: {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Theme.faint)
-                        .frame(width: 18, height: 14)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(L.s("打开这个文件", "Open this file"))
-            }
+        let rawItems = state?.list?.items ?? []
+        let displayItems = query.isEmpty
+            ? rawItems
+            : rawItems.filter { SearchMatcher.matches(pinnedItem: $0, query: query) }
 
-            if let items = state?.list?.items, !items.isEmpty {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 5) {
-                    ForEach(items) { PinnedCell(item: $0) }
+        if !query.isEmpty && displayItems.isEmpty {
+            EmptyView()
+        } else {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 6) {
+                    Text(spec.title ?? spec.heading)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    if let list = state?.list, let label = list.monthLabel {
+                        Text(list.isStale ? L.s("\(label) · 该更新了", "\(label) · time to update") : label)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(list.isStale ? Theme.amber : Theme.faint)
+                    }
+                    Spacer()
+                    Button { model.openPinned(spec) } label: {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Theme.faint)
+                            .frame(width: 18, height: 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L.s("打开这个文件", "Open this file"))
                 }
-            } else {
-                let name = (spec.path as NSString).lastPathComponent
-                Text(state?.error ?? L.s("在 \(name) 里写一节「## \(spec.heading)」，就会显示在这里。",
-                                         "Add a “## \(spec.heading)” section to \(name) to show it here."))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Theme.faint)
+
+                if !displayItems.isEmpty {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 5) {
+                        ForEach(displayItems) { PinnedCell(item: $0) }
+                    }
+                } else {
+                    let name = (spec.path as NSString).lastPathComponent
+                    Text(state?.error ?? L.s("在 \(name) 里写一节「## \(spec.heading)」，就会显示在这里。",
+                                             "Add a “## \(spec.heading)” section to \(name) to show it here."))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.faint)
+                }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
     }
 }
 

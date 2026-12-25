@@ -106,30 +106,68 @@ struct PanelContent: View {
                     .padding(.top, 6)
             }
 
+            PanelBodyContainer(model: model, search: model.search, inset: inset)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// Hosts the persistent GlobalSearchBar outside `.id(model.tabIndex)` so switching tabs keeps focus and query.
+private struct PanelBodyContainer: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var search: SearchState
+    let inset: CGFloat
+
+    var body: some View {
+        let i = min(model.tabIndex, max(0, model.visibleTabs.count - 1))
+        let accent = model.accent(i)
+
+        VStack(spacing: 8) {
+            if !model.showingSettings && search.isPresented {
+                GlobalSearchBar(
+                    model: model,
+                    search: search,
+                    currentTabTitle: model.tab.title,
+                    accent: accent,
+                    hasMultipleTabs: model.visibleTabs.count > 1
+                )
+            }
+
             Group {
                 if model.showingSettings {
                     SettingsView(model: model)
+                } else if search.showsGlobalResults {
+                    GlobalSearchResultsView(
+                        model: model,
+                        search: search,
+                        obsidian: model.obsidian,
+                        reminders: model.reminders,
+                        calendar: model.calendar,
+                        github: model.github,
+                        notes: model.notes,
+                        pipelineFiles: model.pipelineFiles,
+                        pins: model.pins
+                    )
                 } else {
                     let tab = model.tab
-                    let i = min(model.tabIndex, max(0, model.visibleTabs.count - 1))
                     switch tab.type {
-                    case .todo: TodoTabView(model: model, spec: tab, index: i)
-                    case .calendar: CalendarTabView(model: model, calendar: model.calendar, spec: tab, index: i)
-                    case .github: GitHubTabView(model: model, github: model.github, spec: tab, index: i)
-                    case .pipeline: PipelineView(model: model, reminders: model.reminders, spec: tab, index: i)
-                    case .sections: SectionsView(model: model, spec: tab, index: i)
-                    case .done: DoneTabView(model: model, obsidian: model.obsidian, reminders: model.reminders, spec: tab, index: i)
-                    case .jots: JotsView(model: model, notes: model.notes, spec: tab, index: i)
+                    case .todo: TodoTabView(model: model, search: search, spec: tab, index: i)
+                    case .calendar: CalendarTabView(model: model, calendar: model.calendar, search: search, spec: tab, index: i)
+                    case .github: GitHubTabView(model: model, github: model.github, search: search, spec: tab, index: i)
+                    case .pipeline: PipelineView(model: model, reminders: model.reminders, search: search, spec: tab, index: i)
+                    case .sections: SectionsView(model: model, search: search, spec: tab, index: i)
+                    case .done: DoneTabView(model: model, obsidian: model.obsidian, reminders: model.reminders, search: search, spec: tab, index: i)
+                    case .jots: JotsView(model: model, notes: model.notes, search: search, spec: tab, index: i)
                     }
                 }
             }
-            .id(model.showingSettings ? -1 : model.tabIndex)
-            .padding(.horizontal, inset + 10)
-            .padding(.top, 10)
-            .padding(.bottom, 14)
+            .id(model.showingSettings ? -1 : (search.showsGlobalResults ? -2 : model.tabIndex))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, inset + 10)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -179,8 +217,7 @@ struct TabBar: View {
             ForEach(Array(tabs.enumerated()), id: \.offset) { i, tab in
                 let on = !model.showingSettings && model.tabIndex == i
                 Button {
-                    model.showingSettings = false
-                    model.tabIndex = i
+                    model.selectTab(i)
                 } label: {
                     HStack(spacing: 3.5) {
                         Text(tab.title)
@@ -254,6 +291,7 @@ struct HeaderRight: View {
                     .help(L.s("当前处于 \(boundary.formatted) 日切线之前，日记与 Done 仍归入上一天",
                               "Before \(boundary.formatted) cutoff — Diary and Done still belong to the previous day"))
             }
+            SearchHeaderButton(model: model, search: model.search)
             let nextPreset = model.nextPanelSizePreset
             Button {
                 model.togglePanelSize()
@@ -309,6 +347,26 @@ struct HeaderRight: View {
             .menuIndicator(.hidden)
             .fixedSize()
         }
+    }
+}
+
+/// 独立观察 SearchState：展开/收起搜索框只重绘搜索图标按钮。
+private struct SearchHeaderButton: View {
+    let model: AppModel
+    @ObservedObject var search: SearchState
+
+    var body: some View {
+        Button {
+            model.toggleGlobalSearch()
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(search.isPresented ? Theme.cyan : Theme.dim)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L.s("搜索 (⌘F)", "Search (⌘F)"))
     }
 }
 

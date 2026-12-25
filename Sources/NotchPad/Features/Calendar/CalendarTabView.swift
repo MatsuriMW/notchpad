@@ -8,6 +8,7 @@ import NotchPadCore
 struct CalendarTabView: View {
     let model: AppModel
     @ObservedObject var calendar: CalendarState
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let index: Int
 
@@ -17,12 +18,14 @@ struct CalendarTabView: View {
         let tracked = calendar.trackedCalendars(for: spec)
         let writableTracked = tracked.filter(\.isWritable)
         let unmatched = calendar.unmatchedSelectors(for: spec)
+        let query = search.activeQuery
 
         TimelineView(.periodic(from: Self.nextMinuteStart(), by: 60)) { context in
             let now = context.date
-            let displayEvents = calendar.filteredEvents()
+            let baseEvents = calendar.filteredEvents()
+            let displayEvents = query.isEmpty ? baseEvents : baseEvents.filter { SearchMatcher.matches(event: $0, query: query) }
             let timelines = CalendarTimelineBuilder.build(events: displayEvents, days: calendar.rangeDays, now: now)
-            let summary = CalendarTimelineBuilder.summary(events: displayEvents, now: now)
+            let summary = CalendarTimelineBuilder.summary(events: baseEvents, now: now)
 
             VStack(spacing: 8) {
                 headerBar(accent: accent, presets: presets, tracked: tracked, summary: summary, now: now)
@@ -70,9 +73,13 @@ struct CalendarTabView: View {
                                 accent: accent
                             )
                         } else if timelines.allSatisfy({ $0.totalEventCount == 0 }) {
-                            Hint(text: calendar.rangeDays == 1
-                                 ? L.s("今天没有日程安排，享受整块专注时间。", "No events today — enjoy the open focus time.")
-                                 : L.s("未来 \(calendar.rangeDays) 天没有日程安排。", "No events in the next \(calendar.rangeDays) days."))
+                            if search.isActive {
+                                SearchEmptyState(model: model, search: search, accent: accent)
+                            } else {
+                                Hint(text: calendar.rangeDays == 1
+                                     ? L.s("今天没有日程安排，享受整块专注时间。", "No events today — enjoy the open focus time.")
+                                     : L.s("未来 \(calendar.rangeDays) 天没有日程安排。", "No events in the next \(calendar.rangeDays) days."))
+                            }
                         } else {
                             timelineList(timelines: timelines, totalEvents: displayEvents.count, accent: accent, now: now)
                         }
@@ -247,11 +254,17 @@ struct CalendarTabView: View {
     // MARK: - Timeline List
 
     private func timelineList(timelines: [CalendarDayTimeline], totalEvents: Int, accent: Color, now: Date) -> some View {
+        let isSearching = search.isActive
         let collapseEmptyFuture = calendar.rangeDays > 3
-        let visibleTimelines = collapseEmptyFuture
-            ? timelines.filter { $0.isToday || $0.totalEventCount > 0 }
-            : timelines
-        let skippedEmptyDays = max(0, timelines.count - visibleTimelines.count)
+        let visibleTimelines: [CalendarDayTimeline]
+        if isSearching {
+            visibleTimelines = timelines.filter { $0.totalEventCount > 0 }
+        } else if collapseEmptyFuture {
+            visibleTimelines = timelines.filter { $0.isToday || $0.totalEventCount > 0 }
+        } else {
+            visibleTimelines = timelines
+        }
+        let skippedEmptyDays = isSearching ? 0 : max(0, timelines.count - visibleTimelines.count)
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {

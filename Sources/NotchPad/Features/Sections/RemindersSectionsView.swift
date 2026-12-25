@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 // MARK: - 共享提醒事项录入框 + 分区列表（TodoTabView 与 SectionsView 共用）
 
@@ -83,6 +86,7 @@ struct RemindersQuickInput: View {
 struct RemindersSectionsList: View {
     let model: AppModel
     @ObservedObject var reminders: RemindersState
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let index: Int
     let showDoneItems: Bool
@@ -93,55 +97,70 @@ struct RemindersSectionsList: View {
     var body: some View {
         let colors = sections.indices.map { model.sectionColor(spec, $0) }
         let multiple = sections.count > 1
+        let query = search.activeQuery
 
         SourceGate(state: reminders.state, what: L.s("提醒事项", "Reminders"), pane: .reminders) {
             if reminders.state != .ready {
                 EmptyLine(text: L.s("正在读取提醒事项…", "Loading Reminders…"))
             } else {
-                ForEach(Array(sections.enumerated()), id: \.offset) { i, section in
-                    DropSection(accent: colors[i], drop: { reminders.drop(onList: section.listName, undone: false) }) {
-                        let items = showDoneItems ? reminders.items(section.listName) : reminders.openItems(section.listName)
-                        let openCount = items.filter { !$0.done }.count
-                        if multiple || hasHeaderAbove {
-                            SectionHeader(
-                                title: section.title,
-                                count: openCount > 0 ? "\(openCount)" : nil,
-                                color: colors[i],
-                                first: i == 0 && !hasHeaderAbove
-                            ) {
-                                reminders.sectionTarget[index] = i
-                            }
-                        } else if items.isEmpty {
-                            EmptyLine(text: L.s("还没有待办。在上面写一条试试。", "Nothing here yet. Add one above."))
-                        }
-                        if showDoneItems == false && items.isEmpty && i == 0 && !hasHeaderAbove {
-                            EmptyLine(text: L.s("还没有待办。在上面写一条试试。", "Nothing here yet. Add one above."))
-                        }
-                        ForEach(items) { item in
-                            TodoRow(
-                                reminders: reminders,
-                                item: item,
-                                accent: colors[i],
-                                toggle: { reminders.toggle(item) },
-                                moves: sections.indices.filter { $0 != i }.map { j in
-                                    MoveTarget(
-                                        id: j,
-                                        color: model.sectionColor(spec, j),
-                                        title: L.s("移到「\(sections[j].title)」", "Move to “\(sections[j].title)”")
+                let filteredBySection = sections.map { section -> [TodoItem] in
+                    let base = showDoneItems ? reminders.items(section.listName) : reminders.openItems(section.listName)
+                    return query.isEmpty
+                        ? base
+                        : base.filter { SearchMatcher.matches(reminder: $0, sectionTitle: section.title, query: query) }
+                }
+                let totalMatches = filteredBySection.reduce(0) { $0 + $1.count }
+
+                if !query.isEmpty && totalMatches == 0 {
+                    SearchEmptyState(model: model, search: search, accent: model.accent(index))
+                } else {
+                    ForEach(Array(sections.enumerated()), id: \.offset) { i, section in
+                        let items = filteredBySection[i]
+                        if query.isEmpty || !items.isEmpty {
+                            DropSection(accent: colors[i], drop: { reminders.drop(onList: section.listName, undone: false) }) {
+                                let openCount = items.filter { !$0.done }.count
+                                if multiple || hasHeaderAbove {
+                                    SectionHeader(
+                                        title: section.title,
+                                        count: openCount > 0 ? "\(openCount)" : nil,
+                                        color: colors[i],
+                                        first: i == 0 && !hasHeaderAbove
                                     ) {
-                                        reminders.place(item, list: sections[j].listName, done: item.done)
+                                        reminders.sectionTarget[index] = i
                                     }
+                                } else if items.isEmpty {
+                                    EmptyLine(text: L.s("还没有待办。在上面写一条试试。", "Nothing here yet. Add one above."))
                                 }
-                            ) {
-                                ForEach(Array(sections.enumerated()), id: \.offset) { j, s in
-                                    if j != i {
-                                        Button(L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
-                                            reminders.place(item, list: s.listName, done: item.done)
+                                if showDoneItems == false && items.isEmpty && i == 0 && !hasHeaderAbove {
+                                    EmptyLine(text: L.s("还没有待办。在上面写一条试试。", "Nothing here yet. Add one above."))
+                                }
+                                ForEach(items) { item in
+                                    TodoRow(
+                                        reminders: reminders,
+                                        item: item,
+                                        accent: colors[i],
+                                        toggle: { reminders.toggle(item) },
+                                        moves: sections.indices.filter { $0 != i }.map { j in
+                                            MoveTarget(
+                                                id: j,
+                                                color: model.sectionColor(spec, j),
+                                                title: L.s("移到「\(sections[j].title)」", "Move to “\(sections[j].title)”")
+                                            ) {
+                                                reminders.place(item, list: sections[j].listName, done: item.done)
+                                            }
                                         }
+                                    ) {
+                                        ForEach(Array(sections.enumerated()), id: \.offset) { j, s in
+                                            if j != i {
+                                                Button(L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
+                                                    reminders.place(item, list: s.listName, done: item.done)
+                                                }
+                                            }
+                                        }
+                                        if multiple { Divider() }
+                                        Button(L.s("删除", "Delete"), role: .destructive) { reminders.delete(item) }
                                     }
                                 }
-                                if multiple { Divider() }
-                                Button(L.s("删除", "Delete"), role: .destructive) { reminders.delete(item) }
                             }
                         }
                     }

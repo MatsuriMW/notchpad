@@ -7,6 +7,7 @@ import NotchPadCore
 struct FilePipelineView: View {
     let model: AppModel
     @ObservedObject var store: MarkdownPipelineState
+    @ObservedObject var search: SearchState
     let spec: TabSpec
     let filePath: String
     let index: Int
@@ -48,21 +49,40 @@ struct FilePipelineView: View {
             } else if sourceState != .ready {
                 Hint(text: L.s("正在读取 \(fileName)…", "Loading \(fileName)…"))
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(stages.enumerated()), id: \.offset) { i, stage in
-                            DropSection(accent: accent, drop: { store.drop(onStage: i, filePath: filePath, spec: spec) }) {
-                                stageRows(i, stage, accent)
+                let query = search.activeQuery
+                let matchedStageCounts = stages.enumerated().map { idx, stage in
+                    store.openItems(for: filePath, stageIndex: idx)
+                        .filter { query.isEmpty || SearchMatcher.matches(pipelineFileItem: $0, stageTitle: stage.title, query: query) }
+                        .count
+                }
+                let matchedDoneCount = showDone
+                    ? store.doneItems(for: filePath, limit: query.isEmpty ? 10 : nil)
+                        .filter { query.isEmpty || SearchMatcher.matches(pipelineFileItem: $0, stageTitle: doneTitle, query: query) }
+                        .count
+                    : 0
+                let totalMatches = matchedStageCounts.reduce(0, +) + matchedDoneCount
+
+                if !query.isEmpty && totalMatches == 0 {
+                    SearchEmptyState(model: model, search: search, accent: accent)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(stages.enumerated()), id: \.offset) { i, stage in
+                                if query.isEmpty || matchedStageCounts[i] > 0 {
+                                    DropSection(accent: accent, drop: { store.drop(onStage: i, filePath: filePath, spec: spec) }) {
+                                        stageRows(i, stage, accent, query: query)
+                                    }
+                                }
                             }
-                        }
-                        if showDone {
-                            DropSection(accent: accent, drop: { store.dropDone(filePath: filePath, spec: spec) }) {
-                                doneRows(accent)
+                            if showDone && (query.isEmpty || matchedDoneCount > 0) {
+                                DropSection(accent: accent, drop: { store.dropDone(filePath: filePath, spec: spec) }) {
+                                    doneRows(accent, query: query)
+                                }
                             }
                         }
                     }
+                    .scrollIndicators(.never)
                 }
-                .scrollIndicators(.never)
             }
         }
         .onAppear {
@@ -119,8 +139,11 @@ struct FilePipelineView: View {
     }
 
     @ViewBuilder
-    private func stageRows(_ i: Int, _ stage: ListSpec, _ accent: Color) -> some View {
-        let items = store.openItems(for: filePath, stageIndex: i)
+    private func stageRows(_ i: Int, _ stage: ListSpec, _ accent: Color, query: SearchQuery) -> some View {
+        let baseItems = store.openItems(for: filePath, stageIndex: i)
+        let items = query.isEmpty
+            ? baseItems
+            : baseItems.filter { SearchMatcher.matches(pipelineFileItem: $0, stageTitle: stage.title, query: query) }
         let last = i + 1 == stages.count
         let next = last ? doneTitle : stages[i + 1].title
         SectionHeader(
@@ -167,8 +190,11 @@ struct FilePipelineView: View {
     }
 
     @ViewBuilder
-    private func doneRows(_ accent: Color) -> some View {
-        let done = store.doneItems(for: filePath)
+    private func doneRows(_ accent: Color, query: SearchQuery) -> some View {
+        let baseDone = store.doneItems(for: filePath, limit: query.isEmpty ? 10 : nil)
+        let done = query.isEmpty
+            ? baseDone
+            : baseDone.filter { SearchMatcher.matches(pipelineFileItem: $0, stageTitle: doneTitle, query: query) }
         SectionHeader(title: doneTitle, count: done.isEmpty ? nil : "\(done.count)", color: Theme.faint)
         ForEach(done) { item in
             let back = stages.last?.title ?? ""
