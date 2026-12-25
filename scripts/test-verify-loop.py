@@ -282,6 +282,55 @@ class VerifyLoopTests(unittest.TestCase):
             self.assertEqual(wt_info["diffBase"], "HEAD+worktree")
             self.assertEqual(wt_info["changedFiles"], ["README.md"])
 
+    def test_nightly_fuzz_workflow_rejects_integer_overflow(self) -> None:
+        workflow_path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "nightly-fuzz.yml"
+        workflow_text = workflow_path.read_text(encoding="utf-8")
+        marker = '        run: |\n'
+        self.assertIn(marker, workflow_text)
+        raw_block = workflow_text.split(marker, 1)[1]
+        lines = []
+        for line in raw_block.splitlines():
+            if not line.startswith("          "):
+                break
+            stripped = line[10:]
+            if stripped.startswith('echo "Running CoreParsersAndPolicyFuzzTests'):
+                break
+            lines.append(stripped)
+        validation_script = "\n".join(lines) + "\n"
+        self.assertIn("UInt64.max", validation_script)
+        self.assertIn("Int.max", validation_script)
+
+        cases = [
+            ("", "", 0),
+            ("0", "1", 0),
+            ("18446744073709551615", "9223372036854775807", 0),
+            ("00000000000000000000018446744073709551615", "0000000000000000000009223372036854775807", 0),
+            ("18446744073709551616", "400", 1),
+            ("9" * 5000, "400", 1),
+            ("42", "9223372036854775808", 1),
+            ("42", "9" * 5000, 1),
+            ("42", "0", 1),
+            ("-1", "400", 1),
+            ("abc", "400", 1),
+        ]
+        for seed, iters, expected_code in cases:
+            env = dict(os.environ)
+            env["INPUT_SEED"] = seed
+            env["INPUT_ITERS"] = iters
+            res = subprocess.run(
+                ["bash", "-c", validation_script],
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(
+                res.returncode,
+                expected_code,
+                f"seed={seed[:24]!r} iters={iters[:24]!r} rc={res.returncode} stderr={res.stderr!r}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

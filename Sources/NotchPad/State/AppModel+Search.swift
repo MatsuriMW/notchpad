@@ -76,11 +76,28 @@ extension AppModel {
         }
     }
 
+    private func searchablePinnedItems(for spec: TabSpec, index: Int) -> [PinnedItem] {
+        guard (spec.type == .todo || spec.type == .sections),
+              spec.pinned != nil,
+              let items = pinned[index]?.list?.items
+        else { return [] }
+        return items
+    }
+
+    private func pinnedSearchCount(for spec: TabSpec, index: Int, query: SearchQuery) -> (matched: Int, total: Int) {
+        let items = searchablePinnedItems(for: spec, index: index)
+        return (items.filter { SearchMatcher.matches(pinnedItem: $0, query: query) }.count, items.count)
+    }
+
     private func tabSearchCount(spec: TabSpec, index: Int, query: SearchQuery) -> (matched: Int, total: Int) {
         switch spec.type {
         case .todo:
             let items = unifiedTodoItems(for: spec)
-            return (items.filter { SearchMatcher.matches(todo: $0, query: query) }.count, items.count)
+            let pinnedCount = pinnedSearchCount(for: spec, index: index, query: query)
+            return (
+                items.filter { SearchMatcher.matches(todo: $0, query: query) }.count + pinnedCount.matched,
+                items.count + pinnedCount.total
+            )
         case .done:
             let items = unifiedDoneItems(days: obsidian.diaryDays)
             return (items.filter { SearchMatcher.matches(done: $0, query: query) }.count, items.count)
@@ -122,7 +139,8 @@ extension AppModel {
             }
             return (matched, total)
         case .sections:
-            var total = 0, matched = 0
+            let pinnedCount = pinnedSearchCount(for: spec, index: index, query: query)
+            var total = pinnedCount.total, matched = pinnedCount.matched
             for section in spec.sections ?? [] {
                 let list = reminders.items(section.listName)
                 total += list.count
@@ -139,8 +157,8 @@ extension AppModel {
         var ranked: [(order: Int, hit: GlobalSearchHit)] = []
         func push(_ hit: GlobalSearchHit) { ranked.append((ranked.count, hit)) }
 
-        if (spec.type == .todo || spec.type == .sections), let pinnedSpec = spec.pinned, let items = pinned[index]?.list?.items {
-            for item in items where SearchMatcher.matches(pinnedItem: item, query: query) {
+        if let pinnedSpec = spec.pinned {
+            for item in searchablePinnedItems(for: spec, index: index) where SearchMatcher.matches(pinnedItem: item, query: query) {
                 let s = query.score(primary: item.text, secondary: [item.tag]) ?? 0
                 push(GlobalSearchHit(
                     id: "pin:\(index):\(item.id)", tabIndex: index, icon: "pin.fill", iconColor: Theme.amber,
