@@ -79,6 +79,7 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
     public var rawTitle: String
     public let childLineCount: Int
     public let timePrefix: String?
+    public let effectiveTimePrefix: String?
     public var rawLine: String
 
     /// Stable key for local pinning across line shifts and priority changes.
@@ -101,6 +102,7 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
         rawTitle: String? = nil,
         childLineCount: Int = 0,
         timePrefix: String?,
+        effectiveTimePrefix: String? = nil,
         rawLine: String
     ) {
         self.id = id
@@ -117,6 +119,7 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
         self.rawTitle = rawTitle ?? title
         self.childLineCount = childLineCount
         self.timePrefix = timePrefix
+        self.effectiveTimePrefix = effectiveTimePrefix ?? timePrefix
         self.rawLine = rawLine
     }
 }

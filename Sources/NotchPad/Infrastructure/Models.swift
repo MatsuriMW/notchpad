@@ -103,25 +103,28 @@ enum UnifiedTodoItem: Identifiable, Equatable {
         }
     }
 
-    func sortKey(isPinned: Bool, pinnedAt: Date?) -> TodoSortKey {
+    func sortKey(isPinned: Bool, pinnedAt: Date?, boundary: DayBoundary, calendar: Calendar = .current) -> TodoSortKey {
         switch self {
         case .obsidian(let t):
+            let logicalDay = calendar.startOfDay(for: t.day)
+            let ts = boundary.timestamp(forLogicalDay: logicalDay, timePrefix: t.effectiveTimePrefix, calendar: calendar)
             return TodoSortKey(
                 isPinned: isPinned,
                 pinnedAt: pinnedAt,
                 priority: t.priority,
-                day: t.day,
-                timestamp: t.day,
+                day: logicalDay,
+                timestamp: ts,
                 obsidianFilePath: t.filePath,
                 obsidianLineIndex: t.lineIndex,
                 stableID: id
             )
         case .reminder(let r):
+            let logicalDay = boundary.logicalDay(for: r.created, calendar: calendar)
             return TodoSortKey(
                 isPinned: isPinned,
                 pinnedAt: pinnedAt,
                 priority: r.priority,
-                day: Calendar.current.startOfDay(for: r.created),
+                day: logicalDay,
                 timestamp: r.created,
                 obsidianFilePath: nil,
                 obsidianLineIndex: nil,
@@ -168,6 +171,31 @@ enum UnifiedDoneItem: Identifiable, Equatable {
             return calendar.startOfDay(for: task.day)
         case .reminder(let item, _, _):
             return boundary.logicalDay(for: item.completed ?? item.created, calendar: calendar)
+        }
+    }
+
+    func sortKey(using boundary: DayBoundary, calendar: Calendar = .current) -> DoneSortKey {
+        switch self {
+        case .obsidian(let t):
+            let logicalDay = calendar.startOfDay(for: t.day)
+            let ts = boundary.timestamp(forLogicalDay: logicalDay, timePrefix: t.effectiveTimePrefix, calendar: calendar)
+            return DoneSortKey(
+                logicalDay: logicalDay,
+                timestamp: ts,
+                obsidianFilePath: t.filePath,
+                obsidianLineIndex: t.lineIndex,
+                stableID: id
+            )
+        case .reminder(let r, _, _):
+            let ts = r.completed ?? r.created
+            let logicalDay = boundary.logicalDay(for: ts, calendar: calendar)
+            return DoneSortKey(
+                logicalDay: logicalDay,
+                timestamp: ts,
+                obsidianFilePath: nil,
+                obsidianLineIndex: nil,
+                stableID: id
+            )
         }
     }
 }

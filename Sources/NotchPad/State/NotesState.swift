@@ -21,7 +21,12 @@ final class NotesState: ObservableObject {
         Task {
             switch await backend.list(folder: folder) {
             case .success(let list):
-                withAnimation(.easeOut(duration: 0.2)) { jots[folder] = list.sorted { $0.date > $1.date } }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    jots[folder] = list.sorted { lhs, rhs in
+                        if lhs.date != rhs.date { return lhs.date > rhs.date }
+                        return lhs.id < rhs.id
+                    }
+                }
                 state = .ready
             case .failure(let e):
                 state = e.denied ? .denied : .failed(e.message)

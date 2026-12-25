@@ -48,6 +48,28 @@ extension AppModel {
         return plan
     }
 
+    // MARK: Todo 统一合流投影
+
+    func unifiedTodoItems(for spec: TabSpec) -> [UnifiedTodoItem] {
+        let cal = Calendar.current
+        let boundary = diaryDayBoundary
+        var items: [UnifiedTodoItem] = []
+        if config.obsidian != nil {
+            items.append(contentsOf: obsidian.openTasks.map(UnifiedTodoItem.obsidian))
+        }
+        var seen = Set<String>()
+        for name in spec.todoListNames {
+            for r in reminders.openItems(name) where seen.insert(r.id).inserted {
+                items.append(.reminder(r))
+            }
+        }
+        return items.sorted { lhs, rhs in
+            let lk = lhs.sortKey(isPinned: pins.isPinned(lhs.pinKey), pinnedAt: pins.pinnedDate(lhs.pinKey), boundary: boundary, calendar: cal)
+            let rk = rhs.sortKey(isPinned: pins.isPinned(rhs.pinKey), pinnedAt: pins.pinnedDate(rhs.pinKey), boundary: boundary, calendar: cal)
+            return TodoOrdering.isBefore(lk, rk)
+        }
+    }
+
     // MARK: Done 跨源汇总投影
 
     func unifiedDoneItems(days: Int) -> [UnifiedDoneItem] {
@@ -102,7 +124,9 @@ extension AppModel {
             }
         }
 
-        return out.sorted { $0.date > $1.date }
+        return out.sorted {
+            DoneOrdering.isBefore($0.sortKey(using: boundary, calendar: cal), $1.sortKey(using: boundary, calendar: cal))
+        }
     }
 
     // MARK: 置顶卡片

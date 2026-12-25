@@ -86,4 +86,23 @@ final class DayBoundaryTests: XCTestCase {
             nyCal.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 0, minute: 0))!
         )
     }
+
+    func testTimestampForLogicalDayAndTimePrefix() {
+        let cal = shanghaiCalendar
+        let dec23 = makeDate(2026, 12, 23, 0, 0, calendar: cal)
+
+        let midnight = DayBoundary.midnight
+        XCTAssertEqual(midnight.timestamp(forLogicalDay: dec23, timePrefix: nil, calendar: cal), dec23)
+        XCTAssertEqual(midnight.timestamp(forLogicalDay: dec23, timePrefix: "02:15", calendar: cal), makeDate(2026, 12, 23, 2, 15, calendar: cal))
+        XCTAssertEqual(midnight.timestamp(forLogicalDay: dec23, timePrefix: "14：30", calendar: cal), makeDate(2026, 12, 23, 14, 30, calendar: cal))
+        XCTAssertEqual(midnight.timestamp(forLogicalDay: dec23, timePrefix: "25:99", calendar: cal), dec23)
+
+        let boundary7 = DayBoundary(hour: 7, minute: 0)
+        XCTAssertEqual(boundary7.timestamp(forLogicalDay: dec23, timePrefix: nil, calendar: cal), makeDate(2026, 12, 23, 7, 0, calendar: cal))
+        XCTAssertEqual(boundary7.timestamp(forLogicalDay: dec23, timePrefix: "07:00", calendar: cal), makeDate(2026, 12, 23, 7, 0, calendar: cal))
+        XCTAssertEqual(boundary7.timestamp(forLogicalDay: dec23, timePrefix: "23:45", calendar: cal), makeDate(2026, 12, 23, 23, 45, calendar: cal))
+        XCTAssertEqual(boundary7.timestamp(forLogicalDay: dec23, timePrefix: "01:30", calendar: cal), makeDate(2026, 12, 24, 1, 30, calendar: cal))
+        XCTAssertEqual(boundary7.timestamp(forLogicalDay: dec23, timePrefix: "06：59", calendar: cal), makeDate(2026, 12, 24, 6, 59, calendar: cal))
+        XCTAssertEqual(boundary7.timestamp(forLogicalDay: dec23, timePrefix: "99:00", calendar: cal), makeDate(2026, 12, 23, 7, 0, calendar: cal))
+    }
 }

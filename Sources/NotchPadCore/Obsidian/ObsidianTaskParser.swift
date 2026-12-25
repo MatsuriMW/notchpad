@@ -54,6 +54,7 @@ public enum ObsidianTaskParser {
         var inFrontmatter = false
         var inCodeFence = false
         var aiParentIndent: Int?
+        var lastManualTimePrefix: String?
 
         for (index, rawLine) in lines.enumerated() {
             let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
@@ -100,6 +101,7 @@ public enum ObsidianTaskParser {
                 timePrefix = tp.label
                 rest = tp.remainder
             }
+            let validTimePrefix = timePrefix.flatMap { DayBoundary(timeString: $0) != nil ? $0 : nil }
 
             // 1. Standard Markdown checkbox: - [ ] / - [x]
             if let box = MarkdownLinePrimitives.matchCheckbox(rest) {
@@ -112,6 +114,9 @@ public enum ObsidianTaskParser {
                 if afterBox.hasPrefix("🤖") {
                     aiParentIndent = indent
                     continue
+                }
+                if let validTimePrefix {
+                    lastManualTimePrefix = validTimePrefix
                 }
                 let cleanTitle = cleanDisplayTitle(afterBox)
                 let editableTitle = cleanEditableTitle(afterBox)
@@ -133,17 +138,32 @@ public enum ObsidianTaskParser {
                     rawTitle: editableTitle,
                     childLineCount: childCount,
                     timePrefix: timePrefix,
+                    effectiveTimePrefix: validTimePrefix ?? lastManualTimePrefix,
                     rawLine: rawLine
                 ))
                 continue
             }
 
             // 2. Logseq-style keyword: - TODO ..., - TOREVIEW ..., - DONE ...
-            guard let kwMatch = matchKeyword(rest) else { continue }
+            guard let kwMatch = matchKeyword(rest) else {
+                if rest.trimmingCharacters(in: .whitespaces).hasPrefix("🤖") {
+                    aiParentIndent = indent
+                } else if let validTimePrefix {
+                    lastManualTimePrefix = validTimePrefix
+                }
+                continue
+            }
             let upper = kwMatch.keyword.uppercased()
             let isOpen = openSet.contains(upper)
             let isDone = doneSet.contains(upper)
-            guard isOpen || isDone else { continue }
+            guard isOpen || isDone else {
+                if rest.trimmingCharacters(in: .whitespaces).hasPrefix("🤖") {
+                    aiParentIndent = indent
+                } else if let validTimePrefix {
+                    lastManualTimePrefix = validTimePrefix
+                }
+                continue
+            }
 
             var afterKw = kwMatch.remainder.trimmingCharacters(in: .whitespaces)
             var priority: TaskPriority?
@@ -154,6 +174,9 @@ public enum ObsidianTaskParser {
             if afterKw.hasPrefix("🤖") {
                 aiParentIndent = indent
                 continue
+            }
+            if let validTimePrefix {
+                lastManualTimePrefix = validTimePrefix
             }
 
             let cleanTitle = cleanDisplayTitle(afterKw)
@@ -176,6 +199,7 @@ public enum ObsidianTaskParser {
                 rawTitle: editableTitle,
                 childLineCount: childCount,
                 timePrefix: timePrefix,
+                effectiveTimePrefix: validTimePrefix ?? lastManualTimePrefix,
                 rawLine: rawLine
             ))
         }
