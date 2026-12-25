@@ -898,4 +898,182 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
         let count = rng.nextInt(in: 0...6)
         return (0..<count).map { _ in rng.pick(tokens) }.joined(separator: " ")
     }
+
+    // MARK: - OutlineEditorEngine & OutlineMarkdownFormatter
+
+    func testOutlineEditorEngineAndFormatterFuzzInvariants() {
+        let seed = fuzzSeed
+        let iters = fuzzIterations
+        var rng = SplitMix64(seed: seed)
+        let fragments = [
+            "", " ", "\t", "  ", "    ", "\n", "\r\n", "\u{200B}", OutlineEditorEngine.softBreakToken,
+            "hello", "刘海记", "[[笔记]]", "[[a|b]]", "[text]", "【文字】", "🚀", "- item", "* bullet", "TODO task",
+        ]
+        let insertChars = ["(", ")", "[", "]", "{", "}", "<", ">", "\"", "'", "`", "（", "）", "【", "】", "「", "」", "“", "”", "a", "中", ""]
+
+        for iter in 0..<iters {
+            let text = (0..<rng.nextInt(in: 0...8)).map { _ in rng.pick(fragments) }.joined()
+            let collapsed = OutlineEditorEngine.collapseSoftBreaks(text)
+            XCTAssertFalse(collapsed.contains("\u{200B}"), "ZWS leaked seed=\(seed) iter=\(iter)")
+            XCTAssertFalse(collapsed.contains("\r"), "CR leaked seed=\(seed) iter=\(iter)")
+
+            let nsLen = (text as NSString).length
+            let loc = nsLen == 0 ? 0 : rng.nextInt(in: 0...nsLen)
+            let len = loc == nsLen ? 0 : rng.nextInt(in: 0...(nsLen - loc))
+            let sel = NSRange(location: loc, length: len)
+
+            let edits: [TextSelectionEdit?] = [
+                OutlineEditorEngine.pairWrapEdit(in: text, selection: sel, insertedChar: rng.pick(insertChars)),
+                OutlineEditorEngine.softBreakDeleteEdit(in: text, selection: sel),
+                OutlineEditorEngine.outlineReturnEdit(in: text, selection: sel),
+                OutlineEditorEngine.indentLinesEdit(in: text, selection: sel, outdent: rng.nextBool()),
+            ]
+            for edit in edits.compactMap({ $0 }) {
+                XCTAssertGreaterThanOrEqual(edit.replaceRange.location, 0, "Negative replaceRange seed=\(seed) iter=\(iter)")
+                XCTAssertLessThanOrEqual(edit.replaceRange.location + edit.replaceRange.length, nsLen, "replaceRange overflow seed=\(seed) iter=\(iter)")
+                let updated = (text as NSString).replacingCharacters(in: edit.replaceRange, with: edit.replacement) as NSString
+                XCTAssertGreaterThanOrEqual(edit.newSelection.location, 0, "Negative newSelection seed=\(seed) iter=\(iter)")
+                XCTAssertLessThanOrEqual(edit.newSelection.location + edit.newSelection.length, updated.length, "newSelection overflow seed=\(seed) iter=\(iter)")
+            }
+
+            let formatted = OutlineMarkdownFormatter.formatOutlineLines(
+                text,
+                defaultKeyword: rng.pick(["TODO", "DONE", ""]),
+                priority: rng.pick([nil, .a, .b, .c])
+            )
+            for line in formatted {
+                XCTAssertFalse(line.trimmingCharacters(in: .whitespaces).isEmpty, "Blank formatted line seed=\(seed) iter=\(iter)")
+            }
+
+            let childLines = (0..<rng.nextInt(in: 0...6)).map { _ in
+                rng.pick(["", "  ", "\t", "\t\t", "    "]) + rng.pick(["- child", "* note", "1. step", "plain [[link]]", "   "])
+            }
+            for row in OutlineMarkdownFormatter.displayChildLines(childLines) {
+                XCTAssertTrue((0...4).contains(row.depth), "Child depth out of bounds seed=\(seed) iter=\(iter)")
+                XCTAssertFalse(row.text.isEmpty, "Empty child display text seed=\(seed) iter=\(iter)")
+            }
+        }
+    }
+
+    // MARK: - TodoOrdering.isBeforeLatest & TodoWikiLinkGrouping
+
+    func testTodoLatestAndKeywordGroupingFuzzInvariants() {
+        let seed = fuzzSeed
+        let iters = fuzzIterations
+        var rng = SplitMix64(seed: seed)
+        let baseDate = Date(timeIntervalSince1970: 1_798_000_000)
+
+        struct FuzzEntry: Equatable {
+            let id: String
+            let raw: String
+            let key: TodoSortKey
+        }
+
+        for iter in 0..<iters {
+            let count = rng.nextInt(in: 0...14)
+            let days = (0..<3).map { baseDate.addingTimeInterval(Double($0) * 86_400) }
+            let paths: [String?] = [nil, "/v/a.md", "/v/b.md"]
+            let rawPool = [
+                "普通待办", "修 [[刘海记]]", "给 [[刘海记|NotchPad]] 加分组",
+                "完善 [[outline sidebar#思维链]]", "[[A]] 和 [[B]]", "[[]]",
+            ]
+
+            let entries = (0..<count).map { idx -> FuzzEntry in
+                let path = rng.pick(paths)
+                return FuzzEntry(
+                    id: "e-\(idx)",
+                    raw: rng.pick(rawPool),
+                    key: TodoSortKey(
+                        isPinned: rng.nextBool(trueProbabilityPercent: 25),
+                        pinnedAt: rng.nextBool() ? baseDate.addingTimeInterval(Double(rng.nextInt(in: 0...3) * 60)) : nil,
+                        priority: rng.pick([nil, .a, .b, .c]),
+                        day: rng.pick(days),
+                        timestamp: baseDate.addingTimeInterval(Double(rng.nextInt(in: 0...4) * 300)),
+                        obsidianFilePath: path,
+                        obsidianLineIndex: path == nil ? nil : rng.nextInt(in: 0...10),
+                        stableID: "e-\(idx)"
+                    )
+                )
+            }
+
+            let keys = entries.map(\.key)
+            for a in keys {
+                XCTAssertFalse(TodoOrdering.isBeforeLatest(a, a), "isBeforeLatest not irreflexive seed=\(seed) iter=\(iter)")
+            }
+            for i in 0..<keys.count {
+                for j in 0..<keys.count where TodoOrdering.isBeforeLatest(keys[i], keys[j]) {
+                    XCTAssertFalse(TodoOrdering.isBeforeLatest(keys[j], keys[i]), "isBeforeLatest not asymmetric seed=\(seed) iter=\(iter)")
+                    for k in 0..<keys.count where TodoOrdering.isBeforeLatest(keys[j], keys[k]) {
+                        XCTAssertTrue(TodoOrdering.isBeforeLatest(keys[i], keys[k]), "isBeforeLatest not transitive seed=\(seed) iter=\(iter)")
+                    }
+                }
+            }
+
+            let latestSorted = keys.sorted(by: TodoOrdering.isBeforeLatest)
+            XCTAssertEqual(shuffle(keys, rng: &rng).sorted(by: TodoOrdering.isBeforeLatest), latestSorted, "isBeforeLatest not permutation-deterministic seed=\(seed) iter=\(iter)")
+
+            let grouped = TodoWikiLinkGrouping.group(entries, rawTitle: \.raw, sortKey: \.key)
+            let groupedPermuted = TodoWikiLinkGrouping.group(shuffle(entries, rng: &rng), rawTitle: \.raw, sortKey: \.key)
+            XCTAssertEqual(grouped.map(\.key.id), groupedPermuted.map(\.key.id), "Grouping keys not permutation-deterministic seed=\(seed) iter=\(iter)")
+            XCTAssertEqual(grouped.map { $0.items.map(\.id) }, groupedPermuted.map { $0.items.map(\.id) }, "Grouped items not permutation-deterministic seed=\(seed) iter=\(iter)")
+
+            let flatIDs = grouped.flatMap { $0.items.map(\.id) }.sorted()
+            XCTAssertEqual(flatIDs, entries.map(\.id).sorted(), "Grouping dropped or duplicated items seed=\(seed) iter=\(iter)")
+            if let ungroupedIdx = grouped.firstIndex(where: { $0.key.isUngrouped }) {
+                XCTAssertEqual(ungroupedIdx, grouped.count - 1, "Ungrouped section must be last seed=\(seed) iter=\(iter)")
+            }
+        }
+    }
+
+    // MARK: - SemanticVersion & ReleaseUpdateParser
+
+    func testSemanticVersionAndReleaseParserFuzzInvariants() {
+        let seed = fuzzSeed
+        let iters = fuzzIterations
+        var rng = SplitMix64(seed: seed)
+
+        for iter in 0..<iters {
+            let versions: [SemanticVersion] = (0..<8).compactMap { _ in
+                let rawPre = rng.nextBool(trueProbabilityPercent: 35)
+                    ? "-\(rng.pick(["alpha", "beta", "rc"])).\(rng.nextInt(in: 0...10))"
+                    : ""
+                let prefix = rng.nextBool() ? "v" : ""
+                let core = rng.nextBool(trueProbabilityPercent: 25)
+                    ? "\(rng.nextInt(in: 0...5)).\(rng.nextInt(in: 0...12))"
+                    : "\(rng.nextInt(in: 0...5)).\(rng.nextInt(in: 0...12)).\(rng.nextInt(in: 0...20))"
+                let raw = "\(prefix)\(core)\(rawPre)"
+                guard let parsed = SemanticVersion(raw) else {
+                    XCTFail("Failed to parse valid version \(raw) seed=\(seed) iter=\(iter)")
+                    return nil
+                }
+                XCTAssertEqual(SemanticVersion(parsed.displayString), parsed, "displayString round-trip failed for \(raw) seed=\(seed) iter=\(iter)")
+                return parsed
+            }
+
+            for a in versions {
+                XCTAssertFalse(a < a, "SemanticVersion not irreflexive seed=\(seed) iter=\(iter)")
+            }
+            for i in 0..<versions.count {
+                for j in 0..<versions.count where versions[i] < versions[j] {
+                    XCTAssertFalse(versions[j] < versions[i], "SemanticVersion not asymmetric seed=\(seed) iter=\(iter)")
+                    for k in 0..<versions.count where versions[j] < versions[k] {
+                        XCTAssertTrue(versions[i] < versions[k], "SemanticVersion not transitive seed=\(seed) iter=\(iter)")
+                    }
+                }
+            }
+
+            let draft = rng.nextBool()
+            let scheme = rng.pick(["https", "http", "javascript", "file", "ftp"])
+            let tag = rng.pick(["v1.9.0", "2.0.0-beta.1", "invalid", ""])
+            let payload = """
+            {"tag_name":"\(tag)","name":"Release","html_url":"\(scheme)://example.com/rel","draft":\(draft)}
+            """.data(using: .utf8)!
+            let parsed = ReleaseUpdateParser.parseLatestRelease(from: payload)
+            if draft || scheme != "https" || SemanticVersion(tag) == nil {
+                XCTAssertNil(parsed, "Unsafe/invalid release accepted: draft=\(draft) scheme=\(scheme) tag=\(tag) seed=\(seed) iter=\(iter)")
+            } else {
+                XCTAssertNotNil(parsed, "Valid release rejected: seed=\(seed) iter=\(iter)")
+            }
+        }
+    }
 }

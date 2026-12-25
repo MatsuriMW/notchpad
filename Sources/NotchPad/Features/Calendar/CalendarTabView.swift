@@ -9,8 +9,18 @@ struct CalendarTabView: View {
     let model: AppModel
     @ObservedObject var calendar: CalendarState
     @ObservedObject var search: SearchState
+    @ObservedObject var fold: FoldState
     let spec: TabSpec
     let index: Int
+
+    init(model: AppModel, calendar: CalendarState, search: SearchState, spec: TabSpec, index: Int) {
+        self.model = model
+        self.calendar = calendar
+        self.search = search
+        self.fold = model.fold
+        self.spec = spec
+        self.index = index
+    }
 
     var body: some View {
         let accent = model.accent(index)
@@ -259,45 +269,66 @@ struct CalendarTabView: View {
         let visibleTimelines: [CalendarDayTimeline]
         if isSearching {
             visibleTimelines = timelines.filter { $0.totalEventCount > 0 }
-        } else if collapseEmptyFuture {
+        } else if collapseEmptyFuture && !fold.showEmptyCalendarDays {
             visibleTimelines = timelines.filter { $0.isToday || $0.totalEventCount > 0 }
         } else {
             visibleTimelines = timelines
         }
-        let skippedEmptyDays = isSearching ? 0 : max(0, timelines.count - visibleTimelines.count)
+        let emptyFutureCount = isSearching ? 0 : timelines.filter { !$0.isToday && $0.totalEventCount == 0 }.count
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(visibleTimelines) { dayTimeline in
                     let showHeader = calendar.rangeDays > 1 || dayTimeline.totalEventCount == 0
+                    let dayKey = Fmt.yearMonth.string(from: dayTimeline.day) + "-" + String(Calendar.current.component(.day, from: dayTimeline.day))
+                    let canCollapseDay = calendar.rangeDays > 1 && dayTimeline.totalEventCount > 0
+                    let collapsed = !isSearching && canCollapseDay && fold.isCollapsed(dayKey, in: .calendarDays)
                     if showHeader {
-                        dayHeader(dayTimeline, accent: accent, now: now)
+                        dayHeader(dayTimeline, dayKey: dayKey, canCollapse: canCollapseDay, collapsed: collapsed, accent: accent, now: now)
                     }
-                    if dayTimeline.totalEventCount == 0 {
-                        EmptyLine(text: dayTimeline.isToday && collapseEmptyFuture
-                                  ? L.s("今天无日程", "No events today")
-                                  : L.s("无日程", "No events"))
-                            .padding(.bottom, 6)
-                    } else {
-                        if !dayTimeline.allDayEvents.isEmpty {
-                            CalendarAllDayStrip(events: dayTimeline.allDayEvents) { event in
-                                calendar.open(event, demo: model.demo, collapse: model.collapse)
+                    if !collapsed {
+                        if dayTimeline.totalEventCount == 0 {
+                            EmptyLine(text: dayTimeline.isToday && collapseEmptyFuture
+                                      ? L.s("今天无日程", "No events today")
+                                      : L.s("无日程", "No events"))
+                                .padding(.bottom, 6)
+                        } else {
+                            if !dayTimeline.allDayEvents.isEmpty {
+                                CalendarAllDayStrip(events: dayTimeline.allDayEvents) { event in
+                                    calendar.open(event, demo: model.demo, collapse: model.collapse)
+                                }
                             }
-                        }
-                        ForEach(Array(dayTimeline.entries.enumerated()), id: \.element.id) { idx, entry in
-                            entryRow(entry, isFirst: idx == 0, isLast: idx == dayTimeline.entries.count - 1, accent: accent)
+                            ForEach(Array(dayTimeline.entries.enumerated()), id: \.element.id) { idx, entry in
+                                entryRow(entry, isFirst: idx == 0, isLast: idx == dayTimeline.entries.count - 1, accent: accent)
+                            }
                         }
                     }
                 }
 
-                if skippedEmptyDays > 0 {
-                    Text(L.s("未来 \(calendar.rangeDays) 天共 \(totalEvents) 场 · 其余 \(skippedEmptyDays) 天无日程",
-                             "\(totalEvents) events in next \(calendar.rangeDays)d · \(skippedEmptyDays) free day(s)"))
+                if collapseEmptyFuture && emptyFutureCount > 0 {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            fold.showEmptyCalendarDays.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .bold))
+                                .rotationEffect(.degrees(fold.showEmptyCalendarDays ? 90 : 0))
+                                .animation(.easeOut(duration: 0.14), value: fold.showEmptyCalendarDays)
+                            Text(fold.showEmptyCalendarDays
+                                 ? L.s("收起其余 \(emptyFutureCount) 个空闲日", "Hide \(emptyFutureCount) free day(s)")
+                                 : L.s("未来 \(calendar.rangeDays) 天共 \(totalEvents) 场 · 展开其余 \(emptyFutureCount) 个空闲日",
+                                       "\(totalEvents) events in \(calendar.rangeDays)d · Show \(emptyFutureCount) free day(s)"))
+                        }
                         .font(.system(size: 10.5))
                         .foregroundStyle(Theme.faint)
                         .padding(.horizontal, 10)
                         .padding(.top, 10)
                         .padding(.bottom, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.bottom, 6)
@@ -305,8 +336,16 @@ struct CalendarTabView: View {
         .scrollIndicators(.never)
     }
 
-    private func dayHeader(_ timeline: CalendarDayTimeline, accent: Color, now: Date) -> some View {
-        HStack(spacing: 6) {
+    private func dayHeader(_ timeline: CalendarDayTimeline, dayKey: String, canCollapse: Bool, collapsed: Bool, accent: Color, now: Date) -> some View {
+        let content = HStack(spacing: 6) {
+            if canCollapse {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Theme.faint)
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    .animation(.easeOut(duration: 0.14), value: collapsed)
+                    .frame(width: 9)
+            }
             Text(Fmt.dayLabel(timeline.day, boundary: .midnight, now: now))
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(timeline.isToday ? accent : Theme.text.opacity(0.75))
@@ -327,6 +366,20 @@ struct CalendarTabView: View {
         .padding(.horizontal, 8)
         .padding(.top, timeline.isToday ? 4 : 11)
         .padding(.bottom, 4)
+        .contentShape(Rectangle())
+
+        return Group {
+            if canCollapse {
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        fold.toggle(dayKey, in: .calendarDays)
+                    }
+                } label: { content }
+                    .buttonStyle(.plain)
+            } else {
+                content
+            }
+        }
     }
 
     @ViewBuilder

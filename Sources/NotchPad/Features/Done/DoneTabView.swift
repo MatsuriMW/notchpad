@@ -10,8 +10,19 @@ struct DoneTabView: View {
     @ObservedObject var obsidian: ObsidianState
     @ObservedObject var reminders: RemindersState
     @ObservedObject var search: SearchState
+    @ObservedObject var fold: FoldState
     let spec: TabSpec
     let index: Int
+
+    init(model: AppModel, obsidian: ObsidianState, reminders: RemindersState, search: SearchState, spec: TabSpec, index: Int) {
+        self.model = model
+        self.obsidian = obsidian
+        self.reminders = reminders
+        self.search = search
+        self.fold = model.fold
+        self.spec = spec
+        self.index = index
+    }
 
     var body: some View {
         let accent = model.accent(index)
@@ -34,19 +45,22 @@ struct DoneTabView: View {
                     showPriority: false,
                     primaryPillLabel: hasObsidian ? L.s("⏎ DONE 日记", "⏎ Diary DONE") : L.s("⏎ 提醒已完成", "⏎ Rem Done"),
                     primaryPillColor: hasObsidian ? Theme.cyan : Theme.pink,
-                    secondaryPillLabel: (hasObsidian && targetReminderList != nil) ? L.s("⌘⏎ 提醒", "⌘⏎ Rem") : nil,
-                    secondaryPillColor: Theme.pink,
-                    onPrimarySubmit: { text, _, showFeedback in
+                    primaryMenuLabel: hasObsidian ? L.s("记入今日日记 DONE", "Log DONE to Today's Diary") : L.s("补记到 Apple 提醒事项", "Log to Apple Reminders"),
+                    secondaryMenuLabel: (hasObsidian && targetReminderList != nil) ? L.s("补记到 Apple 提醒事项", "Log to Apple Reminders") : nil,
+                    onPrimarySubmit: { text, _, showFeedback, restoreDraft in
                         if hasObsidian {
-                            obsidian.append(text, priority: nil, spec: model.config.obsidian, keyword: "DONE") {
+                            obsidian.append(text, priority: nil, spec: model.config.obsidian, keyword: "DONE", onSuccess: {
                                 showFeedback(L.s("已记入今日日记 DONE", "Saved as DONE in diary"), Theme.cyan)
-                            }
+                            }, onFailure: { msg in
+                                restoreDraft()
+                                showFeedback(msg, Theme.pink)
+                            })
                         } else if let list = targetReminderList {
                             reminders.add(text, list: list, completed: true)
                             showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.pink)
                         }
                     },
-                    onSecondarySubmit: targetReminderList != nil ? { text, _, showFeedback in
+                    onSecondarySubmit: targetReminderList != nil ? { text, _, showFeedback, _ in
                         guard let list = targetReminderList else {
                             showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
                             return
@@ -71,6 +85,17 @@ struct DoneTabView: View {
                     customRange: DayRangePolicy.diary.allowedRange
                 )
                 Spacer()
+                if groups.count > 1 {
+                    let dayKeys = groups.map { Fmt.yearMonth.string(from: $0.key) + "-" + String(Calendar.current.component(.day, from: $0.key)) }
+                    let allCollapsed = fold.areAllCollapsed(dayKeys, in: .doneDays)
+                    FoldAllToggleButton(allCollapsed: allCollapsed) {
+                        if allCollapsed {
+                            fold.expandAll(in: .doneDays, ids: dayKeys)
+                        } else {
+                            fold.collapseAll(dayKeys, in: .doneDays)
+                        }
+                    }
+                }
                 Text(!query.isEmpty
                      ? L.s("命中 \(doneItems.count) / 共 \(allDoneItems.count)", "\(doneItems.count) / \(allDoneItems.count) matched")
                      : (hasObsidian
@@ -96,15 +121,23 @@ struct DoneTabView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.key) { day, items in
-                            Text(Fmt.dayLabel(day, boundary: boundary))
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(Theme.faint)
-                                .padding(.horizontal, 10)
-                                .padding(.top, 10)
-                                .padding(.bottom, 3)
+                            let dayID = Fmt.yearMonth.string(from: day) + "-" + String(Calendar.current.component(.day, from: day))
+                            let collapsed = !search.isActive && fold.isCollapsed(dayID, in: .doneDays)
+                            CollapsibleGroupHeader(
+                                title: Fmt.dayLabel(day, boundary: boundary),
+                                countText: "\(items.count)",
+                                titleColor: Theme.dim,
+                                titleFont: .system(size: 10.5, weight: .semibold),
+                                collapsed: collapsed,
+                                topPadding: 8,
+                                bottomPadding: 2,
+                                onToggle: { fold.toggle(dayID, in: .doneDays) }
+                            )
 
-                            ForEach(items) { entry in
-                                doneRow(entry)
+                            if !collapsed {
+                                ForEach(items) { entry in
+                                    doneRow(entry)
+                                }
                             }
                         }
                     }
@@ -116,11 +149,8 @@ struct DoneTabView: View {
 
     private func resolvedPlaceholder(hasObsidian: Bool, targetList: String?) -> String {
         if let placeholder = spec.placeholder { return placeholder }
-        if hasObsidian && targetList != nil {
-            return L.s("补记一条完成 · ⏎ 记入日记 DONE · ⌘⏎ 提醒事项", "Log a done item · ⏎ Diary DONE · ⌘⏎ Reminders")
-        }
         if hasObsidian {
-            return L.s("补记一条完成到今日日记 DONE，回车保存", "Log DONE to today's diary — press Return")
+            return L.s("补记一条完成，回车记入今日日记", "Log a done item — press Return")
         }
         return L.s("补记一条已完成提醒事项，回车保存", "Log a completed reminder — press Return")
     }
@@ -133,6 +163,7 @@ struct DoneTabView: View {
                 model: model,
                 obsidian: obsidian,
                 reminders: reminders,
+                fold: fold,
                 entry: entry,
                 badge: L.s("日记", "Diary"),
                 badgeColor: Theme.cyan,
@@ -147,6 +178,7 @@ struct DoneTabView: View {
                 model: model,
                 obsidian: obsidian,
                 reminders: reminders,
+                fold: fold,
                 entry: entry,
                 badge: sourceLabel,
                 badgeColor: color,
@@ -162,6 +194,7 @@ struct DoneItemRow: View {
     let model: AppModel
     @ObservedObject var obsidian: ObsidianState
     @ObservedObject var reminders: RemindersState
+    @ObservedObject var fold: FoldState
     let entry: UnifiedDoneItem
     let badge: String
     let badgeColor: Color
@@ -184,6 +217,11 @@ struct DoneItemRow: View {
             return reminders.editingItemID == item.id
         }
         return false
+    }
+
+    private var childLines: [String] {
+        if case .obsidian(let task) = entry { return task.childLines }
+        return []
     }
 
     private var childLineCount: Int {
@@ -262,40 +300,26 @@ struct DoneItemRow: View {
                         .onTapGesture(perform: beginEdit)
                         .help(L.s("点击编辑条目", "Click to edit"))
 
-                        if hover {
-                            HStack(spacing: 3) {
-                                Button(action: beginEdit) {
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundStyle(Theme.dim)
-                                        .frame(width: 18, height: 18)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .help(L.s("编辑", "Edit"))
-
-                                if let onOpen {
-                                    Button(action: onOpen) {
-                                        Image(systemName: "arrow.up.right")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundStyle(Theme.cyan.opacity(0.85))
-                                            .frame(width: 18, height: 18)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
-                                }
-
-                                Button { requestDelete() } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundStyle(Theme.pink.opacity(0.8))
-                                        .frame(width: 18, height: 18)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .help(L.s("删除", "Delete"))
+                        if childLineCount > 0 {
+                            ChildLinesDisclosureBadge(
+                                count: childLineCount,
+                                expanded: fold.isChildrenExpanded(entry.id)
+                            ) {
+                                fold.toggleChildren(entry.id)
                             }
+                            .padding(.top, 2)
+                        }
+
+                        if hover, let onOpen {
+                            Button(action: onOpen) {
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Theme.cyan.opacity(0.85))
+                                    .frame(width: 18, height: 18)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
                         }
 
                         Text(badge)
@@ -307,33 +331,19 @@ struct DoneItemRow: View {
                             .padding(.top, 2)
                     }
 
+                    if !childLines.isEmpty && fold.isChildrenExpanded(entry.id) {
+                        OutlineChildrenPreview(childLines: childLines, leadingPadding: 28)
+                    }
+
                     if let count = pendingDeleteChildCount {
-                        HStack(spacing: 7) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(Theme.amber)
-                            Text(L.s("含 \(count) 行子项，连同删除？", "Delete with \(count) child line(s)?"))
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.text.opacity(0.9))
-                            Spacer()
-                            Button(L.s("取消", "Cancel")) { pendingDeleteChildCount = nil }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(Theme.dim)
-                            Button(L.s("确认", "Confirm")) {
+                        ChildDeleteConfirmBar(
+                            childCount: count,
+                            onCancel: { pendingDeleteChildCount = nil },
+                            onConfirm: {
                                 pendingDeleteChildCount = nil
                                 performDelete(includeChildren: true)
                             }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(Color.black)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Theme.pink))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.pink.opacity(0.10)))
+                        )
                     }
                 }
                 .padding(.vertical, 4)

@@ -226,6 +226,8 @@ protocol JotBackend: AnyObject {
 protocol ObsidianBackend: AnyObject {
     func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError>
     func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
+    func appendOutline(spec: ObsidianSpec, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError>
+    func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) async -> Result<Int, ObsidianWriteError>
     func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
     func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError>
     func updateTitle(task: ObsidianTask, newTitle: String) async -> Result<ObsidianTask, ObsidianWriteError>

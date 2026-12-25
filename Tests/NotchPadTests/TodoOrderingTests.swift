@@ -127,4 +127,58 @@ final class TodoOrderingTests: XCTestCase {
         ].sorted(by: DoneOrdering.isBefore)
         XCTAssertEqual(doneSorted.map(\.stableID), ["dLate", "d1400", "d1000"])
     }
+
+    func testLatestOrderingIgnoresPinAndPriority() {
+        let day1 = Date(timeIntervalSince1970: 1_798_000_000)
+        let day2 = day1.addingTimeInterval(-86_400)
+
+        let pinnedOldA = TodoSortKey(isPinned: true, pinnedAt: day1, priority: .a, day: day2, timestamp: day2, stableID: "oldA")
+        let newestPlain = TodoSortKey(isPinned: false, priority: nil, day: day1, timestamp: day1.addingTimeInterval(3600), stableID: "newPlain")
+        let todayB = TodoSortKey(isPinned: false, priority: .b, day: day1, timestamp: day1.addingTimeInterval(600), stableID: "todayB")
+
+        let sorted = [pinnedOldA, todayB, newestPlain].sorted(by: TodoOrdering.isBeforeLatest)
+        XCTAssertEqual(sorted.map(\.stableID), ["newPlain", "todayB", "oldA"])
+    }
+
+    func testWikiLinkGroupingNormalizesTargetAndOrdersGroups() {
+        struct Entry {
+            let id: String
+            let raw: String
+            let key: TodoSortKey
+        }
+        let day = Date(timeIntervalSince1970: 1_798_000_000)
+        let entries = [
+            Entry(id: "plain", raw: "买咖啡豆", key: TodoSortKey(isPinned: false, day: day, timestamp: day, stableID: "plain")),
+            Entry(id: "n1", raw: "修 [[刘海记|NotchPad]] 排序", key: TodoSortKey(isPinned: false, priority: .b, day: day, timestamp: day, stableID: "n1")),
+            Entry(id: "n2", raw: "给 [[刘海记]] 加上更新提醒", key: TodoSortKey(isPinned: false, day: day, timestamp: day.addingTimeInterval(60), stableID: "n2")),
+            Entry(id: "o1", raw: "在 [[outline sidebar#思维链]] 加折叠", key: TodoSortKey(isPinned: false, priority: .a, day: day, timestamp: day, stableID: "o1")),
+        ]
+
+        let groups = TodoWikiLinkGrouping.group(entries, rawTitle: \.raw, sortKey: \.key)
+        XCTAssertEqual(groups.map(\.key.title), ["outline sidebar", "刘海记", ""])
+        XCTAssertTrue(groups[2].key.isUngrouped)
+        XCTAssertEqual(groups[0].items.map(\.id), ["o1"])
+        XCTAssertEqual(groups[1].items.map(\.id), ["n1", "n2"])
+        XCTAssertEqual(groups[2].items.map(\.id), ["plain"])
+    }
+
+    func testWikiLinkGroupingDoesNotCollideWithUngroupedSentinel() {
+        struct Entry {
+            let id: String
+            let raw: String
+            let key: TodoSortKey
+        }
+        let day = Date(timeIntervalSince1970: 1_798_000_000)
+        let entries = [
+            Entry(id: "plain", raw: "无链接任务", key: TodoSortKey(isPinned: false, day: day, timestamp: day, stableID: "plain")),
+            Entry(id: "sentinel", raw: "[[__ungrouped__]] 碰撞测试", key: TodoSortKey(isPinned: false, day: day, timestamp: day, stableID: "sentinel")),
+        ]
+        let groups = TodoWikiLinkGrouping.group(entries, rawTitle: \.raw, sortKey: \.key)
+        XCTAssertEqual(groups.count, 2)
+        XCTAssertFalse(groups[0].key.isUngrouped)
+        XCTAssertEqual(groups[0].key.title, "__ungrouped__")
+        XCTAssertEqual(groups[0].items.map(\.id), ["sentinel"])
+        XCTAssertTrue(groups[1].key.isUngrouped)
+        XCTAssertEqual(groups[1].items.map(\.id), ["plain"])
+    }
 }

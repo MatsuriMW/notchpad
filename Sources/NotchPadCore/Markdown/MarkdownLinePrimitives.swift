@@ -82,11 +82,29 @@ public enum MarkdownLinePrimitives {
         return count
     }
 
-    public static func countChildLines(in lines: [String], parentIndex: Int, limit: Int? = nil) -> Int {
-        guard lines.indices.contains(parentIndex) else { return 0 }
+    public static func stripVisualIndent(_ line: String, columns: Int) -> String {
+        var remaining = columns
+        var idx = line.startIndex
+        while idx < line.endIndex && remaining > 0 {
+            let ch = line[idx]
+            if ch == "\t" {
+                remaining -= 4
+                idx = line.index(after: idx)
+            } else if ch == " " {
+                remaining -= 1
+                idx = line.index(after: idx)
+            } else {
+                break
+            }
+        }
+        return String(line[idx...])
+    }
+
+    public static func extractChildLines(in lines: [String], parentIndex: Int, limit: Int? = nil) -> [String] {
+        guard lines.indices.contains(parentIndex) else { return [] }
         let parentIndent = visualIndent(of: lines[parentIndex])
         let upperBound = min(limit ?? lines.count, lines.count)
-        var count = 0
+        var children: [String] = []
         var idx = parentIndex + 1
         while idx < upperBound {
             let line = lines[idx]
@@ -94,13 +112,17 @@ public enum MarkdownLinePrimitives {
                 break
             }
             if visualIndent(of: line) > parentIndent {
-                count += 1
+                children.append(line)
                 idx += 1
             } else {
                 break
             }
         }
-        return count
+        return children
+    }
+
+    public static func countChildLines(in lines: [String], parentIndex: Int, limit: Int? = nil) -> Int {
+        extractChildLines(in: lines, parentIndex: parentIndex, limit: limit).count
     }
 
     public static func matchHeading(_ line: String) -> (level: Int, text: String)? {

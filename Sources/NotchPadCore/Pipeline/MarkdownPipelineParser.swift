@@ -28,6 +28,7 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
     public var title: String
     public var rawTitle: String
     public let childLineCount: Int
+    public let childLines: [String]
     public var rawLine: String
 
     public init(
@@ -39,6 +40,7 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
         title: String,
         rawTitle: String,
         childLineCount: Int = 0,
+        childLines: [String] = [],
         rawLine: String
     ) {
         self.id = id
@@ -48,7 +50,8 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
         self.isDone = isDone
         self.title = title
         self.rawTitle = rawTitle
-        self.childLineCount = childLineCount
+        self.childLineCount = childLines.isEmpty ? childLineCount : childLines.count
+        self.childLines = childLines
         self.rawLine = rawLine
     }
 }
@@ -133,7 +136,8 @@ public enum MarkdownPipelineParser {
 
                 let editable = MarkdownLinePrimitives.cleanEditableTitle(body)
                 let clean = MarkdownLinePrimitives.cleanDisplayTitle(body)
-                let childCount = MarkdownLinePrimitives.countChildLines(in: split.lines, parentIndex: idx, limit: section.bodyEnd)
+                let childLines = MarkdownLinePrimitives.extractChildLines(in: split.lines, parentIndex: idx, limit: section.bodyEnd)
+                let childCount = childLines.count
                 if !clean.isEmpty {
                     let isDone = forceDone || checked
                     items.append(MarkdownPipelineItem(
@@ -145,6 +149,7 @@ public enum MarkdownPipelineParser {
                         title: clean,
                         rawTitle: editable,
                         childLineCount: childCount,
+                        childLines: childLines,
                         rawLine: rawLine
                     ))
                 }

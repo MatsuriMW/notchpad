@@ -12,7 +12,7 @@ struct SectionsView: View {
     var body: some View {
         VStack(spacing: 8) {
             if let pinned = spec.pinned {
-                PinnedCard(model: model, spec: pinned, state: model.pinned[index], query: search.activeQuery)
+                PinnedCard(model: model, fold: model.fold, spec: pinned, state: model.pinned[index], query: search.activeQuery)
             }
             if !sections.isEmpty {
                 RemindersQuickInput(
@@ -29,6 +29,7 @@ struct SectionsView: View {
                         model: model,
                         reminders: model.reminders,
                         search: search,
+                        fold: model.fold,
                         spec: spec,
                         index: index,
                         showDoneItems: true,

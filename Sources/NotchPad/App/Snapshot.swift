@@ -56,6 +56,14 @@ enum Snapshot {
 
             model.showingSettings = false
             model.tabIndex = 0
+            model.todoSortMode = .wikiLinkGroup
+            model.fold.expandedTaskChildren.insert("obs:/demo/2026_12_23.md:13")
+            try? await Task.sleep(for: .milliseconds(300))
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-1-todo-grouped.png"))
+            model.todoSortMode = .smart
+            model.fold.expandedTaskChildren.removeAll()
+
             model.search.open(scope: .currentTab)
             model.search.queryText = "Outline"
             try? await Task.sleep(for: .milliseconds(300))

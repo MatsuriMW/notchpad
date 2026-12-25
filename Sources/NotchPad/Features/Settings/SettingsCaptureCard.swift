@@ -17,13 +17,21 @@ struct SettingsCaptureCard: View {
                 globalHotKeyRow
                 Divider().overlay(Theme.hairline)
 
-                HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 12) {
+                        if hasObsidian {
+                            shortcutLegend(key: "⌘⏎", label: L.s("记入日记", "Save to diary"), color: Theme.cyan)
+                            shortcutLegend(key: "⏎ / ⇥", label: L.s("换行 · 缩进", "Newline · Indent"), color: Theme.dim)
+                        } else {
+                            shortcutLegend(key: "⌘⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
+                            shortcutLegend(key: "⌘1–⌘N", label: L.s("切换模块", "Switch module"), color: Theme.cyan)
+                        }
+                    }
                     if hasObsidian {
-                        shortcutLegend(key: "⏎", label: L.s("记入今日 Obsidian 日记", "Save to today's Obsidian diary"), color: Theme.cyan)
-                        shortcutLegend(key: "⌘⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
-                    } else {
-                        shortcutLegend(key: "⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
-                        shortcutLegend(key: "⌘1–⌘N", label: L.s("切换模块", "Switch module"), color: Theme.cyan)
+                        Text(L.s("右键录入框可设为提醒事项或优先级（快捷键 ⇧⌘⏎ 记入提醒）",
+                                 "Right-click the capture box to save to Reminders or set priority (shortcut: ⇧⌘⏎)"))
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.faint)
                     }
                 }
 

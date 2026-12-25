@@ -9,6 +9,7 @@ struct UnifiedTodoRow: View {
     @ObservedObject var obsidian: ObsidianState
     @ObservedObject var reminders: RemindersState
     let pins: PinState
+    @ObservedObject var fold: FoldState
     let isPinned: Bool
     let accent: Color
     let showObsidianDay: Bool
@@ -18,6 +19,7 @@ struct UnifiedTodoRow: View {
     let onBeginEdit: () -> Void
     let onOpenSource: (() -> Void)?
     let onOpenWikiLink: (WikiLink) -> Void
+    let onMoveToTomorrow: (() -> Void)?
     let onDelete: (_ includeChildren: Bool, _ onNeedsChildrenConfirm: ((Int) -> Void)?) -> Void
 
     @State private var hover = false
@@ -110,37 +112,22 @@ struct UnifiedTodoRow: View {
                     onSetPriority: onSetPriority
                 )
             } else {
+                let childLines = entry.obsidianTask?.childLines ?? []
+                let childrenExpanded = !childLines.isEmpty && fold.isChildrenExpanded(entry.pinKey)
                 VStack(alignment: .leading, spacing: 5) {
                     rowBody
+                    if childrenExpanded {
+                        OutlineChildrenPreview(childLines: childLines, leadingPadding: 28)
+                    }
                     if let count = pendingDeleteChildCount {
-                        HStack(spacing: 7) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(Theme.amber)
-                            Text(L.s("含 \(count) 行子项，连同删除？", "Delete with \(count) child line(s)?"))
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.text.opacity(0.9))
-                            Spacer()
-                            Button(L.s("取消", "Cancel")) {
-                                pendingDeleteChildCount = nil
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Theme.dim)
-                            Button(L.s("确认", "Confirm")) {
+                        ChildDeleteConfirmBar(
+                            childCount: count,
+                            onCancel: { pendingDeleteChildCount = nil },
+                            onConfirm: {
                                 pendingDeleteChildCount = nil
                                 onDelete(true, nil)
                             }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(Color.black)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Theme.pink))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.pink.opacity(0.10)))
+                        )
                     }
                 }
                 .padding(.vertical, 5)
@@ -222,63 +209,26 @@ struct UnifiedTodoRow: View {
             .onTapGesture(perform: onBeginEdit)
             .help(L.s("点击编辑条目", "Click to edit"))
 
-            if hover {
-                HStack(spacing: 3) {
-                    if !isPinned {
-                        Button(action: onTogglePin) {
-                            Image(systemName: "pin")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(Theme.dim)
-                                .frame(width: 18, height: 18)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(L.s("置顶", "Pin"))
-                    }
-                    if entry.priority == nil {
-                        Button { onSetPriority(.a) } label: {
-                            Text("A")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(Theme.pink.opacity(0.85))
-                                .frame(width: 17, height: 16)
-                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.pink.opacity(0.12)))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(L.s("设为优先级 A", "Set priority A"))
-                    }
-                    Button(action: onBeginEdit) {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(Theme.dim)
-                            .frame(width: 18, height: 18)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(L.s("编辑", "Edit"))
-
-                    if let onOpenSource {
-                        Button(action: onOpenSource) {
-                            Image(systemName: "arrow.up.right")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Theme.cyan.opacity(0.85))
-                                .frame(width: 18, height: 18)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
-                    }
-
-                    Button { requestDelete() } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(Theme.pink.opacity(0.8))
-                            .frame(width: 18, height: 18)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(L.s("删除", "Delete"))
+            if childLineCount > 0 {
+                ChildLinesDisclosureBadge(
+                    count: childLineCount,
+                    expanded: fold.isChildrenExpanded(entry.pinKey)
+                ) {
+                    fold.toggleChildren(entry.pinKey)
                 }
+                .padding(.top, 2)
+            }
+
+            if hover, let onOpenSource {
+                Button(action: onOpenSource) {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.cyan.opacity(0.85))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
             }
 
             Text(sourceLabel)
@@ -311,6 +261,9 @@ struct UnifiedTodoRow: View {
         }
         Divider()
         Button(L.s("编辑", "Edit"), action: onBeginEdit)
+        if let onMoveToTomorrow {
+            Button(L.s("移到明天日记", "Move to Tomorrow's Diary"), action: onMoveToTomorrow)
+        }
         if let onOpenSource {
             Button(L.s("在 Obsidian 中打开", "Open in Obsidian"), action: onOpenSource)
         }

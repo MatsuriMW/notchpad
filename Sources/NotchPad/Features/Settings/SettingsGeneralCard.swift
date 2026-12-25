@@ -3,9 +3,15 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// Settings card for panel size, UI language, launch at login, config editing, and presets.
+/// Settings card for panel size, UI language, launch at login, release updates, config editing, and presets.
 struct SettingsGeneralCard: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updates: UpdateState
+
+    init(model: AppModel) {
+        self.model = model
+        self.updates = model.updates
+    }
 
     var body: some View {
         SettingsCard(title: L.s("通用与高级配置", "General & Advanced"), icon: "gearshape") {
@@ -55,6 +61,10 @@ struct SettingsGeneralCard: View {
 
                 Divider().overlay(Theme.hairline)
 
+                updateRow
+
+                Divider().overlay(Theme.hairline)
+
                 HStack(spacing: 8) {
                     Button { model.editConfig() } label: {
                         HStack(spacing: 4) {
@@ -94,6 +104,75 @@ struct SettingsGeneralCard: View {
                     Spacer()
                 }
             }
+        }
+    }
+
+    private var updateRow: some View {
+        let caption = updateCaption()
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(L.s("版本与更新", "Version & Updates"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.text.opacity(0.9))
+                    Text("v\(updates.currentVersionString)")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.faint)
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Theme.field))
+                }
+                Text(caption.text)
+                    .font(.system(size: 10))
+                    .foregroundStyle(caption.color)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+
+            if let release = updates.availableRelease {
+                Button {
+                    updates.openReleasePage(collapse: model.collapse)
+                } label: {
+                    Text(L.s("前往下载 \(release.tagName)", "Download \(release.tagName)"))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color.black)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Theme.amber))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                updates.checkNow(userInitiated: true)
+            } label: {
+                Text(updates.isChecking ? L.s("检查中…", "Checking…") : L.s("检查更新", "Check Updates"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(updates.isChecking ? Theme.faint : Theme.text.opacity(0.88))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Theme.field))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(updates.isChecking)
+        }
+    }
+
+    private func updateCaption() -> (text: String, color: Color) {
+        switch updates.status {
+        case .checking:
+            return (L.s("正在检查 GitHub Releases…", "Checking GitHub Releases…"), Theme.cyan)
+        case .available(let info):
+            return (L.s("发现新版本 \(info.tagName)", "Update available: \(info.tagName)"), Theme.amber)
+        case .upToDate:
+            return (L.s("当前已是最新版本", "You're up to date"), Theme.green)
+        case .failed(let msg):
+            return (msg, Theme.amber)
+        case .idle:
+            return (L.s("点击检查是否有新的 Release 版本", "Check GitHub Releases for newer builds"), Theme.faint)
         }
     }
 

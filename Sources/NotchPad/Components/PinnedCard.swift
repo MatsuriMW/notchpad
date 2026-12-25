@@ -5,6 +5,7 @@ import NotchPadCore
 
 struct PinnedCard: View {
     let model: AppModel
+    @ObservedObject var fold: FoldState
     let spec: PinnedSpec
     let state: PinnedState?
     var query: SearchQuery = SearchQuery("")
@@ -19,15 +20,40 @@ struct PinnedCard: View {
         let displayItems = query.isEmpty
             ? rawItems
             : rawItems.filter { SearchMatcher.matches(pinnedItem: $0, query: query) }
+        let collapsed = query.isEmpty && fold.pinnedCardCollapsed
 
         if !query.isEmpty && displayItems.isEmpty {
             EmptyView()
         } else {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: collapsed ? 0 : 7) {
                 HStack(spacing: 6) {
-                    Text(spec.title ?? spec.heading)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.text)
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            fold.pinnedCardCollapsed.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Theme.faint)
+                                .rotationEffect(.degrees(collapsed ? 0 : 90))
+                                .animation(.easeOut(duration: 0.14), value: collapsed)
+                                .frame(width: 9)
+                            Text(spec.title ?? spec.heading)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                            if collapsed && !rawItems.isEmpty {
+                                Text("\(rawItems.count)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Theme.faint)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(collapsed ? L.s("展开置顶目标", "Expand pinned goals") : L.s("折叠置顶目标", "Collapse pinned goals"))
+
                     if let list = state?.list, let label = list.monthLabel {
                         Text(list.isStale ? L.s("\(label) · 该更新了", "\(label) · time to update") : label)
                             .font(.system(size: 10.5, weight: .medium))
@@ -45,20 +71,22 @@ struct PinnedCard: View {
                     .help(L.s("打开这个文件", "Open this file"))
                 }
 
-                if !displayItems.isEmpty {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 5) {
-                        ForEach(displayItems) { PinnedCell(item: $0) }
+                if !collapsed {
+                    if !displayItems.isEmpty {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 5) {
+                            ForEach(displayItems) { PinnedCell(item: $0) }
+                        }
+                    } else {
+                        let name = (spec.path as NSString).lastPathComponent
+                        Text(state?.error ?? L.s("在 \(name) 里写一节「## \(spec.heading)」，就会显示在这里。",
+                                                 "Add a “## \(spec.heading)” section to \(name) to show it here."))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.faint)
                     }
-                } else {
-                    let name = (spec.path as NSString).lastPathComponent
-                    Text(state?.error ?? L.s("在 \(name) 里写一节「## \(spec.heading)」，就会显示在这里。",
-                                             "Add a “## \(spec.heading)” section to \(name) to show it here."))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.faint)
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.vertical, collapsed ? 7 : 9)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
         }
     }

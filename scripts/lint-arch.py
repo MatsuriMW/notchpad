@@ -37,10 +37,14 @@ PROCESS_INIT_RE = re.compile(r"\bProcess\s*\(")
 COLOR_HEX_RE = re.compile(r"\bColor\s*\(\s*hex\s*:")
 CONFIG_TABS_RE = re.compile(r"\.config\.tabs\b")
 EDITING_ASSIGN_RE = re.compile(r"\.editing\s*=(?!=)")
+FOLD_STATE_RE = re.compile(r"@State\s+(?:private\s+)?var\s+(?:collapsed|expanded)[A-Za-z0-9_]*\b")
+FOCUS_OWNER_RE = re.compile(r"\b(?:NSApp\.activate\s*\(|frontmostApplication\b)")
+URL_SESSION_RE = re.compile(r"\bURLSession\b")
 
 MAX_UI_LINES = 560
 MAX_STATE_LINES = 350
 MAX_CORE_LINES = 600
+MAX_APP_BACKEND_LINES = 600
 
 
 @dataclass(frozen=True)
@@ -398,7 +402,43 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
                         "use KeycapBadge (proportional font + tracking) instead of .monospaced for shortcut glyphs",
                     ))
 
-    # 11. file-size-guard
+    # 10. fold-state-ownership (persistent fold state must live in FoldState)
+    if rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")):
+        for m in FOLD_STATE_RE.finditer(code):
+            ln = line_number_at(code, m.start())
+            if "fold-state-ownership" not in allowed.get(ln, set()):
+                violations.append(Violation(
+                    "fold-state-ownership",
+                    rel,
+                    ln,
+                    "use model.fold (FoldState) instead of local @State collapsed*/expanded* variables",
+                ))
+
+    # 11. focus-ownership (centralize NSApp.activate / frontmostApplication in FocusCoordinator)
+    if rel != "Sources/NotchPad/App/FocusCoordinator.swift":
+        for m in FOCUS_OWNER_RE.finditer(code):
+            ln = line_number_at(code, m.start())
+            if "focus-ownership" not in allowed.get(ln, set()):
+                violations.append(Violation(
+                    "focus-ownership",
+                    rel,
+                    ln,
+                    "route app activation and frontmostApplication tracking through FocusCoordinator",
+                ))
+
+    # 12. backend-network-boundary (restrict URLSession to Backends/)
+    if not rel.startswith("Sources/NotchPad/Backends/"):
+        for m in URL_SESSION_RE.finditer(code):
+            ln = line_number_at(code, m.start())
+            if "backend-network-boundary" not in allowed.get(ln, set()):
+                violations.append(Violation(
+                    "backend-network-boundary",
+                    rel,
+                    ln,
+                    "URLSession is restricted to Sources/NotchPad/Backends/",
+                ))
+
+    # 13. file-size-guard
     line_count = len(raw.splitlines())
     if rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")) and line_count > MAX_UI_LINES:
         violations.append(Violation(
@@ -413,6 +453,13 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
             rel,
             line_count,
             f"state file has {line_count} lines (limit {MAX_STATE_LINES}); split into extensions",
+        ))
+    elif rel.startswith(("Sources/NotchPad/App/", "Sources/NotchPad/Backends/")) and line_count > MAX_APP_BACKEND_LINES:
+        violations.append(Violation(
+            "file-size-guard",
+            rel,
+            line_count,
+            f"app/backend file has {line_count} lines (limit {MAX_APP_BACKEND_LINES}); split into focused modules",
         ))
 
 

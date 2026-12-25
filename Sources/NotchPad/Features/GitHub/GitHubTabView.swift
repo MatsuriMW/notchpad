@@ -11,13 +11,13 @@ struct GitHubTabView: View {
     let model: AppModel
     @ObservedObject var github: GitHubState
     @ObservedObject var search: SearchState
+    @ObservedObject var fold: FoldState
     let spec: TabSpec
     let index: Int
 
     @State private var hideBots: Bool
     @State private var groupByRepo: Bool
     @State private var selectedRepo: String?
-    @State private var collapsedRepos: Set<String> = []
 
     private var filter: GitHubFilter { github.filter }
 
@@ -25,6 +25,7 @@ struct GitHubTabView: View {
         self.model = model
         self.github = github
         self.search = search
+        self.fold = model.fold
         self.spec = spec
         self.index = index
         _hideBots = State(initialValue: spec.hideBots ?? false)
@@ -117,6 +118,18 @@ struct GitHubTabView: View {
                     UserDefaults.standard.set(groupByRepo, forKey: Self.groupPrefKey)
                 }
 
+                if groupByRepo && selectedRepo == nil && displayGroups.count > 1 {
+                    let groupIDs = displayGroups.map(\.id)
+                    let allCollapsed = fold.areAllCollapsed(groupIDs, in: .githubRepos)
+                    FoldAllToggleButton(allCollapsed: allCollapsed) {
+                        if allCollapsed {
+                            fold.expandAll(in: .githubRepos, ids: groupIDs)
+                        } else {
+                            fold.collapseAll(groupIDs, in: .githubRepos)
+                        }
+                    }
+                }
+
                 toggleChip(
                     title: L.s("隐藏 Bot", "Hide bots"),
                     on: hideBots
@@ -207,7 +220,7 @@ struct GitHubTabView: View {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         if groupByRepo && selectedRepo == nil {
                             ForEach(displayGroups) { group in
-                                let collapsed = !search.isActive && collapsedRepos.contains(group.id)
+                                let collapsed = !search.isActive && fold.isCollapsed(group.id, in: .githubRepos)
                                 repoGroupHeader(group: group, collapsed: collapsed, accent: accent)
                                 if !collapsed {
                                     ForEach(group.items) { item in
@@ -275,49 +288,25 @@ struct GitHubTabView: View {
     }
 
     private func repoGroupHeader(group: GitHubRepoGroup, collapsed: Bool, accent: Color) -> some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.16)) {
-                if collapsed {
-                    collapsedRepos.remove(group.id)
-                } else {
-                    collapsedRepos.insert(group.id)
-                }
+        CollapsibleGroupHeader(
+            title: group.displayName(viewerLogin: github.viewerLogin),
+            countText: groupSummary(group),
+            titleColor: group.attentionCount > 0 ? Theme.text : accent.opacity(0.9),
+            titleFont: .system(size: 11, weight: .semibold, design: .monospaced),
+            collapsed: collapsed,
+            helpText: L.s("左键折叠 · 右键直达仓库 \(group.repo)", "Click to collapse · Right-click to open \(group.repo)"),
+            onRightClick: { github.openRepo(group.repo, collapse: model.collapse) },
+            onToggle: { fold.toggle(group.id, in: .githubRepos) }
+        ) {
+            if group.attentionCount > 0 {
+                Text(L.s("\(group.attentionCount) 待处理", "\(group.attentionCount) attention"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Theme.amber)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Theme.amber.opacity(0.14)))
             }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Theme.faint)
-                    .frame(width: 10)
-
-                Text(group.displayName(viewerLogin: github.viewerLogin))
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(group.attentionCount > 0 ? Theme.text : accent.opacity(0.9))
-
-                Text(groupSummary(group))
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.faint)
-                    .monospacedDigit()
-
-                if group.attentionCount > 0 {
-                    Text(L.s("\(group.attentionCount) 待处理", "\(group.attentionCount) attention"))
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(Theme.amber)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(Theme.amber.opacity(0.14)))
-                }
-
-                Spacer()
-            }
-            .padding(.horizontal, 8)
-            .padding(.top, 7)
-            .padding(.bottom, 3)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .background(RightClickAction { github.openRepo(group.repo, collapse: model.collapse) })
-        .help(L.s("左键折叠 · 右键直达仓库 \(group.repo)", "Click to collapse · Right-click to open \(group.repo)"))
     }
 
     private func groupSummary(_ group: GitHubRepoGroup) -> String {

@@ -120,7 +120,7 @@ final class ObsidianState: ObservableObject {
         }
     }
 
-    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, keyword: String = "TODO", onSuccess: (() -> Void)? = nil) {
+    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, keyword: String = "TODO", onSuccess: (() -> Void)? = nil, onFailure: ((String) -> Void)? = nil) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let spec else { return }
         writeNotice = nil
@@ -133,7 +133,79 @@ final class ObsidianState: ObservableObject {
                 refresh(spec: spec, force: true)
                 onSuccess?()
             case .failure(let err):
-                writeNotice = err.localizedMessage
+                let msg = err.localizedMessage
+                writeNotice = msg
+                onFailure?(msg)
+            }
+        }
+    }
+
+    func appendOutline(
+        _ rawText: String,
+        priority: TaskPriority?,
+        targetDay: CaptureTargetDay,
+        spec: ObsidianSpec?,
+        keyword: String = "TODO",
+        onResult: ((Result<Int, BackendError>) -> Void)? = nil
+    ) {
+        guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let spec else { return }
+        writeNotice = nil
+        Task {
+            switch await backend.appendOutline(
+                spec: spec,
+                rawText: rawText,
+                priority: priority,
+                keyword: keyword,
+                dayOffset: targetDay.rawValue
+            ) {
+            case .success(let created):
+                if targetDay == .today && !created.isEmpty {
+                    withAnimation(.snappy) {
+                        tasks.insert(contentsOf: created, at: 0)
+                    }
+                    refresh(spec: spec, force: true)
+                }
+                if created.isEmpty {
+                    let msg = L.s("待办内容不能为空", "Task content cannot be empty")
+                    writeNotice = msg
+                    onResult?(.failure(BackendError(message: msg)))
+                } else {
+                    onResult?(.success(created.count))
+                }
+            case .failure(let err):
+                let msg = err.localizedMessage
+                writeNotice = msg
+                onResult?(.failure(BackendError(message: msg)))
+            }
+        }
+    }
+
+    func moveToTomorrow(
+        _ task: ObsidianTask,
+        spec: ObsidianSpec?,
+        pins: PinState,
+        onResult: ((Result<Int, BackendError>) -> Void)? = nil
+    ) {
+        guard let spec else { return }
+        writeNotice = nil
+        Task {
+            switch await backend.moveToTomorrow(task: task, spec: spec) {
+            case .success(let movedLines):
+                if editingTaskID == task.id {
+                    editingTaskID = nil
+                    onEditingChanged(false)
+                }
+                pins.unpin(task.pinKey)
+                withAnimation(.snappy) {
+                    tasks.removeAll { $0.id == task.id }
+                }
+                refresh(spec: spec, force: true)
+                onResult?(.success(movedLines))
+            case .failure(let err):
+                let msg = err.localizedMessage
+                writeNotice = msg
+                refresh(spec: spec, force: true)
+                onResult?(.failure(BackendError(message: msg)))
             }
         }
     }

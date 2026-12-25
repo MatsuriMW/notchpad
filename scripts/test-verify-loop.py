@@ -201,6 +201,12 @@ class VerifyLoopTests(unittest.TestCase):
         )
         self.assertFalse(backend_plan["flags"]["visual_inspect_required"])
 
+        demo_plan = verify_loop.plan_verification(
+            changed_files=["Sources/NotchPad/Backends/Demo/DemoObsidianBackend.swift"],
+            mode="fast",
+        )
+        self.assertTrue(demo_plan["flags"]["visual_inspect_required"])
+
         mixed_plan = verify_loop.plan_verification(
             changed_files=["Sources/NotchPadCore/Foo.swift", "Sources/NewTarget/Bar.swift"],
             mode="fast",
