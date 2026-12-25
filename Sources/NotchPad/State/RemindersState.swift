@@ -80,11 +80,12 @@ final class RemindersState: ObservableObject {
 
     func openItems(_ list: String) -> [TodoItem] { items(list).filter { !$0.done } }
 
-    func doneItems(_ tab: TabSpec) -> (items: [TodoItem], thisMonth: Int) {
+    func doneItems(_ tab: TabSpec, limit: Int? = 10) -> (items: [TodoItem], thisMonth: Int) {
         let monthStart = Calendar.current.dateInterval(of: .month, for: Date())?.start ?? Date()
         let done = (tab.stages ?? []).flatMap { items($0.listName) }.filter(\.done)
-            .sorted { ($0.completed ?? .distantPast) > ($1.completed ?? .distantPast) }
-        return (Array(done.prefix(10)), done.filter { ($0.completed ?? .distantPast) >= monthStart }.count)
+            .sorted(by: Self.doneIsBefore)
+        let limited = limit.map { Array(done.prefix($0)) } ?? done
+        return (limited, done.filter { ($0.completed ?? .distantPast) >= monthStart }.count)
     }
 
     func add(_ title: String, list: String, priority: TaskPriority? = nil, completed: Bool = false) {
@@ -93,11 +94,7 @@ final class RemindersState: ObservableObject {
         Task {
             guard let item = await backend.add(t, list: list, priority: priority, completed: completed) else { return }
             withAnimation(.snappy) {
-                if completed {
-                    lists[list] = sorted((lists[list] ?? []) + [item])
-                } else {
-                    lists[list, default: []].insert(item, at: 0)
-                }
+                lists[list] = sorted((lists[list] ?? []) + [item])
             }
         }
     }
@@ -218,10 +215,22 @@ final class RemindersState: ObservableObject {
         return lists.values.lazy.flatMap { $0 }.first { $0.id == d.id }
     }
 
+    private static func openIsBefore(_ lhs: TodoItem, _ rhs: TodoItem) -> Bool {
+        if lhs.created != rhs.created { return lhs.created > rhs.created }
+        return lhs.id < rhs.id
+    }
+
+    private static func doneIsBefore(_ lhs: TodoItem, _ rhs: TodoItem) -> Bool {
+        let lc = lhs.completed ?? .distantPast
+        let rc = rhs.completed ?? .distantPast
+        if lc != rc { return lc > rc }
+        if lhs.created != rhs.created { return lhs.created > rhs.created }
+        return lhs.id < rhs.id
+    }
+
     private func sorted(_ items: [TodoItem]) -> [TodoItem] {
-        let open = items.filter { !$0.done }.sorted { $0.created > $1.created }
-        let done = items.filter { $0.done }
-            .sorted { ($0.completed ?? .distantPast) > ($1.completed ?? .distantPast) }
+        let open = items.filter { !$0.done }.sorted(by: Self.openIsBefore)
+        let done = items.filter { $0.done }.sorted(by: Self.doneIsBefore)
         return open + done
     }
 }

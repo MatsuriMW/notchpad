@@ -38,8 +38,9 @@ final class MarkdownPipelineState: ObservableObject {
         items(for: filePath).filter { !$0.isDone && $0.stageIndex == stageIndex }
     }
 
-    func doneItems(for filePath: String) -> [MarkdownPipelineItem] {
-        Array(items(for: filePath).filter(\.isDone).prefix(10))
+    func doneItems(for filePath: String, limit: Int? = 10) -> [MarkdownPipelineItem] {
+        let done = Array(items(for: filePath).filter(\.isDone).reversed())
+        return limit.map { Array(done.prefix($0)) } ?? done
     }
 
     func refresh(filePath: String, spec: TabSpec, force: Bool = false) {

@@ -86,30 +86,12 @@ private struct UnifiedTodoList: View {
 
     private var listNames: [String] { spec.todoListNames }
 
-    private var mergedItems: [UnifiedTodoItem] {
-        var items: [UnifiedTodoItem] = []
-        if hasObsidian {
-            items.append(contentsOf: obsidian.openTasks.map(UnifiedTodoItem.obsidian))
-        }
-        var seen = Set<String>()
-        for name in listNames {
-            for r in reminders.openItems(name) where seen.insert(r.id).inserted {
-                items.append(.reminder(r))
-            }
-        }
-        return items.sorted { lhs, rhs in
-            let lk = lhs.sortKey(isPinned: pins.isPinned(lhs.pinKey), pinnedAt: pins.pinnedDate(lhs.pinKey))
-            let rk = rhs.sortKey(isPinned: pins.isPinned(rhs.pinKey), pinnedAt: pins.pinnedDate(rhs.pinKey))
-            return TodoOrdering.isBefore(lk, rk)
-        }
-    }
-
     private func isFocused(_ entry: UnifiedTodoItem) -> Bool {
         pins.isPinned(entry.pinKey) || entry.priority != nil
     }
 
     var body: some View {
-        let items = mergedItems
+        let items = model.unifiedTodoItems(for: spec)
         let focusedCount = items.filter(isFocused).count
         let showReminderInlineError = hasObsidian && !listNames.isEmpty && (reminders.state == .denied || isFailed(reminders.state))
 
