@@ -37,4 +37,20 @@ final class DiskSnapshotCacheTests: XCTestCase {
         try? Data("{not valid json".utf8).write(to: tmp)
         XCTAssertNil(cache.load())
     }
+
+    func testOverwriteWithEmptyStatePersistsAcrossReload() {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchpad-reload-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let writer = DiskSnapshotCache<[SamplePayload]>(fileURL: tmp)
+        let t1 = Date(timeIntervalSince1970: 1_798_000_000)
+        let t2 = Date(timeIntervalSince1970: 1_798_000_120)
+        writer.save([SamplePayload(title: "stale", count: 1)], at: t1)
+        writer.save([], at: t2)
+
+        let reloaded = DiskSnapshotCache<[SamplePayload]>(fileURL: tmp).load()
+        XCTAssertEqual(reloaded?.savedAt, t2)
+        XCTAssertEqual(reloaded?.value, [])
+    }
 }

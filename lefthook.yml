@@ -5,6 +5,8 @@ pre-commit:
       run: python3 scripts/lint-arch.py
     diff-whitespace:
       run: git diff --cached --check
+    staged-size:
+      run: python3 scripts/check-staged-files.py
     secrets:
       run: gitleaks protect --staged --no-banner
 
