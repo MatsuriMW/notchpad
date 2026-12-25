@@ -12,6 +12,8 @@ enum GitHubFilter: String, CaseIterable {
 @MainActor
 final class GitHubState: ObservableObject {
     @Published var filter: GitHubFilter = .all
+    @Published var hideBots: Bool
+    @Published var selectedRepo: String?
     @Published var items: [GitHubItem] = []
     @Published private(set) var viewerLogin: String = ""
     @Published private(set) var trackedRepoCount: Int = 0
@@ -37,8 +39,9 @@ final class GitHubState: ObservableObject {
     private var fetchTask: Task<Void, Never>?
     private var refreshGeneration = 0
 
-    init(backend: GitHubBackend, demo: Bool, initialConfig: GitHubTrackConfig = GitHubTrackConfig()) {
+    init(backend: GitHubBackend, demo: Bool, initialConfig: GitHubTrackConfig = GitHubTrackConfig(), initialHideBots: Bool = false) {
         self.backend = backend
+        self.hideBots = initialHideBots
         if demo {
             cache = nil
         } else {
@@ -70,6 +73,7 @@ final class GitHubState: ObservableObject {
         loading = false
 
         let track = spec?.resolvedGitHubConfig ?? GitHubTrackConfig()
+        hideBots = spec?.hideBots ?? false
         if !items.isEmpty {
             items = GitHubGraphQL.filterItems(items, config: track)
         }

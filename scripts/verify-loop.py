@@ -524,6 +524,7 @@ def main(argv: list[str] | None = None) -> int:
             failed = True
 
     shot_manifest = _read_fresh_shot_manifest(opts.snapshot, step_results, manifest_mtime_before)
+    total_duration_ms = sum(int(item.get("durationMs") or 0) for item in step_results)
     summary = {
         "repo": "notchpad",
         "ok": not failed,
@@ -535,6 +536,7 @@ def main(argv: list[str] | None = None) -> int:
         "flags": plan["flags"],
         "logDir": str(log_dir),
         "steps": step_results,
+        "metrics": {"totalDurationMs": total_duration_ms},
         "shots": shot_manifest["shots"] if shot_manifest else [],
         "shotsManifestPath": str(Path(opts.snapshot) / "last-run-shots.json") if shot_manifest and opts.snapshot else None,
     }
@@ -560,6 +562,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  - {shot['path']} ({shot['bytes']} B)")
         if plan["flags"]["visual_inspect_required"] and not opts.snapshot:  # type: ignore[index]
             print("HINT: visual_inspect_required=true -> run python3 scripts/verify-loop.py --mode full --snapshot /tmp/notchpad-snap --lang both")
+        print(f"Metrics: totalDurationMs={total_duration_ms}")
         print(f"Summary: {summary_path}")
 
     return 1 if failed else 0

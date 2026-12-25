@@ -301,19 +301,19 @@ class VerifyLoopTests(unittest.TestCase):
         self.assertIn("Int.max", validation_script)
 
         cases = [
-            ("", "", 0),
-            ("0", "1", 0),
-            ("18446744073709551615", "9223372036854775807", 0),
-            ("00000000000000000000018446744073709551615", "0000000000000000000009223372036854775807", 0),
-            ("18446744073709551616", "400", 1),
-            ("9" * 5000, "400", 1),
-            ("42", "9223372036854775808", 1),
-            ("42", "9" * 5000, 1),
-            ("42", "0", 1),
-            ("-1", "400", 1),
-            ("abc", "400", 1),
+            ("", "", 0, ""),
+            ("0", "1", 0, ""),
+            ("18446744073709551615", "9223372036854775807", 0, ""),
+            ("00000000000000000000018446744073709551615", "0000000000000000000009223372036854775807", 0, ""),
+            ("18446744073709551616", "400", 1, "exceeds UInt64.max"),
+            ("9" * 5000, "400", 1, "exceeds UInt64.max"),
+            ("42", "9223372036854775808", 1, "exceeds Int.max"),
+            ("42", "9" * 5000, 1, "exceeds Int.max"),
+            ("42", "0", 1, "expected positive integer"),
+            ("-1", "400", 1, "expected non-negative integer"),
+            ("abc", "400", 1, "expected non-negative integer"),
         ]
-        for seed, iters, expected_code in cases:
+        for seed, iters, expected_code, expected_stderr in cases:
             env = dict(os.environ)
             env["INPUT_SEED"] = seed
             env["INPUT_ITERS"] = iters
@@ -330,6 +330,60 @@ class VerifyLoopTests(unittest.TestCase):
                 expected_code,
                 f"seed={seed[:24]!r} iters={iters[:24]!r} rc={res.returncode} stderr={res.stderr!r}",
             )
+            if expected_stderr:
+                self.assertIn(
+                    expected_stderr,
+                    res.stderr,
+                    f"seed={seed[:24]!r} iters={iters[:24]!r} stderr={res.stderr!r}",
+                )
+
+    def test_summary_metrics_total_duration_ms_and_stdout(self) -> None:
+        from contextlib import redirect_stdout
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_git = {
+                "branch": "feat/test",
+                "diffBase": "main...HEAD",
+                "hasWorktreeChanges": False,
+                "hasStaged": False,
+                "changedFiles": ["scripts/verify-loop.py"],
+            }
+            fake_plan = {
+                "mode": "fast",
+                "steps": [
+                    verify_loop._make_step("step-a", "Step A", ["python3", "-c", "pass"]),
+                    verify_loop._make_step("step-b", "Step B", ["python3", "-c", "pass"]),
+                    verify_loop._make_step("step-skip", "Skipped", [], skip_reason="noop"),
+                ],
+                "flags": {
+                    "visual_inspect_required": False,
+                    "dual_build_required": False,
+                    "fallback_used": False,
+                    "dirty_on_default_branch": False,
+                },
+                "unmappedSources": [],
+            }
+            fake_proc = subprocess.CompletedProcess(args=[], returncode=0, stdout="ok\n")
+            buf = io.StringIO()
+            with (
+                mock.patch.object(verify_loop.tempfile, "gettempdir", return_value=tmp),
+                mock.patch.object(verify_loop, "collect_git_changes", return_value=fake_git),
+                mock.patch.object(verify_loop, "plan_verification", return_value=fake_plan),
+                mock.patch.object(verify_loop.subprocess, "run", return_value=fake_proc),
+                mock.patch.object(verify_loop.time, "monotonic", side_effect=[10.0, 10.125, 20.0, 20.25]),
+                redirect_stdout(buf),
+            ):
+                rc = verify_loop.main(["--mode", "fast"])
+
+            self.assertEqual(rc, 0)
+            stdout = buf.getvalue()
+            self.assertIn("Metrics: totalDurationMs=375", stdout)
+            summaries = list(Path(tmp).glob("notchpad-verify-*/summary.json"))
+            self.assertEqual(len(summaries), 1)
+            payload = json.loads(summaries[0].read_text(encoding="utf-8"))
+            self.assertEqual(payload.get("metrics"), {"totalDurationMs": 375})
 
 
 if __name__ == "__main__":

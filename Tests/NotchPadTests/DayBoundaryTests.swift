@@ -105,4 +105,19 @@ final class DayBoundaryTests: XCTestCase {
         XCTAssertEqual(boundary7.timestamp(forLogicalDay: dec23, timePrefix: "06：59", calendar: cal), makeDate(2026, 12, 24, 6, 59, calendar: cal))
         XCTAssertEqual(boundary7.timestamp(forLogicalDay: dec23, timePrefix: "99:00", calendar: cal), makeDate(2026, 12, 23, 7, 0, calendar: cal))
     }
+
+    func testTimestampDuringSpringForwardDSTGapUsesNextValidTime() {
+        var nyCal = Calendar(identifier: .gregorian)
+        nyCal.timeZone = TimeZone(identifier: "America/New_York")!
+        let boundary = DayBoundary(hour: 7, minute: 0)
+        // 2026-03-08 02:00-02:59 does not exist in America/New_York (spring-forward to 03:00 EDT).
+        let logicalMar7 = makeDate(2026, 3, 7, 0, 0, calendar: nyCal)
+        let resolved = boundary.timestamp(forLogicalDay: logicalMar7, timePrefix: "02:30", calendar: nyCal)
+        let comps = nyCal.dateComponents([.year, .month, .day, .hour, .minute], from: resolved)
+        XCTAssertEqual(comps.year, 2026)
+        XCTAssertEqual(comps.month, 3)
+        XCTAssertEqual(comps.day, 8)
+        XCTAssertEqual(comps.hour, 3)
+        XCTAssertEqual(comps.minute, 0)
+    }
 }

@@ -58,6 +58,8 @@ For UI changes, pass `--snapshot` to capture and inspect demo screenshots:
 ./scripts/verify.sh --snapshot /tmp/notchpad-snap
 ```
 
+Optional git hooks in `lefthook.yml` run `gitleaks` during `pre-commit`; install `gitleaks` locally if you enable Lefthook.
+
 ## Pull Request Workflow
 
 - Open single-topic, structurally complete PRs against `main` (for larger iterations or UX/visual refactors, finish the cohesive design, remove superseded paths, and verify on one feature branch rather than splitting half-finished work for a smaller diff). Use `gh pr create --draft` while local verification is pending, then `gh pr ready` once green.

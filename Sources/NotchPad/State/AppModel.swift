@@ -181,8 +181,14 @@ final class AppModel: ObservableObject {
         let defaultDays = loaded.config.obsidian?.resolvedDays ?? 1
         let presets = loaded.config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
         obsidian = ObsidianState(backend: demo ? DemoObsidian() : ObsidianDiaryStore(), initialDays: defaultDays, presets: presets)
-        let initialGitHubConfig = loaded.config.visibleTabs.first(where: { $0.type == .github })?.resolvedGitHubConfig ?? GitHubTrackConfig()
-        github = GitHubState(backend: demo ? DemoGitHub() : GitHubStore(), demo: demo, initialConfig: initialGitHubConfig)
+        let initialGitHubTab = loaded.config.visibleTabs.first(where: { $0.type == .github })
+        let initialGitHubConfig = initialGitHubTab?.resolvedGitHubConfig ?? GitHubTrackConfig()
+        github = GitHubState(
+            backend: demo ? DemoGitHub() : GitHubStore(),
+            demo: demo,
+            initialConfig: initialGitHubConfig,
+            initialHideBots: initialGitHubTab?.hideBots ?? false
+        )
         pins = PinState(demo: demo)
         fold = FoldState(demo: demo)
         updates = UpdateState(demo: demo)
