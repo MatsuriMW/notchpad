@@ -16,7 +16,7 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
   "hotkey": "option+shift+n",
   "obsidian": { ... },
   "tabs": [ ... ],
-  "panel": { "width": 740, "height": 460 }
+  "panel": { "size": "large" }
 }
 ```
 
@@ -24,7 +24,7 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 - `hotkey` (optional): Global wake/collapse shortcut, defaults to **`"option+shift+n"`** (`⌥⇧N`) and can be recorded in Settings; set to `""`, `"off"`, or `"none"` to disable it. Summoning via the global shortcut automatically closes Settings, switches to the enabled `todo` tab, and focuses its input bar (hovering the notch keeps the last tab without stealing focus).
 - `obsidian` (optional): Obsidian daily note task settings used by `todo` and `done` tabs.
 - `tabs`: tabs from left to right, up to **8** (at least **1** remains enabled; reorder and toggle them in Settings).
-- `panel` (optional): size of the open panel in points. Default **`740 × 460`**.
+- `panel` (optional): size of the open panel. Built-in presets are `"size": "small"` (**`620 × 380`**) and `"size": "large"` (**`740 × 460`**, default). Toggle directly from the top-right header button or under **Settings › General** (saved back to `config.json`). Manual `width` / `height` overrides remain supported (choosing a preset in Settings clears them).
 
 ## Obsidian daily notes `obsidian`
 

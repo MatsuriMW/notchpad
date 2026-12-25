@@ -53,6 +53,7 @@ struct NotchRootView: View {
                     notch: notch,
                     headerHeight: headerHeight,
                     hasPhysicalNotch: hasPhysicalNotch,
+                    panelWidth: size.width,
                     inset: ear
                 )
                     .frame(width: size.width, height: size.height)
@@ -76,20 +77,23 @@ struct PanelContent: View {
     let notch: CGSize
     let headerHeight: CGFloat
     let hasPhysicalNotch: Bool
+    let panelWidth: CGFloat
     let inset: CGFloat
 
     var body: some View {
+        let narrowHeader = hasPhysicalNotch && panelWidth < 680
+
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                TabBar(model: model).frame(maxWidth: .infinity, alignment: .leading)
+                TabBar(model: model, narrow: narrowHeader).frame(maxWidth: .infinity, alignment: .leading)
                 if hasPhysicalNotch {
-                    Color.clear.frame(width: notch.width + 12)
+                    Color.clear.frame(width: notch.width + (narrowHeader ? 8 : 12))
                 } else {
                     Spacer(minLength: 16)
                 }
                 HeaderRight(model: model).frame(maxWidth: hasPhysicalNotch ? .infinity : nil, alignment: .trailing)
             }
-            .padding(.horizontal, inset + 14)
+            .padding(.horizontal, inset + (narrowHeader ? 10 : 14))
             .frame(height: headerHeight)
 
             if let notice = model.configNotice {
@@ -131,37 +135,71 @@ struct PanelContent: View {
 
 struct TabBar: View {
     @ObservedObject var model: AppModel
+    let narrow: Bool
 
     var body: some View {
         let tabs = model.visibleTabs
-        let compact = tabs.count >= 5
-        ScrollView(.horizontal) {
-            HStack(spacing: compact ? 8.5 : 12) {
-                ForEach(Array(tabs.enumerated()), id: \.offset) { i, tab in
-                    let on = !model.showingSettings && model.tabIndex == i
-                    Button {
-                        model.showingSettings = false
-                        model.tabIndex = i
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Text(tab.title)
-                                .font(.system(size: compact ? 11.5 : 12, weight: on ? .semibold : .regular))
-                                .foregroundStyle(on ? model.accent(i) : Theme.dim)
-                                .lineLimit(1)
-                                .fixedSize()
-                            if tab.type == .github {
-                                GitHubBadgeDot(github: model.github)
-                            } else if tab.type == .calendar {
-                                CalendarBadgeDot(calendar: model.calendar)
-                            }
-                        }
-                        .contentShape(Rectangle())
+        let compact = tabs.count >= 5 || narrow
+        let spacing: CGFloat = (narrow && tabs.count >= 5) ? 7 : (compact ? 8.5 : 12)
+        let fontSize: CGFloat = (narrow && tabs.count >= 5) ? 11 : (compact ? 11.5 : 12)
+
+        ViewThatFits(in: .horizontal) {
+            tabButtonsRow(tabs: tabs, spacing: spacing, fontSize: fontSize)
+                .fixedSize(horizontal: true, vertical: false)
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    tabButtonsRow(tabs: tabs, spacing: spacing, fontSize: fontSize)
+                        .padding(.trailing, 18)
+                }
+                .scrollIndicators(.never)
+                .overlay(alignment: .trailing) {
+                    LinearGradient(
+                        colors: [Color.black.opacity(0), Color.black],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: 22)
+                    .allowsHitTesting(false)
+                }
+                .onAppear {
+                    proxy.scrollTo(model.tabIndex, anchor: .center)
+                }
+                .onChange(of: model.tabIndex) { _, idx in
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo(idx, anchor: .center)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
-        .scrollIndicators(.never)
+    }
+
+    private func tabButtonsRow(tabs: [TabSpec], spacing: CGFloat, fontSize: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(Array(tabs.enumerated()), id: \.offset) { i, tab in
+                let on = !model.showingSettings && model.tabIndex == i
+                Button {
+                    model.showingSettings = false
+                    model.tabIndex = i
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Text(tab.title)
+                            .font(.system(size: fontSize, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? model.accent(i) : Theme.dim)
+                            .lineLimit(1)
+                            .fixedSize()
+                        if tab.type == .github {
+                            GitHubBadgeDot(github: model.github)
+                        } else if tab.type == .calendar {
+                            CalendarBadgeDot(calendar: model.calendar)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .id(i)
+            }
+        }
     }
 }
 
@@ -216,6 +254,20 @@ struct HeaderRight: View {
                     .help(L.s("当前处于 \(boundary.formatted) 日切线之前，日记与 Done 仍归入上一天",
                               "Before \(boundary.formatted) cutoff — Diary and Done still belong to the previous day"))
             }
+            let nextPreset = model.nextPanelSizePreset
+            Button {
+                model.togglePanelSize()
+            } label: {
+                Image(systemName: nextPreset == .small ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Theme.dim)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(nextPreset == .small
+                  ? L.s("切换为小尺寸（\(PanelSizePreset.small.dimensionsText)）", "Switch to Small (\(PanelSizePreset.small.dimensionsText))")
+                  : L.s("切换为大尺寸（\(PanelSizePreset.large.dimensionsText)）", "Switch to Large (\(PanelSizePreset.large.dimensionsText))"))
             Button {
                 model.endEdit(save: true)
                 model.showingSettings.toggle()
