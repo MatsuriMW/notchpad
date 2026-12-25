@@ -98,6 +98,33 @@ public struct DayBoundary: Equatable, Hashable, Sendable {
         return interval(forLogicalDay: logical, calendar: calendar).end
     }
 
+    /// Resolves a wall-clock `HH:mm` prefix inside a logical diary day into a real timestamp.
+    /// Times strictly earlier than a custom `cutoffMinutes` belong to the post-midnight morning of the next calendar day.
+    public func timestamp(
+        forLogicalDay day: Date,
+        timePrefix: String?,
+        calendar: Calendar = .current
+    ) -> Date {
+        guard let raw = timePrefix, let parsed = DayBoundary(timeString: raw) else {
+            return interval(forLogicalDay: day, calendar: calendar).start
+        }
+        let baseDay = calendar.startOfDay(for: day)
+        let targetDay: Date
+        if cutoffMinutes > 0 && parsed.cutoffMinutes < cutoffMinutes {
+            targetDay = calendar.date(byAdding: .day, value: 1, to: baseDay) ?? baseDay
+        } else {
+            targetDay = baseDay
+        }
+        return calendar.date(
+            bySettingHour: parsed.hour,
+            minute: parsed.minute,
+            second: 0,
+            of: targetDay,
+            matchingPolicy: .nextTime,
+            repeatedTimePolicy: .first
+        ) ?? interval(forLogicalDay: day, calendar: calendar).start
+    }
+
     private func cutoffDate(on dayStart: Date, calendar: Calendar) -> Date {
         calendar.date(
             bySettingHour: hour,

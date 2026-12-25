@@ -89,7 +89,7 @@ public struct TodoSortKey: Equatable, Sendable {
 }
 
 public enum TodoOrdering {
-    /// Strict weak ordering: pinned > priority (A > B > C > none) > pinnedAt desc > day desc > timestamp desc > same-file Obsidian line asc > stableID asc.
+    /// Strict weak ordering: pinned > priority (A > B > C > none) > pinnedAt desc > day desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
     public static func isBefore(_ lhs: TodoSortKey, _ rhs: TodoSortKey) -> Bool {
         if lhs.isPinned != rhs.isPinned {
             return lhs.isPinned
@@ -122,9 +122,58 @@ public enum TodoOrdering {
         }
 
         if !lPath.isEmpty {
-            let li = lhs.obsidianLineIndex ?? Int.max
-            let ri = rhs.obsidianLineIndex ?? Int.max
-            if li != ri { return li < ri }
+            let li = lhs.obsidianLineIndex ?? Int.min
+            let ri = rhs.obsidianLineIndex ?? Int.min
+            if li != ri { return li > ri }
+        }
+
+        return lhs.stableID < rhs.stableID
+    }
+}
+
+public struct DoneSortKey: Equatable, Sendable {
+    public let logicalDay: Date
+    public let timestamp: Date
+    public let obsidianFilePath: String?
+    public let obsidianLineIndex: Int?
+    public let stableID: String
+
+    public init(
+        logicalDay: Date,
+        timestamp: Date,
+        obsidianFilePath: String? = nil,
+        obsidianLineIndex: Int? = nil,
+        stableID: String
+    ) {
+        self.logicalDay = logicalDay
+        self.timestamp = timestamp
+        self.obsidianFilePath = obsidianFilePath
+        self.obsidianLineIndex = obsidianLineIndex
+        self.stableID = stableID
+    }
+}
+
+public enum DoneOrdering {
+    /// Strict weak ordering: logicalDay desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
+    public static func isBefore(_ lhs: DoneSortKey, _ rhs: DoneSortKey) -> Bool {
+        if lhs.logicalDay != rhs.logicalDay {
+            return lhs.logicalDay > rhs.logicalDay
+        }
+
+        if lhs.timestamp != rhs.timestamp {
+            return lhs.timestamp > rhs.timestamp
+        }
+
+        let lPath = lhs.obsidianFilePath ?? ""
+        let rPath = rhs.obsidianFilePath ?? ""
+        if lPath != rPath {
+            return lPath < rPath
+        }
+
+        if !lPath.isEmpty {
+            let li = lhs.obsidianLineIndex ?? Int.min
+            let ri = rhs.obsidianLineIndex ?? Int.min
+            if li != ri { return li > ri }
         }
 
         return lhs.stableID < rhs.stableID

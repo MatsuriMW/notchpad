@@ -656,6 +656,55 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
         }
     }
 
+    func testDoneOrderingFuzzInvariants() {
+        let seed = fuzzSeed
+        let iters = fuzzIterations
+        var rng = SplitMix64(seed: seed)
+        let baseDate = Date(timeIntervalSince1970: 1_798_000_000)
+
+        for iter in 0..<iters {
+            let count = rng.nextInt(in: 0...15)
+            let days = (0..<3).map { baseDate.addingTimeInterval(Double($0) * 86_400) }
+            let paths: [String?] = [nil, "", "/v/a.md", "/v/b.md"]
+
+            let keys = (0..<count).map { idx -> DoneSortKey in
+                let path = rng.pick(paths)
+                let lineIndex: Int? = (path != nil && rng.nextBool(trueProbabilityPercent: 85))
+                    ? rng.nextInt(in: 0...10)
+                    : nil
+                return DoneSortKey(
+                    logicalDay: rng.pick(days),
+                    timestamp: baseDate.addingTimeInterval(Double(rng.nextInt(in: 0...4) * 300)),
+                    obsidianFilePath: path,
+                    obsidianLineIndex: lineIndex,
+                    stableID: "done-\(idx)"
+                )
+            }
+
+            for a in keys {
+                XCTAssertFalse(DoneOrdering.isBefore(a, a), "DoneOrdering not irreflexive seed=\(seed) iter=\(iter)")
+            }
+            for i in 0..<keys.count {
+                for j in 0..<keys.count where DoneOrdering.isBefore(keys[i], keys[j]) {
+                    XCTAssertFalse(DoneOrdering.isBefore(keys[j], keys[i]), "DoneOrdering not asymmetric seed=\(seed) iter=\(iter)")
+                }
+            }
+            if keys.count <= 12 {
+                for i in 0..<keys.count {
+                    for j in 0..<keys.count where DoneOrdering.isBefore(keys[i], keys[j]) {
+                        for k in 0..<keys.count where DoneOrdering.isBefore(keys[j], keys[k]) {
+                            XCTAssertTrue(DoneOrdering.isBefore(keys[i], keys[k]), "DoneOrdering not transitive seed=\(seed) iter=\(iter)")
+                        }
+                    }
+                }
+            }
+
+            let sorted = keys.sorted(by: DoneOrdering.isBefore)
+            let permuted = shuffle(keys, rng: &rng).sorted(by: DoneOrdering.isBefore)
+            XCTAssertEqual(permuted, sorted, "DoneOrdering not permutation-deterministic seed=\(seed) iter=\(iter)")
+        }
+    }
+
     // MARK: - Generators
 
     private func makeTestCalendars() -> [Calendar] {

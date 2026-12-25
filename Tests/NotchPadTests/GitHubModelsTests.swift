@@ -629,4 +629,46 @@ final class GitHubModelsTests: XCTestCase {
         XCTAssertNil(item.mergedBy)
         XCTAssertTrue(item.isOpen)
     }
+
+    func testDeterministicTieBreakingOnEqualActivityDate() {
+        let sameDate = Date(timeIntervalSince1970: 1_798_000_000)
+        let alphaLow = GitHubItem(id: "alpha#pr-1", repo: "org/alpha", kind: .pr, number: 1, title: "A1", url: "u", author: "u", isExternal: false, isBot: false, isDraft: false, ciState: .neutral, commentCount: 0, createdAt: sameDate, updatedAt: sameDate, state: .merged, handledAt: sameDate)
+        let alphaHigh = GitHubItem(id: "alpha#pr-5", repo: "org/alpha", kind: .pr, number: 5, title: "A5", url: "u", author: "u", isExternal: false, isBot: false, isDraft: false, ciState: .neutral, commentCount: 0, createdAt: sameDate, updatedAt: sameDate, state: .merged, handledAt: sameDate)
+        let beta = GitHubItem(id: "beta#pr-9", repo: "org/beta", kind: .pr, number: 9, title: "B9", url: "u", author: "u", isExternal: false, isBot: false, isDraft: false, ciState: .neutral, commentCount: 0, createdAt: sameDate, updatedAt: sameDate, state: .closed, handledAt: sameDate)
+
+        let handled = GitHubGraphQL.handledPRsToday([beta, alphaLow, alphaHigh], referenceDate: sameDate)
+        XCTAssertEqual(handled.map(\.id), ["alpha#pr-5", "alpha#pr-1", "beta#pr-9"])
+
+        let json = """
+        {
+          "data": {
+            "viewer": { "login": "me" },
+            "r0": {
+              "nameWithOwner": "org/beta",
+              "pullRequests": {
+                "nodes": [
+                  { "number": 3, "title": "B3", "url": "u", "isDraft": false, "createdAt": "2026-12-23T10:00:00Z", "updatedAt": "2026-12-23T10:00:00Z", "author": { "login": "me", "__typename": "User" }, "comments": { "totalCount": 0 }, "labels": { "nodes": [] } }
+                ]
+              },
+              "issues": { "nodes": [] }
+            },
+            "r1": {
+              "nameWithOwner": "org/alpha",
+              "pullRequests": {
+                "nodes": [
+                  { "number": 2, "title": "A2", "url": "u", "isDraft": false, "createdAt": "2026-12-23T10:00:00Z", "updatedAt": "2026-12-23T10:00:00Z", "author": { "login": "me", "__typename": "User" }, "comments": { "totalCount": 0 }, "labels": { "nodes": [] } },
+                  { "number": 8, "title": "A8", "url": "u", "isDraft": false, "createdAt": "2026-12-23T10:00:00Z", "updatedAt": "2026-12-23T10:00:00Z", "author": { "login": "me", "__typename": "User" }, "comments": { "totalCount": 0 }, "labels": { "nodes": [] } }
+                ]
+              },
+              "issues": { "nodes": [] }
+            }
+          }
+        }
+        """.data(using: .utf8)!
+        let repos = [GitHubRepoRef(fullName: "org/beta")!, GitHubRepoRef(fullName: "org/alpha")!]
+        guard case .success(let decoded) = GitHubGraphQL.decodeResponse(json, repos: repos) else {
+            return XCTFail("Expected decode success")
+        }
+        XCTAssertEqual(decoded.items.map { "\($0.repo)#\($0.number)" }, ["org/alpha#8", "org/alpha#2", "org/beta#3"])
+    }
 }

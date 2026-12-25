@@ -46,9 +46,85 @@ final class TodoOrderingTests: XCTestCase {
             "unpinnedA",
             "unpinnedC",
             "remToday",
-            "obs2",
             "obs5",
+            "obs2",
             "obsOld",
         ])
+    }
+
+    func testDoneOrderingLatestFirstAndLineDescending() {
+        let day1 = Date(timeIntervalSince1970: 1_798_000_000)
+        let day2 = day1.addingTimeInterval(-86_400)
+
+        let obsOlderDay = DoneSortKey(logicalDay: day2, timestamp: day2.addingTimeInterval(7200), obsidianFilePath: "/v/0.md", obsidianLineIndex: 9, stableID: "obsOld")
+        let obsLine2 = DoneSortKey(logicalDay: day1, timestamp: day1.addingTimeInterval(3600), obsidianFilePath: "/v/1.md", obsidianLineIndex: 2, stableID: "obs2")
+        let obsLine8 = DoneSortKey(logicalDay: day1, timestamp: day1.addingTimeInterval(3600), obsidianFilePath: "/v/1.md", obsidianLineIndex: 8, stableID: "obs8")
+        let remLater = DoneSortKey(logicalDay: day1, timestamp: day1.addingTimeInterval(5400), stableID: "remLater")
+        let remEarlier = DoneSortKey(logicalDay: day1, timestamp: day1.addingTimeInterval(1800), stableID: "remEarlier")
+
+        let sorted = [obsOlderDay, obsLine2, remEarlier, remLater, obsLine8].sorted(by: DoneOrdering.isBefore)
+        XCTAssertEqual(sorted.map(\.stableID), [
+            "remLater",
+            "obs8",
+            "obs2",
+            "remEarlier",
+            "obsOld",
+        ])
+    }
+
+    func testTodoAndDoneOrderingWithCustomDayBoundaryAndTimePrefixes() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let boundary = DayBoundary(hour: 7, minute: 0)
+
+        let dec23 = cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 0, minute: 0))!
+        let dec24EarlyMorning = cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 1, minute: 30))!
+        let dec23TenAM = cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 10, minute: 0))!
+
+        // Reminder created at 01:30 on Dec 24 belongs to logical day Dec 23 under 07:00 cutoff.
+        let lateNightReminder = TodoSortKey(
+            isPinned: false,
+            day: boundary.logicalDay(for: dec24EarlyMorning, calendar: cal),
+            timestamp: dec24EarlyMorning,
+            stableID: "remLateNight"
+        )
+        // Obsidian task at 14:00 on Dec 23 sits after the 01:30 next-morning reminder, before 10:00 reminder.
+        let obsAfternoon = TodoSortKey(
+            isPinned: false,
+            day: dec23,
+            timestamp: boundary.timestamp(forLogicalDay: dec23, timePrefix: "14:00", calendar: cal),
+            obsidianFilePath: "/v/2026_12_23.md",
+            obsidianLineIndex: 10,
+            stableID: "obs1400"
+        )
+        let obsAppendedInheritsAfternoon = TodoSortKey(
+            isPinned: false,
+            day: dec23,
+            timestamp: boundary.timestamp(forLogicalDay: dec23, timePrefix: "14:00", calendar: cal),
+            obsidianFilePath: "/v/2026_12_23.md",
+            obsidianLineIndex: 25,
+            stableID: "obs1400New"
+        )
+        let remMorning = TodoSortKey(
+            isPinned: false,
+            day: boundary.logicalDay(for: dec23TenAM, calendar: cal),
+            timestamp: dec23TenAM,
+            stableID: "rem1000"
+        )
+
+        let sorted = [remMorning, obsAfternoon, lateNightReminder, obsAppendedInheritsAfternoon].sorted(by: TodoOrdering.isBefore)
+        XCTAssertEqual(sorted.map(\.stableID), [
+            "remLateNight",
+            "obs1400New",
+            "obs1400",
+            "rem1000",
+        ])
+
+        let doneSorted = [
+            DoneSortKey(logicalDay: dec23, timestamp: boundary.timestamp(forLogicalDay: dec23, timePrefix: "10:00", calendar: cal), obsidianFilePath: "/v/2026_12_23.md", obsidianLineIndex: 2, stableID: "d1000"),
+            DoneSortKey(logicalDay: boundary.logicalDay(for: dec24EarlyMorning, calendar: cal), timestamp: dec24EarlyMorning, stableID: "dLate"),
+            DoneSortKey(logicalDay: dec23, timestamp: boundary.timestamp(forLogicalDay: dec23, timePrefix: "14:00", calendar: cal), obsidianFilePath: "/v/2026_12_23.md", obsidianLineIndex: 5, stableID: "d1400"),
+        ].sorted(by: DoneOrdering.isBefore)
+        XCTAssertEqual(doneSorted.map(\.stableID), ["dLate", "d1400", "d1000"])
     }
 }

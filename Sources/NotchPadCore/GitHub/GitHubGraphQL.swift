@@ -159,9 +159,16 @@ public enum GitHubGraphQL {
         dayBoundary: DayBoundary = .midnight,
         calendar: Calendar = .current
     ) -> [GitHubItem] {
-        items
+        return items
             .filter { $0.isHandledToday(referenceDate: referenceDate, dayBoundary: dayBoundary, calendar: calendar) }
-            .sorted { $0.activityDate > $1.activityDate }
+            .sorted { lhs, rhs in
+                if lhs.activityDate != rhs.activityDate { return lhs.activityDate > rhs.activityDate }
+                let lRepo = lhs.repo.lowercased()
+                let rRepo = rhs.repo.lowercased()
+                if lRepo != rRepo { return lRepo < rRepo }
+                if lhs.number != rhs.number { return lhs.number > rhs.number }
+                return lhs.id < rhs.id
+            }
     }
 
     public static func pruneStaleClosedPRs(
@@ -360,7 +367,12 @@ public enum GitHubGraphQL {
             if lhs.isOpen != rhs.isOpen { return lhs.isOpen }
             if lhs.isExternalHumanPR != rhs.isExternalHumanPR { return lhs.isExternalHumanPR }
             if lhs.needsAttention != rhs.needsAttention { return lhs.needsAttention }
-            return lhs.activityDate > rhs.activityDate
+            if lhs.activityDate != rhs.activityDate { return lhs.activityDate > rhs.activityDate }
+            let lRepo = lhs.repo.lowercased()
+            let rRepo = rhs.repo.lowercased()
+            if lRepo != rRepo { return lRepo < rRepo }
+            if lhs.number != rhs.number { return lhs.number > rhs.number }
+            return lhs.id < rhs.id
         }
     }
 

@@ -423,4 +423,46 @@ final class ObsidianTaskParserTests: XCTestCase {
         XCTAssertEqual(customPaths.map(\.dayKey), ["2026-12-23", "2026-12-22"])
         XCTAssertEqual(customPaths.first?.path, "/vault/日记/2026_12_23.md")
     }
+
+    func testEffectiveTimePrefixCarryForwardIgnoresAIAndInvalidTimes() {
+        let md = """
+        ---
+        journal: 每日
+        ---
+        - TODO 早于任何时间标记的任务
+        - **10:15** 手动日记记录
+        - TODO 继承十点十五分
+        - **23:59** 🤖 AI 自动条目不得污染时间上下文
+        \t- **23:58** 子行也不能污染
+        - **22:00** 检查日志 <!-- ad-turn:abc:1 -->
+        ```markdown
+        - **21:00** 代码块里的时间不算
+        ```
+        - **25:99** 非法时间不得覆盖
+        - [ ] 仍应继承十点十五分
+        - **14:30** DONE 下午完成项
+        - TODO 继承十四点三十分
+        """
+        let tasks = ObsidianTaskParser.parse(
+            text: md,
+            filePath: "/vault/日记/2026_12_23.md",
+            day: sampleDay,
+            dayKey: "2026-12-23"
+        )
+        XCTAssertEqual(tasks.count, 5)
+        XCTAssertNil(tasks[0].timePrefix)
+        XCTAssertNil(tasks[0].effectiveTimePrefix)
+
+        XCTAssertNil(tasks[1].timePrefix)
+        XCTAssertEqual(tasks[1].effectiveTimePrefix, "10:15")
+
+        XCTAssertNil(tasks[2].timePrefix)
+        XCTAssertEqual(tasks[2].effectiveTimePrefix, "10:15")
+
+        XCTAssertEqual(tasks[3].timePrefix, "14:30")
+        XCTAssertEqual(tasks[3].effectiveTimePrefix, "14:30")
+
+        XCTAssertNil(tasks[4].timePrefix)
+        XCTAssertEqual(tasks[4].effectiveTimePrefix, "14:30")
+    }
 }
