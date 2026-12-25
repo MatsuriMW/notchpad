@@ -324,12 +324,15 @@ final class NotchController {
         geometry = next
         resizeFrameTask?.cancel()
         resizeFrameTask = nil
+        resizeGraceTask?.cancel()
+        resizeGraceTask = nil
+        inResizeGrace = false
 
         if animateResize && model.expanded && previous.screen == next.screen {
             let prevFrame = previous.panelFrame
             let nextFrame = next.panelFrame
-            let maxWidth = max(prevFrame.width, nextFrame.width)
-            let maxHeight = max(prevFrame.height, nextFrame.height)
+            let maxWidth = max(panel.frame.width, prevFrame.width, nextFrame.width)
+            let maxHeight = max(panel.frame.height, prevFrame.height, nextFrame.height)
             let animationFrame = NSRect(
                 x: next.screen.midX - maxWidth / 2,
                 y: next.screen.maxY - maxHeight,
@@ -341,7 +344,6 @@ final class NotchController {
             }
             collapseTask?.cancel()
             collapseTask = nil
-            resizeGraceTask?.cancel()
             inResizeGrace = true
             resizeGraceTask = later(.milliseconds(650)) { controller in
                 controller.inResizeGrace = false
@@ -352,7 +354,7 @@ final class NotchController {
                 viewport.geometry = next
             }
             if panel.frame != nextFrame {
-                resizeFrameTask = later(.milliseconds(340)) { controller in
+                resizeFrameTask = later(.milliseconds(560)) { controller in
                     controller.resizeFrameTask = nil
                     guard controller.panel.frame != controller.geometry.panelFrame else { return }
                     controller.panel.setFrame(controller.geometry.panelFrame, display: false)

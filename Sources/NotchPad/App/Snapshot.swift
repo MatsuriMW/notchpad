@@ -71,7 +71,9 @@ enum Snapshot {
                           to: dir.appendingPathComponent("\(lang)-settings-general.png"))
 
             let originalConfig = model.config
-            model.setPanelSize(.small)
+            var smallConfig = originalConfig
+            smallConfig.panel = PanelSpec(size: .small, width: nil, height: nil)
+            model.setConfig(smallConfig)
             let smallG = NotchGeometry.current(panel: model.config.panel)
             let smallCanvas = transparent
                 ? CGSize(width: smallG.size.width + NotchGeometry.margin * 2, height: smallG.size.height + NotchGeometry.margin)

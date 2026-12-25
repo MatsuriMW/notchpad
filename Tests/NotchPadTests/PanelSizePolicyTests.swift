@@ -180,5 +180,23 @@ final class PanelSizePolicyTests: XCTestCase {
             ),
             ResolvedPanelSize(width: 1456, height: 942)
         )
+
+        // Absurdly large finite values must not trap Int conversion or exceed screen bounds
+        XCTAssertEqual(
+            PanelSizePolicy.customDimensionsText(preset: nil, customWidth: 1e30, customHeight: 1e30),
+            "99999×99999"
+        )
+        XCTAssertEqual(
+            PanelSizePolicy.clampedSize(
+                preset: nil,
+                customWidth: 1e30,
+                customHeight: 1e30,
+                notchWidth: 212,
+                screenWidth: 1512,
+                screenHeight: 982,
+                windowMargin: 28
+            ),
+            ResolvedPanelSize(width: 1456, height: 942)
+        )
     }
 }

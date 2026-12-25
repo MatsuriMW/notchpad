@@ -124,6 +124,8 @@ public enum PanelSizePolicy {
             return nil
         }
         let raw = rawSize(preset: preset, customWidth: customWidth, customHeight: customHeight)
-        return "\(Int(raw.width.rounded()))×\(Int(raw.height.rounded()))"
+        let w = Int(min(max(raw.width.rounded(), 1), 99_999))
+        let h = Int(min(max(raw.height.rounded(), 1), 99_999))
+        return "\(w)×\(h)"
     }
 }
