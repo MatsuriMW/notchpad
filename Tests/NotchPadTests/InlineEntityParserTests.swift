@@ -133,7 +133,7 @@ final class InlineEntityParserTests: XCTestCase {
     func testBareFilePaths() {
         let paths = [
             "~/claude/notchpad/build.sh",
-            "/Users/chenchen/a/b.swift:12:4",
+            "/Users/demo/a/b.swift:12:4",
             "/tmp/snap",
             "./scripts/verify-loop.py",
             "../README.md",
@@ -267,7 +267,7 @@ final class InlineEntityParserTests: XCTestCase {
         XCTAssertEqual(deepHome.directoryPrefix, "~/…/NotchPad/")
         XCTAssertEqual(deepHome.fileName, "config.json")
 
-        let deepAbs = InlineEntityFormatter.formatRawPath("/Users/chenchen/claude/notchpad/Sources/Theme.swift", lineSuffix: ":42", maxDirectoryLength: 24)
+        let deepAbs = InlineEntityFormatter.formatRawPath("/Users/demo/project/Sources/Theme.swift", lineSuffix: ":42", maxDirectoryLength: 24)
         XCTAssertEqual(deepAbs.directoryPrefix, "/…/Sources/")
         XCTAssertEqual(deepAbs.fileName, "Theme.swift")
         XCTAssertEqual(deepAbs.lineSuffix, ":42")

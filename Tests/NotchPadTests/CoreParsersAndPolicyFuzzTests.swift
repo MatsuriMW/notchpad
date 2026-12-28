@@ -1097,7 +1097,7 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
             "mailto:hi@example.com",
             "https://",
             "~/claude/notchpad/build.sh",
-            "/Users/chenchen/Sources/Theme.swift:18:4",
+            "/Users/demo/Sources/Theme.swift:18:4",
             "./scripts/verify-loop.py",
             "Sources/NotchPad/",
             "日记/2026_12_23.md",
