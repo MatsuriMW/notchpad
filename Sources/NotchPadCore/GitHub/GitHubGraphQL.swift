@@ -491,12 +491,6 @@ public enum GitHubGraphQL {
     }
 
     private static func parseDate(_ string: String?) -> Date? {
-        guard let string else { return nil }
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFrac.date(from: string) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: string)
+        GitHubDateParser.parse(string)
     }
 }

@@ -144,7 +144,7 @@ final class GitHubState: ObservableObject {
                     trackedRepoCount: fetched.trackedRepoCount,
                     scope: fetched.scope
                 )
-                self.cache?.save(prunedResult, at: now)
+                self.cache?.saveAsync(prunedResult, at: now)
                 withAnimation(.easeOut(duration: 0.2)) {
                     self.items = prunedItems
                     self.viewerLogin = fetched.viewerLogin

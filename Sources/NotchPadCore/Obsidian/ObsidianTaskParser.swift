@@ -11,12 +11,12 @@ public enum ObsidianTaskParser {
         dayBoundary: DayBoundary = .midnight,
         calendar: Calendar = .current
     ) -> (date: Date, dayKey: String, path: String)? {
-        let formatters = makeDiaryFormatters(dateFormat: dateFormat, calendar: calendar)
         let folderURL = diaryFolderURL(vaultPath: vaultPath, diaryFolder: diaryFolder)
         let logicalToday = dayBoundary.logicalDay(for: referenceDate, calendar: calendar)
         guard let date = calendar.date(byAdding: .day, value: dayOffset, to: logicalToday) else { return nil }
-        let name = formatters.file.string(from: date)
-        return (date: date, dayKey: formatters.key.string(from: date), path: folderURL.appendingPathComponent("\(name).md").path)
+        let name = ObsidianLineScanner.formatDiaryDate(date, format: dateFormat, calendar: calendar)
+        let dayKey = ObsidianLineScanner.formatDayKey(date, calendar: calendar)
+        return (date: date, dayKey: dayKey, path: folderURL.appendingPathComponent("\(name).md").path)
     }
 
     /// Returns the last `days` diary paths (newest first), supporting moment-style YYYY/MM/DD tokens.
@@ -31,12 +31,12 @@ public enum ObsidianTaskParser {
     ) -> [(date: Date, dayKey: String, path: String)] {
         let count = max(1, days)
         let folderURL = diaryFolderURL(vaultPath: vaultPath, diaryFolder: diaryFolder)
-        let formatters = makeDiaryFormatters(dateFormat: dateFormat, calendar: calendar)
         let start = dayBoundary.logicalDay(for: referenceDate, calendar: calendar)
         return (0..<count).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: start) else { return nil }
-            let name = formatters.file.string(from: date)
-            return (date: date, dayKey: formatters.key.string(from: date), path: folderURL.appendingPathComponent("\(name).md").path)
+            let name = ObsidianLineScanner.formatDiaryDate(date, format: dateFormat, calendar: calendar)
+            let dayKey = ObsidianLineScanner.formatDayKey(date, calendar: calendar)
+            return (date: date, dayKey: dayKey, path: folderURL.appendingPathComponent("\(name).md").path)
         }
     }
 
@@ -134,8 +134,8 @@ public enum ObsidianTaskParser {
                 if let validTimePrefix {
                     lastManualTimePrefix = validTimePrefix
                 }
-                let cleanTitle = cleanDisplayTitle(afterBox)
                 let editableTitle = cleanEditableTitle(afterBox)
+                let cleanTitle = MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: editableTitle)
                 guard !cleanTitle.isEmpty else { continue }
                 let id = "\(filePath):\(index)"
                 let childLines = MarkdownLinePrimitives.extractChildLines(in: lines, parentIndex: index)
@@ -196,8 +196,8 @@ public enum ObsidianTaskParser {
                 lastManualTimePrefix = validTimePrefix
             }
 
-            let cleanTitle = cleanDisplayTitle(afterKw)
             let editableTitle = cleanEditableTitle(afterKw)
+            let cleanTitle = MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: editableTitle)
             guard !cleanTitle.isEmpty else { continue }
             let id = "\(filePath):\(index)"
             let childLines = MarkdownLinePrimitives.extractChildLines(in: lines, parentIndex: index)
@@ -243,6 +243,31 @@ public enum ObsidianTaskParser {
         }
         split.lines[targetIndex] = updated
         return .success((updatedText: split.joined(), updatedLine: updated))
+    }
+
+    /// Safely replace a task's keyword or checkbox marker with `keyword` (e.g. `DOING`, `TODO`, `DONE`).
+    public static func setKeyword(
+        in text: String,
+        lineIndex: Int,
+        expectedRawLine: String,
+        to keyword: String
+    ) -> Result<(updatedText: String, updatedLine: String, normalizedKeyword: String), ObsidianWriteError> {
+        let normalized = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard ObsidianLineScanner.isValidKeyword(normalized) else {
+            return .failure(.writeFailed("无效的任务关键词"))
+        }
+
+        var split = MarkdownLinePrimitives.splitLines(text)
+        guard let targetIndex = MarkdownLinePrimitives.locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
+            return .failure(.lineChanged)
+        }
+
+        let original = split.lines[targetIndex]
+        guard let updated = replaceTaskMarkerWithKeyword(in: original, keyword: normalized) else {
+            return .failure(.lineChanged)
+        }
+        split.lines[targetIndex] = updated
+        return .success((updatedText: split.joined(), updatedLine: updated, normalizedKeyword: normalized))
     }
 
     /// Safely set, update, or clear a Logseq `[#A]` / `[#B]` / `[#C]` priority token right after the task marker.
@@ -415,49 +440,17 @@ public enum ObsidianTaskParser {
             .appendingPathComponent(diaryFolder, isDirectory: true)
     }
 
-    private static func makeDiaryFormatters(dateFormat: String, calendar: Calendar) -> (file: DateFormatter, key: DateFormatter) {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.calendar = calendar
-        df.timeZone = calendar.timeZone
-        df.dateFormat = convertMomentDateFormat(dateFormat)
-        let keyFmt = DateFormatter()
-        keyFmt.locale = Locale(identifier: "en_US_POSIX")
-        keyFmt.calendar = calendar
-        keyFmt.timeZone = calendar.timeZone
-        keyFmt.dateFormat = "yyyy-MM-dd"
-        return (df, keyFmt)
-    }
-
-    private static func convertMomentDateFormat(_ fmt: String) -> String {
-        fmt
-            .replacingOccurrences(of: "YYYY", with: "yyyy")
-            .replacingOccurrences(of: "DD", with: "dd")
-    }
-
     private static func matchTimePrefix(_ body: String) -> (raw: String, label: String, remainder: String)? {
-        guard let range = body.range(of: #"^\*\*(\d{1,2}[:：]\d{2})\*\*[ \t]*"#, options: .regularExpression) else {
-            return nil
-        }
-        let raw = String(body[range])
-        let label = raw
-            .replacingOccurrences(of: "*", with: "")
-            .trimmingCharacters(in: .whitespaces)
-        return (raw, label, String(body[range.upperBound...]))
+        ObsidianLineScanner.matchTimePrefix(body)
     }
 
     private static func matchPriority(_ body: String) -> (priority: TaskPriority, remainder: String)? {
-        guard let range = body.range(of: #"^\[#([ABCabc])\](?=[ \t]|$)"#, options: .regularExpression),
-              let priority = TaskPriority.fromLogseq(String(body[range]))
-        else { return nil }
-        return (priority, String(body[range.upperBound...]))
+        guard let match = ObsidianLineScanner.matchPriority(body) else { return nil }
+        return (match.priority, match.remainder)
     }
 
     private static func matchKeyword(_ body: String) -> (keyword: String, remainder: String)? {
-        guard let range = body.range(of: #"^[A-Za-z][A-Za-z0-9_-]*(?=[ \t]|$)"#, options: .regularExpression) else {
-            return nil
-        }
-        return (String(body[range]), String(body[range.upperBound...]))
+        ObsidianLineScanner.matchKeyword(body)
     }
 
     private static func replaceTaskPriority(in line: String, priority: TaskPriority?) -> String? {
@@ -465,27 +458,19 @@ public enum ObsidianTaskParser {
         var prefix = bullet.prefix
         var rest = bullet.body
 
-        if let tp = matchTimePrefix(rest) {
+        if let tp = ObsidianLineScanner.matchTimePrefix(rest) {
             prefix += tp.raw
             rest = tp.remainder
         }
 
-        let markerRange: Range<String.Index>?
-        if let boxRange = rest.range(of: #"^\[([ xX])\](?=[ \t]|$)"#, options: .regularExpression) {
-            markerRange = boxRange
-        } else {
-            markerRange = rest.range(of: #"^[A-Za-z][A-Za-z0-9_-]*(?=[ \t]|$)"#, options: .regularExpression)
-        }
-        guard let markerRange else { return nil }
-
-        prefix += String(rest[markerRange])
-        let afterMarker = String(rest[markerRange.upperBound...])
+        guard let marker = ObsidianLineScanner.matchMarker(rest) else { return nil }
+        prefix += marker.token
+        let afterMarker = marker.remainder
         let contentAfterSpaces = afterMarker.drop(while: { $0 == " " || $0 == "\t" })
         let contentStr = String(contentAfterSpaces)
 
-        if let existing = contentStr.range(of: #"^\[#([ABCabc])\](?=[ \t]|$)"#, options: .regularExpression) {
-            let afterToken = String(contentStr[existing.upperBound...])
-            let tail = String(afterToken.drop(while: { $0 == " " || $0 == "\t" }))
+        if let existing = ObsidianLineScanner.matchPriority(contentStr) {
+            let tail = String(existing.remainder.drop(while: { $0 == " " || $0 == "\t" }))
             if let priority {
                 let lead = afterMarker.prefix(while: { $0 == " " || $0 == "\t" })
                 let leadingSep = lead.isEmpty ? " " : String(lead)
@@ -508,21 +493,33 @@ public enum ObsidianTaskParser {
         var prefix = bullet.prefix
         var rest = bullet.body
 
-        if let tp = matchTimePrefix(rest) {
+        if let tp = ObsidianLineScanner.matchTimePrefix(rest) {
             prefix += tp.raw
             rest = tp.remainder
         }
 
-        if let boxRange = rest.range(of: #"^\[([ xX])\](?=[ \t]|$)"#, options: .regularExpression) {
-            let newBox = toDone ? "[x]" : "[ ]"
-            return prefix + newBox + String(rest[boxRange.upperBound...])
+        if let box = MarkdownLinePrimitives.matchCheckbox(rest) {
+            return prefix + (toDone ? "[x]" : "[ ]") + box.remainder
         }
-
-        if let kwRange = rest.range(of: #"^[A-Za-z][A-Za-z0-9_-]*(?=[ \t]|$)"#, options: .regularExpression) {
+        if let kw = ObsidianLineScanner.matchKeyword(rest) {
             let targetKw = toDone ? "DONE" : restoreKeyword.uppercased()
-            return prefix + targetKw + String(rest[kwRange.upperBound...])
+            return prefix + targetKw + kw.remainder
         }
         return nil
+    }
+
+    private static func replaceTaskMarkerWithKeyword(in line: String, keyword: String) -> String? {
+        guard let bullet = MarkdownLinePrimitives.matchBullet(line) else { return nil }
+        var prefix = bullet.prefix
+        var rest = bullet.body
+
+        if let tp = ObsidianLineScanner.matchTimePrefix(rest) {
+            prefix += tp.raw
+            rest = tp.remainder
+        }
+
+        guard let marker = ObsidianLineScanner.matchMarker(rest) else { return nil }
+        return prefix + keyword + marker.remainder
     }
 
     private static func replaceTaskTitle(in line: String, newTitle: String) -> (updatedLine: String, bodyWithMeta: String)? {
@@ -530,27 +527,20 @@ public enum ObsidianTaskParser {
         var prefix = bullet.prefix
         var rest = bullet.body
 
-        if let tp = matchTimePrefix(rest) {
+        if let tp = ObsidianLineScanner.matchTimePrefix(rest) {
             prefix += tp.raw
             rest = tp.remainder
         }
 
-        let markerRange: Range<String.Index>?
-        if let boxRange = rest.range(of: #"^\[([ xX])\](?=[ \t]|$)"#, options: .regularExpression) {
-            markerRange = boxRange
-        } else {
-            markerRange = rest.range(of: #"^[A-Za-z][A-Za-z0-9_-]*(?=[ \t]|$)"#, options: .regularExpression)
-        }
-        guard let markerRange else { return nil }
-
-        prefix += String(rest[markerRange])
-        var afterMarker = String(rest[markerRange.upperBound...])
+        guard let marker = ObsidianLineScanner.matchMarker(rest) else { return nil }
+        prefix += marker.token
+        var afterMarker = marker.remainder
         let leadingSpaces = String(afterMarker.prefix(while: { $0 == " " || $0 == "\t" }))
         afterMarker = String(afterMarker.dropFirst(leadingSpaces.count))
 
-        if let priorityRange = afterMarker.range(of: #"^\[#([ABCabc])\](?=[ \t]|$)"#, options: .regularExpression) {
-            prefix += (leadingSpaces.isEmpty ? " " : leadingSpaces) + String(afterMarker[priorityRange])
-            let afterPriority = String(afterMarker[priorityRange.upperBound...])
+        if let pMatch = ObsidianLineScanner.matchPriority(afterMarker) {
+            prefix += (leadingSpaces.isEmpty ? " " : leadingSpaces) + pMatch.token
+            let afterPriority = pMatch.remainder
             let pLead = String(afterPriority.prefix(while: { $0 == " " || $0 == "\t" }))
             afterMarker = String(afterPriority.dropFirst(pLead.count))
             prefix += pLead.isEmpty ? " " : pLead

@@ -40,7 +40,7 @@ final class FocusCoordinator {
         previousApp = nil
         guard shouldRestore, let prev, !prev.isTerminated else { return }
         pendingRestoreTask = Task { [weak prev] in
-            try? await Task.sleep(for: .milliseconds(12))
+            try? await Task.sleep(for: .milliseconds(5))
             guard !Task.isCancelled, NSApp.isActive, let prev, !prev.isTerminated else { return }
             prev.activate()
         }

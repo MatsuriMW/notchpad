@@ -83,7 +83,12 @@ struct SettingsPipelineCard: View {
             .buttonStyle(.plain)
 
             if let resolvedPath {
-                Button { model.openLocalOrObsidianFile(resolvedPath) } label: {
+                let sourceKind = MissingFileSourceKind.pipeline(
+                    stages: (tab.stages ?? []).map(\.title),
+                    doneTitle: tab.resolvedDoneTitle,
+                    showDone: tab.showDone ?? true
+                )
+                Button { model.openLocalOrObsidianFile(resolvedPath, sourceKind: sourceKind, displayLabel: (resolvedPath as NSString).lastPathComponent) } label: {
                     Image(systemName: "arrow.up.right")
                         .font(.system(size: 9.5, weight: .bold))
                         .foregroundStyle(Theme.dim)

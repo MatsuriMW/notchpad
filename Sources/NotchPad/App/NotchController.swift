@@ -262,7 +262,7 @@ final class NotchController {
             if makeKey { panel.makeKey() }
         }
         log("expand")
-        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) { model.expanded = true }
+        withAnimation(.spring(response: 0.17, dampingFraction: 0.88)) { model.expanded = true }
         model.didExpand()
     }
 
@@ -283,8 +283,9 @@ final class NotchController {
         inResizeGrace = false
         summonedByHotKey = false
         if force {
-            hoverCooldownUntil = Date().addingTimeInterval(0.22)
+            hoverCooldownUntil = Date().addingTimeInterval(0.15)
         }
+        model.pendingMissingFile = nil
         model.captureTargetDay = .today
         model.stopRecordingHotKey()
         model.endEdit(save: true)   // 收起前把正在改的标题存好 / save an in-progress edit before closing
@@ -297,9 +298,9 @@ final class NotchController {
         panel.makeFirstResponder(nil)
         panel.ignoresMouseEvents = true
         log("collapse")
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.94)) { model.expanded = false }
+        withAnimation(.spring(response: 0.14, dampingFraction: 0.96)) { model.expanded = false }
         // 收完再把窗口撤掉：不占渲染，键盘焦点也按需回到原来的 app；若在副屏唤出则归位回悬停屏
-        hideTask = later(.milliseconds(280)) { controller in
+        hideTask = later(.milliseconds(160)) { controller in
             controller.panel.orderOut(nil)
             if controller.geometry != controller.hoverGeometry {
                 controller.applyGeometry(controller.hoverGeometry, display: false, animateResize: false)
@@ -390,16 +391,16 @@ final class NotchController {
             collapseTask?.cancel()
             collapseTask = nil
             inResizeGrace = true
-            resizeGraceTask = later(.milliseconds(650)) { controller in
+            resizeGraceTask = later(.milliseconds(380)) { controller in
                 controller.inResizeGrace = false
                 controller.resizeGraceTask = nil
                 controller.mouseMoved()
             }
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            withAnimation(.spring(response: 0.18, dampingFraction: 0.88)) {
                 viewport.geometry = next
             }
             if panel.frame != nextFrame {
-                resizeFrameTask = later(.milliseconds(560)) { controller in
+                resizeFrameTask = later(.milliseconds(320)) { controller in
                     controller.resizeFrameTask = nil
                     guard controller.panel.frame != controller.geometry.panelFrame else { return }
                     controller.panel.setFrame(controller.geometry.panelFrame, display: false)
@@ -449,10 +450,10 @@ final class NotchController {
             if inside || model.isInteractionActive || pinned || inResizeGrace {
                 collapseTask?.cancel(); collapseTask = nil
             } else if collapseTask == nil {
-                collapseTask = later(.milliseconds(300)) { $0.collapse(force: false, restoreFocus: false) }
+                collapseTask = later(.milliseconds(220)) { $0.collapse(force: false, restoreFocus: false) }
             }
         } else if Date() >= hoverCooldownUntil && hoverGeometry.hotZone.contains(p) {
-            if expandTask == nil { expandTask = later(.milliseconds(90)) { $0.expand() } }
+            if expandTask == nil { expandTask = later(.milliseconds(45)) { $0.expand() } }
         } else {
             expandTask?.cancel(); expandTask = nil
         }
@@ -486,6 +487,10 @@ final class NotchController {
         if event.keyCode == 53 { // Esc
             // 输入法还在选字时，Esc 留给输入法 / let the input method use Esc while composing
             if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
+            if model.pendingMissingFile != nil {
+                model.cancelMissingFilePrompt()
+                return true
+            }
             // 正在改某一条的标题：Esc 只取消这次修改 / while editing a title, Esc only cancels the edit
             if model.hasActiveInlineEdit {
                 model.endEdit(save: false)
@@ -502,8 +507,13 @@ final class NotchController {
             collapse(force: true, restoreFocus: true)
             return true
         }
-        // ⌘ + Return：记录到提醒事项（或保存当前编辑器）/ ⌘+Return secondary submit
+        // Return confirms missing-file prompt when open; ⌘ + Return handles secondary submit.
         let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if (event.keyCode == 36 || event.keyCode == 76) && mods.isEmpty && model.pendingMissingFile != nil {
+            if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
+            model.confirmCreateMissingFile()
+            return true
+        }
         if (event.keyCode == 36 || event.keyCode == 76) && mods == .command {
             if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
             if let handler = model.commandReturnHandler {

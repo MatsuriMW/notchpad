@@ -168,7 +168,7 @@ struct DoneTabView: View {
                 badge: L.s("日记", "Diary"),
                 badgeColor: Theme.cyan,
                 onUndo: { obsidian.toggle(task, spec: model.config.obsidian) },
-                onOpen: { obsidian.open(task, demo: model.demo, collapse: model.collapse) },
+                onOpen: { model.openLocalOrObsidianFile(task.filePath) },
                 onOpenWikiLink: { link in
                     obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)
                 }

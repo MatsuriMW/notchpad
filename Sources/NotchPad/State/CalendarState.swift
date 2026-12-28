@@ -89,7 +89,7 @@ final class CalendarState: ObservableObject {
     func scheduleReload() {
         reloadTask?.cancel()
         reloadTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, let self else { return }
             self.refreshCalendarsList()
             await self.reload(force: true)

@@ -9,7 +9,7 @@ struct UnifiedTodoRow: View {
     @ObservedObject var obsidian: ObsidianState
     @ObservedObject var reminders: RemindersState
     let pins: PinState
-    @ObservedObject var todoProgress: TodoProgressState
+    let todoProgress: TodoProgressState
     @ObservedObject var fold: FoldState
     let isPinned: Bool
     let accent: Color
@@ -17,6 +17,7 @@ struct UnifiedTodoRow: View {
     let onToggleDone: () -> Void
     let onTogglePin: () -> Void
     let onSetPriority: (TaskPriority?) -> Void
+    var onSetKeyword: ((String) -> Void)? = nil
     let onBeginEdit: () -> Void
     let onOpenSource: (() -> Void)?
     let onOpenWikiLink: (WikiLink) -> Void
@@ -123,49 +124,35 @@ struct UnifiedTodoRow: View {
             } else {
                 let childLines = entry.obsidianTask?.childLines ?? []
                 let childrenExpanded = !childLines.isEmpty && fold.isChildrenExpanded(entry.pinKey)
-                let progress = todoProgress.progress(for: entry.pinKey)
-                VStack(alignment: .leading, spacing: 5) {
-                    rowBody
-                    if childrenExpanded {
-                        OutlineChildrenPreview(childLines: childLines, leadingPadding: 28)
+                TodoRowProgressContainer(
+                    pinKey: entry.pinKey,
+                    todoProgress: todoProgress,
+                    isPinned: isPinned,
+                    isHovered: hover,
+                    activeColor: statusColor,
+                    handleEnabled: pendingDeleteChildCount == nil,
+                    isHandleHovered: $progressHandleHover,
+                    isDragging: $progressHandleDragging
+                ) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        rowBody
+                        if childrenExpanded {
+                            OutlineChildrenPreview(childLines: childLines, leadingPadding: 28)
+                        }
+                        if let count = pendingDeleteChildCount {
+                            ChildDeleteConfirmBar(
+                                childCount: count,
+                                onCancel: { pendingDeleteChildCount = nil },
+                                onConfirm: {
+                                    pendingDeleteChildCount = nil
+                                    onDelete(true, nil)
+                                }
+                            )
+                        }
                     }
-                    if let count = pendingDeleteChildCount {
-                        ChildDeleteConfirmBar(
-                            childCount: count,
-                            onCancel: { pendingDeleteChildCount = nil },
-                            onConfirm: {
-                                pendingDeleteChildCount = nil
-                                onDelete(true, nil)
-                            }
-                        )
-                    }
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 7)
                 }
-                .padding(.vertical, 5)
-                .padding(.horizontal, 7)
-                .coordinateSpace(name: Self.progressTrackSpace)
-                .background(
-                    TodoRowProgressBackground(
-                        progress: progress,
-                        isPinned: isPinned,
-                        isHovered: hover,
-                        activeColor: statusColor,
-                        isHandleHovered: progressHandleHover,
-                        isDragging: progressHandleDragging
-                    )
-                )
-                .overlay(
-                    TodoRowProgressEdgeHandle(
-                        progress: progress,
-                        coordinateSpaceName: Self.progressTrackSpace,
-                        enabled: pendingDeleteChildCount == nil,
-                        isHandleHovered: $progressHandleHover,
-                        isDragging: $progressHandleDragging,
-                        onDragStart: { todoProgress.beginDrag(for: entry.pinKey) },
-                        onPreview: { pct in todoProgress.previewProgress(pct, for: entry.pinKey) },
-                        onCommit: { pct in todoProgress.commitProgress(pct, for: entry.pinKey) },
-                        onDragEnd: { todoProgress.endDrag(for: entry.pinKey) }
-                    )
-                )
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
                 .contextMenu { contextMenuItems }
@@ -213,13 +200,21 @@ struct UnifiedTodoRow: View {
             }
 
             if case .obsidian(let t) = entry, !t.isCheckbox && t.keyword != "TODO" {
-                Text(t.keyword)
+                let isActive = t.isActive(using: obsidian.keywordConfig)
+                let badge = Text(t.keyword)
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .foregroundStyle(statusColor)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
                     .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(statusColor.opacity(0.14)))
                     .padding(.top, 2)
+                if isActive, let onSetKeyword {
+                    Button { onSetKeyword("TODO") } label: { badge }
+                        .buttonStyle(.plain)
+                        .help(L.s("点一下移回 TODO", "Click to move back to TODO"))
+                } else {
+                    badge
+                }
             }
 
             RichEntityText(
@@ -235,16 +230,13 @@ struct UnifiedTodoRow: View {
             .onTapGesture(perform: onBeginEdit)
             .help(L.s("点击编辑条目", "Click to edit"))
 
-            if let progress = todoProgress.progress(for: entry.pinKey) {
-                TodoProgressBadge(
-                    progress: progress,
-                    activeColor: statusColor,
-                    isDragging: progressHandleDragging
-                ) { value in
-                    todoProgress.setProgress(value, for: entry.pinKey)
-                }
-                .padding(.top, 1.5)
-            }
+            TodoRowProgressBadgeSlot(
+                pinKey: entry.pinKey,
+                todoProgress: todoProgress,
+                activeColor: statusColor,
+                isDragging: progressHandleDragging
+            )
+            .padding(.top, 1.5)
 
             if childLineCount > 0 {
                 ChildLinesDisclosureBadge(
@@ -302,6 +294,13 @@ struct UnifiedTodoRow: View {
             todoProgress.setProgress(value, for: entry.pinKey)
         }
         Divider()
+        if case .obsidian(let task) = entry, let onSetKeyword {
+            if task.isActive(using: obsidian.keywordConfig) {
+                Button(L.s("移回 TODO", "Move back to TODO")) { onSetKeyword("TODO") }
+            } else {
+                Button(L.s("设为 DOING（开始进行）", "Mark as DOING")) { onSetKeyword("DOING") }
+            }
+        }
         Button(L.s("编辑", "Edit"), action: onBeginEdit)
         if let onMoveToTomorrow {
             Button(L.s("移到明天日记", "Move to Tomorrow's Diary"), action: onMoveToTomorrow)
@@ -337,5 +336,69 @@ struct UnifiedTodoRow: View {
     private var entryIsObsidian: Bool {
         if case .obsidian = entry { return true }
         return false
+    }
+}
+
+/// Isolates `TodoProgressState` observation to the row's progress background and drag strip.
+private struct TodoRowProgressContainer<Content: View>: View {
+    let pinKey: String
+    @ObservedObject var todoProgress: TodoProgressState
+    let isPinned: Bool
+    let isHovered: Bool
+    let activeColor: Color
+    let handleEnabled: Bool
+    @Binding var isHandleHovered: Bool
+    @Binding var isDragging: Bool
+    @ViewBuilder let content: () -> Content
+
+    private static var trackSpace: String { "todoRowProgressTrack" }
+
+    var body: some View {
+        let progress = todoProgress.progress(for: pinKey)
+        content()
+            .coordinateSpace(name: Self.trackSpace)
+            .background(
+                TodoRowProgressBackground(
+                    progress: progress,
+                    isPinned: isPinned,
+                    isHovered: isHovered,
+                    activeColor: activeColor,
+                    isHandleHovered: isHandleHovered,
+                    isDragging: isDragging
+                )
+            )
+            .overlay(
+                TodoRowProgressEdgeHandle(
+                    progress: progress,
+                    coordinateSpaceName: Self.trackSpace,
+                    enabled: handleEnabled,
+                    isHandleHovered: $isHandleHovered,
+                    isDragging: $isDragging,
+                    onDragStart: { todoProgress.beginDrag(for: pinKey) },
+                    onPreview: { pct in todoProgress.previewProgress(pct, for: pinKey) },
+                    onCommit: { pct in todoProgress.commitProgress(pct, for: pinKey) },
+                    onDragEnd: { todoProgress.endDrag(for: pinKey) }
+                )
+            )
+    }
+}
+
+/// Isolates `TodoProgressState` observation for the compact percentage badge.
+private struct TodoRowProgressBadgeSlot: View {
+    let pinKey: String
+    @ObservedObject var todoProgress: TodoProgressState
+    let activeColor: Color
+    let isDragging: Bool
+
+    var body: some View {
+        if let progress = todoProgress.progress(for: pinKey) {
+            TodoProgressBadge(
+                progress: progress,
+                activeColor: activeColor,
+                isDragging: isDragging
+            ) { value in
+                todoProgress.setProgress(value, for: pinKey)
+            }
+        }
     }
 }

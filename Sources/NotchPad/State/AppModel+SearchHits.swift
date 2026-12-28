@@ -1,0 +1,202 @@
+import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
+
+extension AppModel {
+    func rankedHits(for spec: TabSpec, index: Int, accent: Color, query: SearchQuery) -> [GlobalSearchHit] {
+        var ranked: [(order: Int, hit: GlobalSearchHit)] = []
+        func push(_ hit: GlobalSearchHit) { ranked.append((ranked.count, hit)) }
+
+        if let pinnedSpec = spec.pinned {
+            for item in searchablePinnedItems(for: spec, index: index) where SearchMatcher.matches(pinnedItem: item, query: query) {
+                let s = query.score(primary: item.text, secondary: [item.tag]) ?? 0
+                push(GlobalSearchHit(
+                    id: "pin:\(index):\(item.id)", tabIndex: index, icon: "pin.fill", iconColor: Theme.amber,
+                    title: item.text, subtitle: pinnedSpec.title ?? pinnedSpec.heading, badge: item.tag, badgeColor: Theme.dim,
+                    isDone: item.done, isPinned: true, score: s,
+                    openExternal: { [weak self] in self?.openPinned(pinnedSpec) }
+                ))
+            }
+        }
+
+        switch spec.type {
+        case .todo:
+            appendTodoHits(unifiedTodoItems(for: spec), idPrefix: "todo", index: index, accent: accent, query: query, push: push)
+        case .doing:
+            appendTodoHits(unifiedDoingItems(), idPrefix: "doing", index: index, accent: accent, query: query, push: push)
+        case .done:
+            for entry in unifiedDoneItems(days: obsidian.diaryDays) {
+                guard let s = SearchMatcher.score(done: entry, query: query) else { continue }
+                let ext: (() -> Void)?
+                let sub: String
+                let badge: String
+                let color: Color
+                let iconColor: Color
+                switch entry {
+                case .obsidian(let task):
+                    sub = Fmt.dayLabel(task.day, boundary: diaryDayBoundary)
+                    badge = L.s("日记", "Diary")
+                    color = Theme.cyan
+                    iconColor = Theme.taskKeywordColor(task.keyword, fallback: Theme.taskDone)
+                    ext = { [weak self] in
+                        self?.openLocalOrObsidianFile(task.filePath)
+                    }
+                case .reminder(let item, let label, let c):
+                    sub = "\(Fmt.dayLabel(entry.logicalDay(using: diaryDayBoundary), boundary: diaryDayBoundary)) · \(item.list)"
+                    badge = label
+                    color = c
+                    iconColor = Theme.taskDone
+                    ext = nil
+                }
+                push(GlobalSearchHit(
+                    id: "done:\(index):\(entry.id)", tabIndex: index, icon: "checkmark.circle", iconColor: iconColor,
+                    title: entry.richTitle, subtitle: sub, badge: badge, badgeColor: color, isDone: true,
+                    isPinned: false, score: s, openExternal: ext
+                ))
+            }
+        case .calendar:
+            for ev in calendar.events {
+                guard let s = SearchMatcher.score(event: ev, query: query) else { continue }
+                let timeLabel = ev.isAllDay ? L.s("全天", "All-day") : "\(Fmt.shortMonthDay.string(from: ev.startDate)) \(Fmt.time.string(from: ev.startDate))"
+                let sub = [timeLabel, ev.location].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
+                push(GlobalSearchHit(
+                    id: "cal:\(index):\(ev.id)", tabIndex: index, icon: "calendar",
+                    iconColor: Theme.accentColor(hex: ev.calendarColorHex, fallback: accent), title: ev.title,
+                    subtitle: sub, badge: ev.calendarTitle, badgeColor: Theme.accentColor(hex: ev.calendarColorHex, fallback: accent),
+                    isDone: false, isPinned: false, score: s,
+                    openExternal: { [weak self] in
+                        guard let self else { return }
+                        self.calendar.open(ev, demo: self.demo, collapse: self.collapse)
+                    }
+                ))
+            }
+        case .github:
+            let base = github.hideBots ? github.items.filter { !$0.isBot } : github.items
+            for item in base {
+                guard let s = SearchMatcher.score(github: item, query: query) else { continue }
+                let badge = item.kind == .pr ? (item.state == .merged ? L.s("已合并", "Merged") : (item.state == .closed ? L.s("已关闭", "Closed") : "PR")) : "Issue"
+                let badgeColor: Color = item.state == .merged ? Theme.violet : (item.needsAttention ? Theme.amber : accent)
+                push(GlobalSearchHit(
+                    id: "gh:\(index):\(item.id)", tabIndex: index,
+                    icon: item.kind == .pr ? (item.state == .merged ? "arrow.triangle.merge" : "arrow.triangle.pull") : "circle.inset.filled",
+                    iconColor: badgeColor, title: item.title,
+                    subtitle: "\(item.displayRepo(viewerLogin: github.viewerLogin)) #\(item.number) · @\(item.author)",
+                    badge: badge, badgeColor: badgeColor, isDone: item.isHandledPR, isPinned: false, score: s,
+                    openExternal: { [weak self] in
+                        guard let self else { return }
+                        self.github.open(item, collapse: self.collapse)
+                    }
+                ))
+            }
+        case .pipeline:
+            if let path = spec.resolvedPipelineFilePath(obsidian: config.obsidian) {
+                let showDone = spec.showDone ?? true
+                let doneTitle = spec.resolvedDoneTitle
+                let sourceKind = MissingFileSourceKind.pipeline(
+                    stages: (spec.stages ?? []).map(\.title),
+                    doneTitle: doneTitle,
+                    showDone: showDone
+                )
+                for item in pipelineFiles.items(for: path) where !item.isDone || showDone {
+                    let stageTitle = item.isDone ? doneTitle : item.stageIndex.flatMap { spec.stages?.indices.contains($0) == true ? spec.stages?[$0].title : nil }
+                    guard let s = SearchMatcher.score(pipelineFileItem: item, stageTitle: stageTitle, query: query) else { continue }
+                    push(GlobalSearchHit(
+                        id: "pfile:\(index):\(item.id)", tabIndex: index, icon: item.isDone ? "checkmark.circle" : "circle",
+                        iconColor: item.isDone ? Theme.dim : accent, title: item.rawTitle,
+                        subtitle: (path as NSString).lastPathComponent, badge: stageTitle, badgeColor: item.isDone ? Theme.dim : accent,
+                        isDone: item.isDone, isPinned: false, score: s,
+                        openExternal: { [weak self] in self?.openLocalOrObsidianFile(path, sourceKind: sourceKind) }
+                    ))
+                }
+            } else {
+                for stage in spec.stages ?? [] {
+                    for item in reminders.openItems(stage.listName) {
+                        guard let s = SearchMatcher.score(reminder: item, sectionTitle: stage.title, query: query) else { continue }
+                        push(GlobalSearchHit(
+                            id: "prem:\(index):\(item.id)", tabIndex: index, icon: "circle", iconColor: accent,
+                            title: item.title, subtitle: item.list, badge: stage.title, badgeColor: accent,
+                            isDone: false, isPinned: false, score: s, openExternal: nil
+                        ))
+                    }
+                }
+                if spec.showDone ?? true {
+                    let doneTitle = spec.resolvedDoneTitle
+                    for item in reminders.doneItems(spec, limit: nil).items {
+                        guard let s = SearchMatcher.score(reminder: item, sectionTitle: doneTitle, query: query) else { continue }
+                        push(GlobalSearchHit(
+                            id: "prem:\(index):\(item.id)", tabIndex: index, icon: "checkmark.circle", iconColor: Theme.dim,
+                            title: item.title, subtitle: item.list, badge: doneTitle, badgeColor: Theme.dim,
+                            isDone: true, isPinned: false, score: s, openExternal: nil
+                        ))
+                    }
+                }
+            }
+        case .sections:
+            for (j, section) in (spec.sections ?? []).enumerated() {
+                let color = sectionColor(spec, j)
+                for item in reminders.items(section.listName) {
+                    guard let s = SearchMatcher.score(reminder: item, sectionTitle: section.title, query: query) else { continue }
+                    push(GlobalSearchHit(
+                        id: "sec:\(index):\(item.id)", tabIndex: index, icon: item.done ? "checkmark.circle" : "circle",
+                        iconColor: item.done ? Theme.dim : color, title: item.title, subtitle: item.list,
+                        badge: section.title, badgeColor: color, isDone: item.done, isPinned: false, score: s, openExternal: nil
+                    ))
+                }
+            }
+        case .jots:
+            for jot in notes.jots[spec.folderName] ?? [] {
+                guard let s = SearchMatcher.score(jot: jot, query: query) else { continue }
+                push(GlobalSearchHit(
+                    id: "jot:\(index):\(jot.id)", tabIndex: index, icon: "note.text", iconColor: accent,
+                    title: jot.headline, subtitle: "\(Fmt.shortMonthDay.string(from: jot.date)) \(Fmt.time.string(from: jot.date))",
+                    badge: nil, badgeColor: accent, isDone: false, isPinned: false, score: s,
+                    openExternal: { [weak self] in
+                        guard let self else { return }
+                        self.notes.open(jot, collapse: self.collapse)
+                    }
+                ))
+            }
+        }
+
+        return ranked
+            .sorted { lhs, rhs in
+                if lhs.hit.score != rhs.hit.score { return lhs.hit.score > rhs.hit.score }
+                return lhs.order < rhs.order
+            }
+            .map(\.hit)
+    }
+
+    private func appendTodoHits(
+        _ items: [UnifiedTodoItem],
+        idPrefix: String,
+        index: Int,
+        accent: Color,
+        query: SearchQuery,
+        push: (GlobalSearchHit) -> Void
+    ) {
+        for entry in items {
+            guard let s = SearchMatcher.score(todo: entry, query: query) else { continue }
+            let pinnedFlag = pins.isPinned(entry.pinKey)
+            let badge: String
+            if let prio = entry.priority {
+                badge = prio.label
+            } else if idPrefix == "doing", let kw = entry.obsidianTask?.keyword {
+                badge = kw
+            } else {
+                badge = entry.obsidianTask != nil ? L.s("日记", "Diary") : L.s("提醒", "Rem")
+            }
+            let statusColor = entry.obsidianTask.map { Theme.taskKeywordColor($0.keyword, fallback: Theme.taskTodo) } ?? Theme.taskTodo
+            let badgeColor = entry.priority.map(priorityColor) ?? (idPrefix == "doing" ? statusColor : (entry.obsidianTask != nil ? Theme.cyan : accent))
+            let sub: String? = entry.obsidianTask.map { "\($0.fileName)" } ?? entry.reminderItem?.list
+            let ext: (() -> Void)? = entry.obsidianTask.map { task in { [weak self] in
+                self?.openLocalOrObsidianFile(task.filePath)
+            } }
+            push(GlobalSearchHit(
+                id: "\(idPrefix):\(index):\(entry.id)", tabIndex: index, icon: pinnedFlag ? "pin.fill" : "circle",
+                iconColor: pinnedFlag ? Theme.amber : statusColor, title: entry.richTitle, subtitle: sub,
+                badge: badge, badgeColor: badgeColor, isDone: false, isPinned: pinnedFlag, score: s, openExternal: ext
+            ))
+        }
+    }
+}

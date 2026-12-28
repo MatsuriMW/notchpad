@@ -109,6 +109,7 @@ struct SettingsModulesCard: View {
     private func kindLabel(_ kind: TabSpec.Kind) -> String {
         switch kind {
         case .todo: return "Todo"
+        case .doing: return "Doing"
         case .calendar: return L.s("日程", "Calendar")
         case .github: return "PR & Issue"
         case .pipeline: return L.s("流水线", "Pipeline")
@@ -141,6 +142,8 @@ struct SettingsModulesCard: View {
         case .todo:
             return tab.primaryTodoListName
                 ?? (model.config.obsidian != nil ? L.s("Obsidian 日记", "Obsidian diary") : L.s("未配置列表", "No list"))
+        case .doing:
+            return model.config.obsidian != nil ? L.s("Obsidian 进行中", "Obsidian active") : L.s("需配置 Obsidian", "Needs Obsidian")
         case .pipeline:
             let n = tab.stages?.count ?? 0
             if let bound = tab.boundFile {

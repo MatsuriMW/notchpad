@@ -185,20 +185,40 @@ public enum CalendarTimelineBuilder {
     ) -> [CalendarDayTimeline] {
         let count = DayRangePolicy.calendar.clamp(days)
         let todayStart = calendar.startOfDay(for: now)
-        let keyFmt = DateFormatter()
-        keyFmt.locale = Locale(identifier: "en_US_POSIX")
-        keyFmt.calendar = calendar
-        keyFmt.timeZone = calendar.timeZone
-        keyFmt.dateFormat = "yyyy-MM-dd"
+        let tz = calendar.timeZone
+        let windowEndApprox = todayStart.addingTimeInterval(Double(count + 1) * 86_400)
+        let nextDST = tz.nextDaylightSavingTimeTransition(after: todayStart)
+        let hasNoDSTInWindow = (nextDST == nil) || (nextDST! > windowEndApprox)
+
+        // Pre-compute day starts & keys without per-day DateFormatter or unnecessary ICU calls.
+        var dayStarts: [Date] = []
+        dayStarts.reserveCapacity(count)
+        let todayEpoch = todayStart.timeIntervalSince1970
+        for offset in 0..<count {
+            let dayStart: Date
+            if hasNoDSTInWindow {
+                dayStart = Date(timeIntervalSince1970: todayEpoch + Double(offset) * 86_400)
+            } else {
+                dayStart = calendar.date(byAdding: .day, value: offset, to: todayStart) ?? todayStart.addingTimeInterval(Double(offset) * 86_400)
+            }
+            dayStarts.append(dayStart)
+        }
 
         // Pre-bucket events in O(E) so 30–365 day views stay instantaneous.
         var buckets: [[CalendarEvent]] = Array(repeating: [], count: count)
         for event in events {
-            let startOffset = calendar.dateComponents([.day], from: todayStart, to: calendar.startOfDay(for: event.startDate)).day ?? 0
             let effectiveEnd = event.endDate > event.startDate
                 ? event.endDate.addingTimeInterval(-0.001)
                 : event.startDate
-            let endOffset = calendar.dateComponents([.day], from: todayStart, to: calendar.startOfDay(for: effectiveEnd)).day ?? startOffset
+            let startOffset: Int
+            let endOffset: Int
+            if hasNoDSTInWindow {
+                startOffset = Int(floor((event.startDate.timeIntervalSince1970 - todayEpoch) / 86_400))
+                endOffset = Int(floor((effectiveEnd.timeIntervalSince1970 - todayEpoch) / 86_400))
+            } else {
+                startOffset = calendar.dateComponents([.day], from: todayStart, to: calendar.startOfDay(for: event.startDate)).day ?? 0
+                endOffset = calendar.dateComponents([.day], from: todayStart, to: calendar.startOfDay(for: effectiveEnd)).day ?? startOffset
+            }
             let lo = max(0, startOffset)
             let hi = min(count - 1, endOffset)
             guard lo <= hi else { continue }
@@ -207,9 +227,8 @@ public enum CalendarTimelineBuilder {
             }
         }
 
-        return (0..<count).compactMap { offset in
-            guard let dayStart = calendar.date(byAdding: .day, value: offset, to: todayStart)
-            else { return nil }
+        return (0..<count).map { offset in
+            let dayStart = dayStarts[offset]
 
             let isToday = offset == 0
             let dayEvents = buckets[offset]
@@ -276,9 +295,15 @@ public enum CalendarTimelineBuilder {
                 entries.append(.nowMarker(now: now, nextEventInMinutes: nil))
             }
 
+            let comps = calendar.dateComponents([.year, .month, .day], from: dayStart)
+            let y = comps.year ?? 0
+            let m = comps.month ?? 1
+            let d = comps.day ?? 1
+            let dayKey = "\(y)-\(m < 10 ? "0" : "")\(m)-\(d < 10 ? "0" : "")\(d)"
+
             return CalendarDayTimeline(
                 day: dayStart,
-                dayKey: keyFmt.string(from: dayStart),
+                dayKey: dayKey,
                 isToday: isToday,
                 allDayEvents: allDay,
                 entries: entries,

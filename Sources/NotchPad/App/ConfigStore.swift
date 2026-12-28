@@ -193,6 +193,11 @@ enum ConfigStore {
                 pinned: PinnedSpec(title: L.s("本月重点", "This Month"), file: "goals.md", heading: L.s("本月重点", "This Month"))
             ),
             TabSpec(
+                type: .doing,
+                title: "Doing",
+                color: TaskKeywordPalette.doingHex
+            ),
+            TabSpec(
                 type: .calendar,
                 title: L.s("日程", "Calendar"),
                 color: ThemeColorTone.violetHex,
@@ -227,6 +232,7 @@ enum ConfigStore {
             TabSpec(
                 type: .done,
                 title: "Done",
+                enabled: false,
                 color: TaskKeywordPalette.doneHex,
                 days: 3
             ),

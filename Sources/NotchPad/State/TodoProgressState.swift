@@ -133,6 +133,6 @@ final class TodoProgressState: ObservableObject {
 
     private func persist() {
         dirtyPreviewKeys.removeAll()
-        cache?.save(progressByKey)
+        cache?.saveAsync(progressByKey)
     }
 }

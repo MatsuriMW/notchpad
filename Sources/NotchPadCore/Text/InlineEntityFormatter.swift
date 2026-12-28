@@ -209,6 +209,23 @@ public enum InlineEntityFormatter {
         return result
     }
 
+    /// Returns the preferred absolute path for creating a missing file referenced inline.
+    public static func preferredCreationPath(
+        for rawPath: String,
+        contextFilePath: String?,
+        vaultPath: String?,
+        diaryFolder: String?,
+        homeDirectory: String
+    ) -> String? {
+        candidateFilePaths(
+            for: rawPath,
+            contextFilePath: contextFilePath,
+            vaultPath: vaultPath,
+            diaryFolder: diaryFolder,
+            homeDirectory: homeDirectory
+        ).first
+    }
+
     private static func truncateEnd(_ text: String, maxLength: Int) -> String {
         let limit = max(4, maxLength)
         guard text.count > limit else { return text }

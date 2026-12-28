@@ -59,8 +59,8 @@ struct NotchRootView: View {
                     .frame(width: size.width, height: size.height)
                     .scaleEffect(open ? 1.0 : 0.97, anchor: .top)
                     .transition(.asymmetric(
-                        insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.06)),
-                        removal: .opacity.animation(.easeIn(duration: 0.08))))
+                        insertion: .opacity.animation(.easeOut(duration: 0.09)),
+                        removal: .opacity.animation(.easeIn(duration: 0.05))))
             }
         }
         .frame(width: open ? size.width : notch.width, height: open ? size.height : notch.height, alignment: .top)
@@ -109,6 +109,16 @@ struct PanelContent: View {
 
             PanelBodyContainer(model: model, search: model.search, inset: inset)
         }
+        .overlay {
+            if let prompt = model.pendingMissingFile {
+                MissingFilePromptOverlay(
+                    prompt: prompt,
+                    onConfirm: { model.confirmCreateMissingFile() },
+                    onCopy: prompt.copyText != nil ? { model.copyPendingMissingFileText() } : nil,
+                    onCancel: { model.cancelMissingFilePrompt() }
+                )
+            }
+        }
         .environment(\.colorScheme, .dark)
     }
 }
@@ -153,6 +163,7 @@ private struct PanelBodyContainer: View {
                     let tab = model.tab
                     switch tab.type {
                     case .todo: TodoTabView(model: model, search: search, spec: tab, index: i)
+                    case .doing: DoingTabView(model: model, search: search, spec: tab, index: i)
                     case .calendar: CalendarTabView(model: model, calendar: model.calendar, search: search, spec: tab, index: i)
                     case .github: GitHubTabView(model: model, github: model.github, search: search, spec: tab, index: i)
                     case .pipeline: PipelineView(model: model, reminders: model.reminders, search: search, spec: tab, index: i)
@@ -289,8 +300,8 @@ struct HeaderRight: View {
                     .background(Capsule().fill(Theme.cyan.opacity(0.14)))
                     .lineLimit(1)
                     .fixedSize()
-                    .help(L.s("当前处于 \(boundary.formatted) 日切线之前，日记与 Done 仍归入上一天",
-                              "Before \(boundary.formatted) cutoff — Diary and Done still belong to the previous day"))
+                    .help(L.s("当前处于 \(boundary.formatted) 日切线之前，日记、Doing 与 Done 仍归入上一天",
+                              "Before \(boundary.formatted) cutoff — Diary, Doing, and Done still belong to the previous day"))
             }
             SearchHeaderButton(model: model, search: model.search)
             UpdateHeaderButton(model: model, updates: model.updates)

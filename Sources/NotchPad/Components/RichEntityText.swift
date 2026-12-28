@@ -26,7 +26,23 @@ struct RichEntityText: View {
             .truncationMode(.tail)
     }
 
+    private static let attributedCache = RichEntityAttributedCache()
+
     private var attributedContent: AttributedString {
+        let key = RichEntityCacheKey(
+            text: text,
+            fontSize: Int(fontSize * 2),
+            weightHash: String(describing: weight),
+            colorHash: String(describing: color),
+            strikethrough: strikethrough,
+            strikeColorHash: strikethrough ? String(describing: strikethroughColor) : "",
+            maxURLLength: maxURLLength,
+            maxPathDirLength: maxPathDirLength
+        )
+        let shouldCache = text.utf8.count <= 512
+        if shouldCache, let cached = Self.attributedCache.get(key) {
+            return cached
+        }
         let segments = InlineEntityParser.parse(text)
         guard !segments.isEmpty else {
             return AttributedString("")
@@ -128,6 +144,9 @@ struct RichEntityText: View {
                 out.append(part)
             }
         }
+        if shouldCache {
+            Self.attributedCache.set(key, value: out)
+        }
         return out
     }
 
@@ -182,5 +201,37 @@ struct PathDisplayLabel: View {
             out.append(linePart)
         }
         return out
+    }
+}
+
+private struct RichEntityCacheKey: Hashable {
+    let text: String
+    let fontSize: Int
+    let weightHash: String
+    let colorHash: String
+    let strikethrough: Bool
+    let strikeColorHash: String
+    let maxURLLength: Int
+    let maxPathDirLength: Int
+}
+
+private final class RichEntityAttributedCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private let maxEntries = 512
+    private var storage: [RichEntityCacheKey: AttributedString] = [:]
+
+    func get(_ key: RichEntityCacheKey) -> AttributedString? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage[key]
+    }
+
+    func set(_ key: RichEntityCacheKey, value: AttributedString) {
+        lock.lock()
+        defer { lock.unlock() }
+        if storage.count >= maxEntries {
+            storage.removeAll(keepingCapacity: true)
+        }
+        storage[key] = value
     }
 }

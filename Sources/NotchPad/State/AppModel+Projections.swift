@@ -5,7 +5,7 @@ import NotchPadCore
 #endif
 
 extension AppModel {
-    var listPlan: [(name: String, color: Color, doneSince: Date)] {
+    var listPlan: [(name: String, color: Color, doneSince: Date, includeDone: Bool)] {
         let cal = Calendar.current
         let boundary = diaryDayBoundary
         let today = cal.startOfDay(for: Date())
@@ -17,20 +17,22 @@ extension AppModel {
         let pipelineSince = min(monthStart, cal.date(byAdding: .day, value: -30, to: today) ?? today, hasDoneTab ? doneTabSince : today)
         let sectionSince = hasDoneTab ? min(today, doneTabSince) : today
 
-        var plan: [(name: String, color: Color, doneSince: Date)] = []
-        func add(_ name: String, _ color: Color, _ since: Date) {
+        var plan: [(name: String, color: Color, doneSince: Date, includeDone: Bool)] = []
+        func add(_ name: String, _ color: Color, _ since: Date, _ includeDone: Bool) {
             if let i = plan.firstIndex(where: { $0.name == name }) {
                 plan[i].doneSince = min(plan[i].doneSince, since)
+                plan[i].includeDone = plan[i].includeDone || includeDone
             } else {
-                plan.append((name, color, since))
+                plan.append((name, color, since, includeDone))
             }
         }
         for (i, tab) in tabs.enumerated() {
             if tab.type == .pipeline, tab.boundFile == nil {
-                for stage in tab.stages ?? [] { add(stage.listName, accent(i), pipelineSince) }
+                let needsDone = hasDoneTab || (tab.showDone ?? true)
+                for stage in tab.stages ?? [] { add(stage.listName, accent(i), pipelineSince, needsDone) }
             }
             if tab.type == .sections {
-                for (j, s) in (tab.sections ?? []).enumerated() { add(s.listName, sectionColor(tab, j), sectionSince) }
+                for (j, s) in (tab.sections ?? []).enumerated() { add(s.listName, sectionColor(tab, j), sectionSince, true) }
             }
             if tab.type == .todo {
                 let todoColor = accent(i)
@@ -38,21 +40,19 @@ extension AppModel {
                     let c = (tab.sections?.indices.contains(j) == true && tab.list == nil)
                         ? sectionColor(tab, j)
                         : todoColor
-                    add(listName, c, sectionSince)
+                    add(listName, c, sectionSince, hasDoneTab)
                 }
             }
             if tab.type == .done, let listName = tab.list?.trimmingCharacters(in: .whitespacesAndNewlines), !listName.isEmpty {
-                add(listName, accent(i), sectionSince)
+                add(listName, accent(i), sectionSince, true)
             }
         }
         return plan
     }
 
-    // MARK: Todo 统一合流投影
+    // MARK: Todo / Doing 统一合流与 Schwartzian 预计算排序
 
     func unifiedTodoItems(for spec: TabSpec) -> [UnifiedTodoItem] {
-        let cal = Calendar.current
-        let boundary = diaryDayBoundary
         var items: [UnifiedTodoItem] = []
         if config.obsidian != nil {
             items.append(contentsOf: obsidian.openTasks.map(UnifiedTodoItem.obsidian))
@@ -63,11 +63,48 @@ extension AppModel {
                 items.append(.reminder(r))
             }
         }
-        return items.sorted { lhs, rhs in
-            let lk = lhs.sortKey(isPinned: pins.isPinned(lhs.pinKey), pinnedAt: pins.pinnedDate(lhs.pinKey), boundary: boundary, calendar: cal)
-            let rk = rhs.sortKey(isPinned: pins.isPinned(rhs.pinKey), pinnedAt: pins.pinnedDate(rhs.pinKey), boundary: boundary, calendar: cal)
-            return todoSortMode == .latest ? TodoOrdering.isBeforeLatest(lk, rk) : TodoOrdering.isBefore(lk, rk)
+        return sortedUnifiedTodoItems(items)
+    }
+
+    func unifiedDoingItems() -> [UnifiedTodoItem] {
+        guard config.obsidian != nil else { return [] }
+        return sortedUnifiedTodoItems(obsidian.doingTasks.map(UnifiedTodoItem.obsidian))
+    }
+
+    private func sortedUnifiedTodoItems(_ items: [UnifiedTodoItem]) -> [UnifiedTodoItem] {
+        guard items.count > 1 else { return items }
+        let cal = Calendar.current
+        let boundary = diaryDayBoundary
+        let mode = todoSortMode
+        var dayIntervalStarts: [Date: Date] = [:]
+
+        func cachedIntervalStart(for logicalDay: Date) -> Date {
+            if let existing = dayIntervalStarts[logicalDay] { return existing }
+            let start = boundary.interval(forLogicalDay: logicalDay, calendar: cal).start
+            dayIntervalStarts[logicalDay] = start
+            return start
         }
+
+        var keyed: [(item: UnifiedTodoItem, key: TodoSortKey)] = []
+        keyed.reserveCapacity(items.count)
+        for item in items {
+            let isPinned = pins.isPinned(item.pinKey)
+            let pinnedAt = isPinned ? pins.pinnedDate(item.pinKey) : nil
+            let key: TodoSortKey
+            switch item {
+            case .obsidian(let t):
+                let logicalDay = cal.startOfDay(for: t.day)
+                let fallbackStart = cachedIntervalStart(for: logicalDay)
+                let ts = boundary.timestamp(forLogicalDay: logicalDay, timePrefix: t.effectiveTimePrefix, intervalStart: fallbackStart, calendar: cal)
+                key = TodoSortKey(isPinned: isPinned, pinnedAt: pinnedAt, priority: t.priority, day: logicalDay, timestamp: ts, obsidianFilePath: t.filePath, obsidianLineIndex: t.lineIndex, stableID: item.id)
+            case .reminder(let r):
+                let logicalDay = boundary.logicalDay(for: r.created, calendar: cal)
+                key = TodoSortKey(isPinned: isPinned, pinnedAt: pinnedAt, priority: r.priority, day: logicalDay, timestamp: r.created, obsidianFilePath: nil, obsidianLineIndex: nil, stableID: item.id)
+            }
+            keyed.append((item, key))
+        }
+        keyed.sort { mode == .latest ? TodoOrdering.isBeforeLatest($0.key, $1.key) : TodoOrdering.isBefore($0.key, $1.key) }
+        return keyed.map(\.item)
     }
 
     func groupedTodoItems(from items: [UnifiedTodoItem]) -> [(key: TodoWikiLinkGroupKey, items: [UnifiedTodoItem])] {
@@ -136,9 +173,31 @@ extension AppModel {
             }
         }
 
-        return out.sorted {
-            DoneOrdering.isBefore($0.sortKey(using: boundary, calendar: cal), $1.sortKey(using: boundary, calendar: cal))
+        guard out.count > 1 else { return out }
+        var dayIntervalStarts: [Date: Date] = [:]
+        var keyed: [(item: UnifiedDoneItem, key: DoneSortKey)] = []
+        keyed.reserveCapacity(out.count)
+        for entry in out {
+            let key: DoneSortKey
+            switch entry {
+            case .obsidian(let t):
+                let logicalDay = cal.startOfDay(for: t.day)
+                let start = dayIntervalStarts[logicalDay] ?? {
+                    let s = boundary.interval(forLogicalDay: logicalDay, calendar: cal).start
+                    dayIntervalStarts[logicalDay] = s
+                    return s
+                }()
+                let ts = boundary.timestamp(forLogicalDay: logicalDay, timePrefix: t.effectiveTimePrefix, intervalStart: start, calendar: cal)
+                key = DoneSortKey(logicalDay: logicalDay, timestamp: ts, obsidianFilePath: t.filePath, obsidianLineIndex: t.lineIndex, stableID: entry.id)
+            case .reminder(let r, _, _):
+                let ts = r.completed ?? r.created
+                let logicalDay = boundary.logicalDay(for: ts, calendar: cal)
+                key = DoneSortKey(logicalDay: logicalDay, timestamp: ts, obsidianFilePath: nil, obsidianLineIndex: nil, stableID: entry.id)
+            }
+            keyed.append((entry, key))
         }
+        keyed.sort { DoneOrdering.isBefore($0.key, $1.key) }
+        return keyed.map(\.item)
     }
 
     // MARK: 置顶卡片
@@ -158,17 +217,44 @@ extension AppModel {
                 case .success(let list): state = PinnedState(list: list, error: nil)
                 case .failure(let e): state = PinnedState(list: nil, error: e.message)
                 }
-                if pinned[i] != state { withAnimation(.easeOut(duration: 0.2)) { pinned[i] = state } }
+                if pinned[i] != state { withAnimation(.easeOut(duration: 0.14)) { pinned[i] = state } }
             }
         }
     }
 
     func openPinned(_ spec: PinnedSpec) {
         guard !demo else { return }
-        openLocalOrObsidianFile(spec.path)
+        openLocalOrObsidianFile(
+            spec.path,
+            sourceKind: .pinned(heading: spec.heading),
+            displayLabel: (spec.path as NSString).lastPathComponent
+        )
     }
 
-    func openLocalOrObsidianFile(_ path: String) {
+    func openLocalOrObsidianFile(
+        _ path: String,
+        sourceKind: MissingFileSourceKind = .generic,
+        displayLabel: String? = nil,
+        copyText: String? = nil,
+        isDirectory: Bool = false
+    ) {
+        guard !demo else { return }
+        let expanded = NSString(string: path).expandingTildeInPath
+        let standardized = URL(fileURLWithPath: expanded).standardizedFileURL.path
+        guard FileManager.default.fileExists(atPath: standardized) else {
+            promptCreateMissingFile(
+                targetPath: standardized,
+                displayLabel: displayLabel ?? standardized,
+                copyText: copyText ?? standardized,
+                isDirectory: isDirectory,
+                sourceKind: sourceKind
+            )
+            return
+        }
+        performOpenExistingLocalOrObsidianFile(standardized)
+    }
+
+    func performOpenExistingLocalOrObsidianFile(_ path: String) {
         guard !demo else { return }
         collapse()
         var dir = URL(fileURLWithPath: path).deletingLastPathComponent()
@@ -182,7 +268,10 @@ extension AppModel {
             }
             dir = dir.deletingLastPathComponent()
         }
-        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        let url = URL(fileURLWithPath: path)
+        if !NSWorkspace.shared.open(url) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
     }
 
     func refreshPipelineFile(for spec: TabSpec, force: Bool = false) {

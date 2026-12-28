@@ -59,7 +59,7 @@ final class EventKitHub {
         }
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
+            try? await Task.sleep(for: .milliseconds(200))
             guard !Task.isCancelled, let self else { return }
             self.notifySubscribers()
         }

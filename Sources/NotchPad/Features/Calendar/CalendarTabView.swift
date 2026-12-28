@@ -38,7 +38,7 @@ struct CalendarTabView: View {
             let summary = CalendarTimelineBuilder.summary(events: baseEvents, now: now)
 
             VStack(spacing: 8) {
-                headerBar(accent: accent, presets: presets, tracked: tracked, summary: summary, now: now)
+                headerBar(accent: accent, presets: presets, tracked: tracked, summary: summary, totalCount: baseEvents.count, now: now)
 
                 if calendar.state == .ready {
                     if !writableTracked.isEmpty {
@@ -106,6 +106,7 @@ struct CalendarTabView: View {
         presets: [Int],
         tracked: [CalendarSourceInfo],
         summary: CalendarDaySummary,
+        totalCount: Int,
         now: Date
     ) -> some View {
         HStack(spacing: 7) {
@@ -162,7 +163,7 @@ struct CalendarTabView: View {
 
             Spacer(minLength: 4)
 
-            Text(statusSummaryText(summary: summary, now: now))
+            Text(statusSummaryText(summary: summary, totalCount: totalCount, now: now))
                 .font(.system(size: 10.5, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(summary.ongoing != nil ? Theme.green : (summary.needsAttentionDot ? Theme.amber : Theme.dim))
@@ -221,7 +222,7 @@ struct CalendarTabView: View {
         .buttonStyle(.plain)
     }
 
-    private func statusSummaryText(summary: CalendarDaySummary, now: Date) -> String {
+    private func statusSummaryText(summary: CalendarDaySummary, totalCount: Int, now: Date) -> String {
         if let ongoing = summary.ongoing {
             let rem = max(1, Int(ceil(ongoing.endDate.timeIntervalSince(now) / 60)))
             return L.s("进行中 · 剩 \(CalendarTimelineBuilder.formatDuration(minutes: rem, zh: L.zh))",
@@ -235,9 +236,9 @@ struct CalendarTabView: View {
             return L.s("下场 \(Fmt.time.string(from: next.startDate))", "Next \(Fmt.time.string(from: next.startDate))")
         }
         if calendar.rangeDays == 1 {
-            return L.s("今日共 \(calendar.filteredEvents().count) 场", "\(calendar.filteredEvents().count) today")
+            return L.s("今日共 \(totalCount) 场", "\(totalCount) today")
         }
-        return L.s("共 \(calendar.filteredEvents().count) 场", "\(calendar.filteredEvents().count) events")
+        return L.s("共 \(totalCount) 场", "\(totalCount) events")
     }
 
     private func emptyConfigPrompt(text: String, accent: Color) -> some View {
