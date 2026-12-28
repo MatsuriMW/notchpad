@@ -124,11 +124,11 @@ final class AppModel: ObservableObject {
     }
 
     var hasActiveInlineEdit: Bool {
-        interaction.hasActiveInlineEdit || reminders.editingItemID != nil || obsidian.editingTaskID != nil || pipelineFiles.editingItemID != nil || todoProgress.editingKey != nil
+        interaction.hasActiveInlineEdit || reminders.editingItemID != nil || obsidian.editingTaskID != nil || pipelineFiles.editingItemID != nil
     }
 
     var isInteractionActive: Bool {
-        editing || search.isPresented || reminders.titleDragActive || pipelineFiles.titleDragActive || hasActiveInlineEdit || recordingHotKey || pickingFile
+        editing || search.isPresented || reminders.titleDragActive || pipelineFiles.titleDragActive || todoProgress.isDragging || hasActiveInlineEdit || recordingHotKey || pickingFile
     }
 
     var activeHotKey: HotKeyShortcut? {

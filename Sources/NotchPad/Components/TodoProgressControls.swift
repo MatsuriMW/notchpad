@@ -11,17 +11,40 @@ func todoProgressColor(_ percent: Int) -> Color {
     }
 }
 
-/// Single concise right-click menu item that opens the inline draggable progress slider.
+@ViewBuilder
+private func todoProgressMenuItems(currentProgress: Int?, onSelect: @escaping (Int?) -> Void) -> some View {
+    ForEach(TodoProgress.presets, id: \.self) { pct in
+        Button {
+            onSelect(pct)
+        } label: {
+            if currentProgress == pct {
+                Label(TodoProgress.formatted(pct), systemImage: "checkmark")
+            } else {
+                Text(TodoProgress.formatted(pct))
+            }
+        }
+    }
+    if currentProgress != nil {
+        Divider()
+        Button(L.s("清除进度", "Clear Progress"), role: .destructive) {
+            onSelect(nil)
+        }
+    }
+}
+
+/// Right-click submenu for quickly choosing a progress preset or clearing progress.
 struct TodoProgressMenu: View {
     let currentProgress: Int?
-    let onBeginAdjust: () -> Void
+    let onSelect: (Int?) -> Void
 
     var body: some View {
-        Button(action: onBeginAdjust) {
+        Menu {
+            todoProgressMenuItems(currentProgress: currentProgress, onSelect: onSelect)
+        } label: {
             if let currentProgress {
                 Text(L.s(
-                    "设置进度（\(TodoProgress.formatted(currentProgress))）",
-                    "Set Progress (\(TodoProgress.formatted(currentProgress)))"
+                    "进度（\(TodoProgress.formatted(currentProgress))）",
+                    "Progress (\(TodoProgress.formatted(currentProgress)))"
                 ))
             } else {
                 Text(L.s("设置进度", "Set Progress"))
@@ -30,199 +53,41 @@ struct TodoProgressMenu: View {
     }
 }
 
-/// Compact inline progress bar + percentage badge shown on Todo rows with progress set.
+/// Minimal clickable numeric percentage label that opens a native preset/clear menu.
 struct TodoProgressBadge: View {
     let progress: Int
-    let onTap: () -> Void
+    var isDragging: Bool = false
+    let onSelect: (Int?) -> Void
+
+    @State private var isHovered = false
 
     var body: some View {
         let clamped = TodoProgress.clamp(progress)
         let tint = todoProgressColor(clamped)
-        let fillFraction = TodoProgress.fraction(clamped)
+        let highlighted = isHovered || isDragging
 
-        Button(action: onTap) {
-            HStack(spacing: 4) {
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Theme.field)
-                        .frame(width: 22, height: 3.5)
-                    if clamped > 0 {
-                        Capsule()
-                            .fill(tint)
-                            .frame(width: max(2.5, 22 * fillFraction), height: 3.5)
-                    }
-                }
-                Text(TodoProgress.formatted(clamped))
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(tint)
-            }
-            .padding(.horizontal, 5.5)
-            .padding(.vertical, 2)
-            .background(
-                Capsule()
-                    .fill(tint.opacity(0.11))
-                    .overlay(Capsule().strokeBorder(tint.opacity(0.22), lineWidth: 0.6))
-            )
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .help(L.s(
-            "点击拖动滑块调整进度（\(TodoProgress.formatted(clamped))）",
-            "Click to drag slider and adjust progress (\(TodoProgress.formatted(clamped)))"
-        ))
-    }
-}
-
-/// Inline draggable dark-matte percentage slider kept inside the row for smooth 60fps adjustment.
-struct TodoProgressInlineSlider: View {
-    let currentProgress: Int?
-    let onPreview: (Int) -> Void
-    let onCommit: (Int?) -> Void
-    let onDone: () -> Void
-
-    @State private var livePercent: Int
-    @State private var isDragging = false
-
-    init(
-        currentProgress: Int?,
-        onPreview: @escaping (Int) -> Void,
-        onCommit: @escaping (Int?) -> Void,
-        onDone: @escaping () -> Void
-    ) {
-        self.currentProgress = currentProgress
-        self.onPreview = onPreview
-        self.onCommit = onCommit
-        self.onDone = onDone
-        _livePercent = State(initialValue: TodoProgress.clamp(currentProgress ?? 0))
-    }
-
-    var body: some View {
-        let displayPercent = TodoProgress.clamp(isDragging ? livePercent : (currentProgress ?? livePercent))
-        let tint = todoProgressColor(displayPercent)
-        let fraction = TodoProgress.fraction(displayPercent)
-        let thumbDiameter: CGFloat = isDragging ? 13.5 : 12
-
-        HStack(spacing: 8) {
-            Text(L.s("进度", "Progress"))
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Theme.dim)
-
-            GeometryReader { geo in
-                let width = max(geo.size.width, 1)
-                let thumbX = width * fraction
-
-                ZStack(alignment: .leading) {
-                    // Subtle 0 / 25 / 50 / 75 / 100 reference ticks beneath track
-                    ForEach(TodoProgress.presets, id: \.self) { tick in
-                        Circle()
-                            .fill(Color.white.opacity(0.18))
-                            .frame(width: 2.2, height: 2.2)
-                            .position(
-                                x: min(max(width * TodoProgress.fraction(tick), 1.5), max(width - 1.5, 1.5)),
-                                y: geo.size.height / 2 + 7
-                            )
-                    }
-
-                    // Background track
-                    Capsule()
-                        .fill(Theme.field)
-                        .frame(height: 4)
-                        .frame(maxWidth: .infinity)
-
-                    // Filled active track
-                    if displayPercent > 0 {
-                        Capsule()
-                            .fill(tint)
-                            .frame(width: max(4, thumbX), height: 4)
-                    }
-
-                    // Draggable handle
-                    Circle()
-                        .fill(Color.white.opacity(0.95))
-                        .frame(width: thumbDiameter, height: thumbDiameter)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(tint, lineWidth: 2)
-                        )
-                        .shadow(color: Color.black.opacity(0.45), radius: 2.5, y: 1)
-                        .position(
-                            x: min(max(thumbX, thumbDiameter / 2), max(width - thumbDiameter / 2, thumbDiameter / 2)),
-                            y: geo.size.height / 2
-                        )
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let pct = TodoProgress.percent(fromFraction: value.location.x / width)
-                            isDragging = true
-                            livePercent = pct
-                            onPreview(pct)
-                        }
-                        .onEnded { value in
-                            let pct = TodoProgress.percent(fromFraction: value.location.x / width)
-                            isDragging = false
-                            livePercent = pct
-                            onCommit(pct)
-                        }
-                )
-            }
-            .frame(height: 22)
-
-            Text(TodoProgress.formatted(displayPercent))
+        Menu {
+            todoProgressMenuItems(currentProgress: clamped, onSelect: onSelect)
+        } label: {
+            Text(TodoProgress.formatted(clamped))
                 .font(.system(size: 11, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(tint)
-                .frame(width: 34, alignment: .trailing)
-
-            if currentProgress != nil || displayPercent > 0 {
-                Button(L.s("清除", "Clear")) {
-                    livePercent = 0
-                    onCommit(nil)
-                    onDone()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Theme.pink.opacity(0.88))
+                .foregroundStyle(clamped == 0 ? Theme.dim : tint.opacity(highlighted ? 1.0 : 0.88))
                 .padding(.horizontal, 4)
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
-            }
-
-            Button(action: onDone) {
-                Text(L.s("完成", "Done"))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.black)
-                    .padding(.horizontal, 8.5)
-                    .padding(.vertical, 2.5)
-                    .background(Capsule().fill(Theme.cyan))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.055))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(tint.opacity(0.32), lineWidth: 1)
+                .padding(.vertical, 1)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(highlighted ? tint.opacity(isDragging ? 0.16 : 0.12) : .clear)
                 )
-        )
-        .padding(.leading, 26)
-        .onChange(of: currentProgress) { _, next in
-            if !isDragging, let next {
-                livePercent = TodoProgress.clamp(next)
-            }
+                .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
-        .onDisappear {
-            if isDragging {
-                isDragging = false
-                onCommit(livePercent)
-            }
-        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { isHovered = $0 }
+        .help(L.s(
+            "拖动进度竖线微调，或点击选择预设 / 清除（\(TodoProgress.formatted(clamped))）",
+            "Drag progress edge to fine-tune, or click for presets / clear (\(TodoProgress.formatted(clamped)))"
+        ))
     }
 }

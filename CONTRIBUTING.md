@@ -20,7 +20,7 @@ Paths are organized so directory layout expresses dependency boundaries:
   - `Infrastructure/`: Shared app primitives (`L10n`, `Models`, `Theme`, `EventKitHub`, `RefreshGate`, `PinnedFile`).
   - `Backends/`: Concrete OS/IO adapters (`CalendarStore`, `GitHubStore`, `NotesStore`, `ObsidianDiaryStore`, `RemindersStore`) and `Demo/` memory backends.
   - `State/`: `AppModel` coordinator (`+Config`, `+Entities`, `+Projections`, `+Interaction`) and independent domain slices (`CalendarState`, `GitHubState`, `NotesState`, `ObsidianState`, `PinState`, `RemindersState`, `TodoProgressState`).
-  - `Components/`: Cross-feature UI primitives (`InputPrimitives`, `ListPrimitives`, `KeycapBadge`, `RichEntityText`, `EntityActionMenu`, `PinnedCard`, `ReminderRow`, `ItemEditorCard`, `QuickCaptureBar`, `DayRangePicker`, `TodoProgressControls`, `CaptureFeedback`, `DragBridge`).
+  - `Components/`: Cross-feature UI primitives (`InputPrimitives`, `ListPrimitives`, `KeycapBadge`, `RichEntityText`, `EntityActionMenu`, `PinnedCard`, `ReminderRow`, `ItemEditorCard`, `QuickCaptureBar`, `DayRangePicker`, `TodoRowProgressBar`, `TodoProgressControls`, `CaptureFeedback`, `DragBridge`).
   - `Features/`: One directory per surface (`Shell/`, `Todo/`, `Sections/`, `Calendar/`, `GitHub/`, `Done/`, `Pipeline/`, `Jots/`, `Settings/`).
 - **Unit tests (`Tests/NotchPadTests/`)**: XCTest coverage for `NotchPadCore`.
 - **Static architecture guards (`scripts/`)**: `lint-arch.py` (with adversarial self-tests in `test-lint-arch.py`) and unified gate `verify.sh`.

@@ -23,7 +23,11 @@ struct UnifiedTodoRow: View {
     let onMoveToTomorrow: (() -> Void)?
     let onDelete: (_ includeChildren: Bool, _ onNeedsChildrenConfirm: ((Int) -> Void)?) -> Void
 
+    private static let progressTrackSpace = "todoRowProgressTrack"
+
     @State private var hover = false
+    @State private var progressHandleHover = false
+    @State private var progressHandleDragging = false
     @State private var pendingDeleteChildCount: Int?
 
     private var isEditingObsidian: Bool {
@@ -119,23 +123,11 @@ struct UnifiedTodoRow: View {
             } else {
                 let childLines = entry.obsidianTask?.childLines ?? []
                 let childrenExpanded = !childLines.isEmpty && fold.isChildrenExpanded(entry.pinKey)
-                let editingProgress = todoProgress.editingKey == entry.pinKey
+                let progress = todoProgress.progress(for: entry.pinKey)
                 VStack(alignment: .leading, spacing: 5) {
                     rowBody
                     if childrenExpanded {
                         OutlineChildrenPreview(childLines: childLines, leadingPadding: 28)
-                    }
-                    if editingProgress {
-                        TodoProgressInlineSlider(
-                            currentProgress: todoProgress.progress(for: entry.pinKey),
-                            onPreview: { pct in
-                                todoProgress.previewProgress(pct, for: entry.pinKey)
-                            },
-                            onCommit: { value in
-                                todoProgress.commitProgress(value, for: entry.pinKey)
-                            },
-                            onDone: { todoProgress.endCustomEdit() }
-                        )
                     }
                     if let count = pendingDeleteChildCount {
                         ChildDeleteConfirmBar(
@@ -150,13 +142,28 @@ struct UnifiedTodoRow: View {
                 }
                 .padding(.vertical, 5)
                 .padding(.horizontal, 7)
+                .coordinateSpace(name: Self.progressTrackSpace)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(hover ? Theme.hover : (isPinned ? Theme.amber.opacity(0.05) : .clear))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Theme.amber.opacity(isPinned ? 0.22 : 0), lineWidth: 1)
-                        )
+                    TodoRowProgressBackground(
+                        progress: progress,
+                        isPinned: isPinned,
+                        isHovered: hover,
+                        isHandleHovered: progressHandleHover,
+                        isDragging: progressHandleDragging
+                    )
+                )
+                .overlay(
+                    TodoRowProgressEdgeHandle(
+                        progress: progress,
+                        coordinateSpaceName: Self.progressTrackSpace,
+                        enabled: pendingDeleteChildCount == nil,
+                        isHandleHovered: $progressHandleHover,
+                        isDragging: $progressHandleDragging,
+                        onDragStart: { todoProgress.beginDrag(for: entry.pinKey) },
+                        onPreview: { pct in todoProgress.previewProgress(pct, for: entry.pinKey) },
+                        onCommit: { pct in todoProgress.commitProgress(pct, for: entry.pinKey) },
+                        onDragEnd: { todoProgress.endDrag(for: entry.pinKey) }
+                    )
                 )
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
@@ -229,10 +236,13 @@ struct UnifiedTodoRow: View {
             .help(L.s("点击编辑条目", "Click to edit"))
 
             if let progress = todoProgress.progress(for: entry.pinKey) {
-                TodoProgressBadge(progress: progress) {
-                    todoProgress.toggleAdjusting(for: entry.pinKey)
+                TodoProgressBadge(
+                    progress: progress,
+                    isDragging: progressHandleDragging
+                ) { value in
+                    todoProgress.setProgress(value, for: entry.pinKey)
                 }
-                .padding(.top, 2)
+                .padding(.top, 1.5)
             }
 
             if childLineCount > 0 {
@@ -286,9 +296,10 @@ struct UnifiedTodoRow: View {
             Button(L.s("无优先级", "None")) { onSetPriority(nil) }
         }
         TodoProgressMenu(
-            currentProgress: todoProgress.progress(for: entry.pinKey),
-            onBeginAdjust: { todoProgress.beginCustomEdit(for: entry.pinKey) }
-        )
+            currentProgress: todoProgress.progress(for: entry.pinKey)
+        ) { value in
+            todoProgress.setProgress(value, for: entry.pinKey)
+        }
         Divider()
         Button(L.s("编辑", "Edit"), action: onBeginEdit)
         if let onMoveToTomorrow {
