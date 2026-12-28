@@ -218,5 +218,11 @@ struct TodoProgressInlineSlider: View {
                 livePercent = TodoProgress.clamp(next)
             }
         }
+        .onDisappear {
+            if isDragging {
+                isDragging = false
+                onCommit(livePercent)
+            }
+        }
     }
 }

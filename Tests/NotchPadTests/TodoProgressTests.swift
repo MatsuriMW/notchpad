@@ -84,4 +84,24 @@ final class TodoProgressTests: XCTestCase {
         let loaded = cache.load()?.value
         XCTAssertEqual(loaded, payload)
     }
+
+    func testObsidianTaskMakePinKeyMatchesInstancePinKey() {
+        let task = ObsidianTask(
+            id: "/demo/2026_12_23.md:1",
+            filePath: "/demo/2026_12_23.md",
+            fileName: "2026_12_23.md",
+            day: Date(timeIntervalSince1970: 0),
+            dayKey: "2026_12_23",
+            lineIndex: 1,
+            keyword: "TODO",
+            isCheckbox: false,
+            isDone: false,
+            title: "Ship v1.11.0",
+            timePrefix: nil,
+            rawLine: "- TODO Ship v1.11.0"
+        )
+        let key = ObsidianTask.makePinKey(filePath: "/demo/2026_12_23.md", title: "Ship v1.11.0")
+        XCTAssertEqual(key, "obs:/demo/2026_12_23.md|Ship v1.11.0")
+        XCTAssertEqual(key, task.pinKey)
+    }
 }

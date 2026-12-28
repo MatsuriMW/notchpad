@@ -13,7 +13,7 @@ final class PinState: ObservableObject {
     init(demo: Bool) {
         if demo {
             cache = nil
-            pinnedAt = ["obs:/demo/2026_12_23.md|录一个视频介绍 outline sidebar 口播稿子": Date()]
+            pinnedAt = [ObsidianTask.makePinKey(filePath: "/demo/2026_12_23.md", title: "录一个视频介绍 outline sidebar 口播稿子"): Date()]
         } else {
             let store = DiskSnapshotCache<[String: Date]>(
                 fileURL: ConfigStore.dir.appendingPathComponent("pinned-todos.json")

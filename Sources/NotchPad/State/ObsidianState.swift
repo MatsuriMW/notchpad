@@ -198,7 +198,7 @@ final class ObsidianState: ObservableObject {
                     editingTaskID = nil
                     onEditingChanged(false)
                 }
-                let newPinKey = "obs:\(moved.targetFilePath)|\(task.title)"
+                let newPinKey = ObsidianTask.makePinKey(filePath: moved.targetFilePath, title: task.title)
                 pins.unpin(task.pinKey)
                 onTaskMovedKey(task.pinKey, newPinKey)
                 withAnimation(.snappy) {

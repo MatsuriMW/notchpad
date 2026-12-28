@@ -84,8 +84,12 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
     public var rawLine: String
 
     /// Stable key for local pinning across line shifts and priority changes.
-    public var pinKey: String {
+    public static func makePinKey(filePath: String, title: String) -> String {
         "obs:\(filePath)|\(title)"
+    }
+
+    public var pinKey: String {
+        Self.makePinKey(filePath: filePath, title: title)
     }
 
     public init(

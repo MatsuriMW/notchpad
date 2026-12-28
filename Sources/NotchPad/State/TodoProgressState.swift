@@ -14,6 +14,7 @@ final class TodoProgressState: ObservableObject {
     var onBeginEdit: () -> Void = {}
 
     private let cache: DiskSnapshotCache<[String: Int]>?
+    private var dirtyPreviewKeys: Set<String> = []
 
     init(demo: Bool) {
         if demo {
@@ -27,8 +28,8 @@ final class TodoProgressState: ObservableObject {
                 "Align Theme.swift:18 and SPEC.md with HIG Typography"
             )
             progressByKey = [
-                "obs:/demo/2026_12_23.md|\(primaryTitle)": 65,
-                "obs:/demo/2026_12_23.md|\(secondaryTitle)": 30,
+                ObsidianTask.makePinKey(filePath: "/demo/2026_12_23.md", title: primaryTitle): 65,
+                ObsidianTask.makePinKey(filePath: "/demo/2026_12_23.md", title: secondaryTitle): 30,
             ]
         } else {
             let store = DiskSnapshotCache<[String: Int]>(
@@ -65,6 +66,7 @@ final class TodoProgressState: ObservableObject {
         let normalized = TodoProgress.clamp(value)
         guard progressByKey[trimmed] != normalized else { return }
         progressByKey[trimmed] = normalized
+        dirtyPreviewKeys.insert(trimmed)
     }
 
     /// Unconditionally persists the final slider value when dragging finishes or user clears.
@@ -72,11 +74,20 @@ final class TodoProgressState: ObservableObject {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let normalized = value.map(TodoProgress.clamp)
+        let changed = progressByKey[trimmed] != normalized
+        let hadPendingPreview = dirtyPreviewKeys.remove(trimmed) != nil
         if let normalized {
             progressByKey[trimmed] = normalized
         } else {
             progressByKey.removeValue(forKey: trimmed)
         }
+        if changed || hadPendingPreview {
+            persist()
+        }
+    }
+
+    func flushPendingPreview() {
+        guard !dirtyPreviewKeys.isEmpty else { return }
         persist()
     }
 
@@ -112,6 +123,7 @@ final class TodoProgressState: ObservableObject {
     }
 
     func beginCustomEdit(for key: String) {
+        flushPendingPreview()
         onBeginEdit()
         onMakeKey()
         withAnimation(.easeOut(duration: 0.14)) {
@@ -121,6 +133,7 @@ final class TodoProgressState: ObservableObject {
     }
 
     func endCustomEdit() {
+        flushPendingPreview()
         guard editingKey != nil else { return }
         withAnimation(.easeOut(duration: 0.12)) {
             editingKey = nil
@@ -129,6 +142,7 @@ final class TodoProgressState: ObservableObject {
     }
 
     private func persist() {
+        dirtyPreviewKeys.removeAll()
         cache?.save(progressByKey)
     }
 }
