@@ -1179,6 +1179,10 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
                 XCTAssertFalse(k.isEmpty, "Empty key survived sanitize seed=\(seed) iter=\(iter)")
                 XCTAssertTrue(TodoProgress.allowedRange.contains(v), "Out-of-range sanitized value \(v) seed=\(seed) iter=\(iter)")
             }
+
+            let frac = Double(rng.nextInt(in: -300...300)) / 100.0
+            let pct = TodoProgress.percent(fromFraction: frac)
+            XCTAssertTrue(TodoProgress.allowedRange.contains(pct), "Out-of-range slider percent \(pct) for \(frac) seed=\(seed) iter=\(iter)")
         }
     }
 }

@@ -126,14 +126,15 @@ struct UnifiedTodoRow: View {
                         OutlineChildrenPreview(childLines: childLines, leadingPadding: 28)
                     }
                     if editingProgress {
-                        TodoProgressInlineEditor(
-                            model: model,
+                        TodoProgressInlineSlider(
                             currentProgress: todoProgress.progress(for: entry.pinKey),
-                            onApply: { value in
-                                todoProgress.setProgress(value, for: entry.pinKey)
-                                todoProgress.endCustomEdit()
+                            onPreview: { pct in
+                                todoProgress.previewProgress(pct, for: entry.pinKey)
                             },
-                            onCancel: { todoProgress.endCustomEdit() }
+                            onCommit: { value in
+                                todoProgress.commitProgress(value, for: entry.pinKey)
+                            },
+                            onDone: { todoProgress.endCustomEdit() }
                         )
                     }
                     if let count = pendingDeleteChildCount {
@@ -229,7 +230,7 @@ struct UnifiedTodoRow: View {
 
             if let progress = todoProgress.progress(for: entry.pinKey) {
                 TodoProgressBadge(progress: progress) {
-                    todoProgress.beginCustomEdit(for: entry.pinKey)
+                    todoProgress.toggleAdjusting(for: entry.pinKey)
                 }
                 .padding(.top, 2)
             }
@@ -286,8 +287,7 @@ struct UnifiedTodoRow: View {
         }
         TodoProgressMenu(
             currentProgress: todoProgress.progress(for: entry.pinKey),
-            onSetProgress: { todoProgress.setProgress($0, for: entry.pinKey) },
-            onBeginCustom: { todoProgress.beginCustomEdit(for: entry.pinKey) }
+            onBeginAdjust: { todoProgress.beginCustomEdit(for: entry.pinKey) }
         )
         Divider()
         Button(L.s("编辑", "Edit"), action: onBeginEdit)

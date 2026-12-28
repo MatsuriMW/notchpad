@@ -50,6 +50,19 @@ final class TodoProgressTests: XCTestCase {
         XCTAssertEqual(TodoProgress.tone(for: 100), .complete)
     }
 
+    func testPercentFromFraction() {
+        XCTAssertEqual(TodoProgress.percent(fromFraction: 0.0), 0)
+        XCTAssertEqual(TodoProgress.percent(fromFraction: 0.3), 30)
+        XCTAssertEqual(TodoProgress.percent(fromFraction: 0.654), 65)
+        XCTAssertEqual(TodoProgress.percent(fromFraction: 0.655), 66)
+        XCTAssertEqual(TodoProgress.percent(fromFraction: 1.0), 100)
+        XCTAssertEqual(TodoProgress.percent(fromFraction: -0.5), 0)
+        XCTAssertEqual(TodoProgress.percent(fromFraction: 1.8), 100)
+        XCTAssertEqual(TodoProgress.percent(fromFraction: .nan), 0)
+        XCTAssertEqual(TodoProgress.percent(fromFraction: .infinity), 0)
+        XCTAssertEqual(TodoProgress.percent(fromFraction: -.infinity), 0)
+    }
+
     func testSanitizedMapAndDiskCacheRoundTrip() throws {
         let dirty: [String: Int] = [
             "  ": 50,

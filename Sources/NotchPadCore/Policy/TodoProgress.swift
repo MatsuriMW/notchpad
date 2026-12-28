@@ -69,6 +69,13 @@ public enum TodoProgress {
         Double(clamp(percent)) / 100.0
     }
 
+    /// Maps a normalized horizontal slider position (`0.0...1.0`) to a clamped integer percentage (`0...100`).
+    public static func percent(fromFraction fraction: Double) -> Int {
+        guard fraction.isFinite else { return 0 }
+        let clamped = min(max(fraction, 0.0), 1.0)
+        return clamp(Int((clamped * 100.0).rounded()))
+    }
+
     public static func tone(for percent: Int) -> TodoProgressTone {
         let clamped = clamp(percent)
         if clamped <= 0 { return .zero }

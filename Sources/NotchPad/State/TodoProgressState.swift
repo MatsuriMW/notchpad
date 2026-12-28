@@ -58,6 +58,36 @@ final class TodoProgressState: ObservableObject {
         persist()
     }
 
+    /// Live slider preview in memory without disk writes during 60fps dragging.
+    func previewProgress(_ value: Int, for key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let normalized = TodoProgress.clamp(value)
+        guard progressByKey[trimmed] != normalized else { return }
+        progressByKey[trimmed] = normalized
+    }
+
+    /// Unconditionally persists the final slider value when dragging finishes or user clears.
+    func commitProgress(_ value: Int?, for key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let normalized = value.map(TodoProgress.clamp)
+        if let normalized {
+            progressByKey[trimmed] = normalized
+        } else {
+            progressByKey.removeValue(forKey: trimmed)
+        }
+        persist()
+    }
+
+    func toggleAdjusting(for key: String) {
+        if editingKey == key {
+            endCustomEdit()
+        } else {
+            beginCustomEdit(for: key)
+        }
+    }
+
     func clear(_ key: String) {
         guard progressByKey[key] != nil else { return }
         withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
