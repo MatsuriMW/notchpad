@@ -221,9 +221,19 @@ struct TodoRowProgressEdgeHandle: View {
                                 isDragging = false
                                 onCommit(finalPercent)
                                 onDragEnd()
-                                syncCursor(active: isHandleHovered)
+                                let stillInteractive = TodoProgress.isEdgeHandleInteractive(for: finalPercent, in: Double(width))
+                                if !stillInteractive {
+                                    isHandleHovered = false
+                                }
+                                syncCursor(active: stillInteractive && isHandleHovered)
                             }
                     )
+                    .onDisappear {
+                        if !isDragging {
+                            isHandleHovered = false
+                            syncCursor(active: false)
+                        }
+                    }
             }
         }
         .onChange(of: enabled) { _, nextEnabled in
