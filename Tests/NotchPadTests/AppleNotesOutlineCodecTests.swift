@@ -69,4 +69,20 @@ final class AppleNotesOutlineCodecTests: XCTestCase {
         }
         XCTAssertEqual(toggled.updatedLine, "- DONE 买牛奶")
     }
+
+    func testDecodeStripsBlankSpacerLinesAfterTitle() {
+        let plain = "2026-12-29\n\n\u{00A0}\n- TODO 第一条\n\t- 子项\n"
+        let md = AppleNotesOutlineCodec.decodePlaintextToMarkdown(plaintext: plain, expectedTitle: "2026-12-29")
+        XCTAssertEqual(md, "- TODO 第一条\n\t- 子项\n")
+        let parsed = ObsidianTaskParser.parse(
+            text: md,
+            filePath: "notes://NotchPad/2026-12-29",
+            day: Date(timeIntervalSince1970: 1_798_000_000),
+            dayKey: "2026-12-29",
+            origin: .appleNotes
+        )
+        XCTAssertEqual(parsed.count, 1)
+        XCTAssertEqual(parsed[0].lineIndex, 0)
+        XCTAssertEqual(parsed[0].childLines, ["\t- 子项"])
+    }
 }

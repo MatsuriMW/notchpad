@@ -40,13 +40,12 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
               if (fi < 0) return JSON.stringify([]);
               const notes = acc.folders[fi].notes;
               const nNames = notes.name();
-              const nIds = notes.id();
-              const nTexts = notes.plaintext();
               const out = [];
               const wantedSet = new Set(wanted);
               for (let i = 0; i < nNames.length; i++) {
                 if (wantedSet.has(nNames[i])) {
-                  out.push({ id: nIds[i], title: nNames[i], plaintext: nTexts[i] });
+                  const n = notes[i];
+                  out.push({ id: n.id(), title: nNames[i], plaintext: n.plaintext() });
                 }
               }
               return JSON.stringify(out);
@@ -144,7 +143,9 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
               }
               const created = Notes.Note({ body: html });
               f.notes.push(created);
-              return created.id();
+              const createdIdx = f.notes.name().indexOf(targetTitle);
+              if (createdIdx >= 0) return f.notes[createdIdx].id();
+              try { return created.id(); } catch (e) { return ''; }
             }
             """
             switch await AppleNotesDiaryStore.runJXA(script, [folder, title, noteID ?? "", html]) {
@@ -160,8 +161,8 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
         func mutateLine(
             task: ObsidianTask,
             spec: AppleNotesDiarySpec,
-            transform: (String) -> Result<String, ObsidianWriteError>
-        ) async -> Result<[ObsidianTask], ObsidianWriteError> {
+            transform: (String) -> Result<(updatedText: String, updatedLine: String?), ObsidianWriteError>
+        ) async -> Result<(tasks: [ObsidianTask], updatedLine: String?), ObsidianWriteError> {
             let folder = spec.resolvedFolder
             let title = Self.title(forDayKey: task.dayKey, day: task.day, spec: spec)
             let existing: (id: String?, markdown: String)
@@ -169,23 +170,23 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             case .failure(let err): return .failure(err)
             case .success(let val): existing = val
             }
-            let updatedMD: String
+            let transformed: (updatedText: String, updatedLine: String?)
             switch transform(existing.markdown) {
             case .failure(let err): return .failure(err)
-            case .success(let val): updatedMD = val
+            case .success(let val): transformed = val
             }
-            guard case .success = await writeMarkdown(folder: folder, title: title, noteID: existing.id, markdown: updatedMD) else {
+            guard case .success = await writeMarkdown(folder: folder, title: title, noteID: existing.id, markdown: transformed.updatedText) else {
                 return .failure(.writeFailed(L.s("写入 macOS 备忘录失败", "Couldn't update Apple Note")))
             }
             let parsed = ObsidianTaskParser.parse(
-                text: updatedMD,
+                text: transformed.updatedText,
                 filePath: task.filePath,
                 day: task.day,
                 dayKey: task.dayKey,
                 keywords: .default,
                 origin: .appleNotes
             )
-            return .success(parsed)
+            return .success((tasks: parsed, updatedLine: transformed.updatedLine))
         }
 
         func cachedNoteID(folder: String, title: String) -> String? {
@@ -346,51 +347,60 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
         }
     }
 
+    private static func matchMutatedTask(
+        in parsed: [ObsidianTask],
+        updatedLine: String?,
+        fallbackID: String
+    ) -> Result<ObsidianTask, ObsidianWriteError> {
+        if let updatedLine,
+           let matched = parsed.first(where: { $0.rawLine == updatedLine }) {
+            return .success(matched)
+        }
+        return parsed.first(where: { $0.id == fallbackID }).map(Result.success) ?? .failure(.lineChanged)
+    }
+
     func toggleDone(task: ObsidianTask, restoreKeyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         guard let spec = source.notesSpec else { return .failure(.lineChanged) }
         let targetDone = !task.isDone
         let res = await cache.mutateLine(task: task, spec: spec) { md in
-            ObsidianTaskParser.toggleLine(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, toDone: targetDone, restoreKeyword: restoreKeyword).map(\.updatedText)
+            ObsidianTaskParser.toggleLine(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, toDone: targetDone, restoreKeyword: restoreKeyword)
+                .map { (updatedText: $0.updatedText, updatedLine: $0.updatedLine) }
         }
-        return res.flatMap { parsed in
-            parsed.first(where: { $0.id == task.id }).map(Result.success) ?? .failure(.lineChanged)
-        }
+        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackID: task.id) }
     }
 
     func setKeyword(task: ObsidianTask, keyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         guard let spec = source.notesSpec else { return .failure(.lineChanged) }
         let res = await cache.mutateLine(task: task, spec: spec) { md in
-            ObsidianTaskParser.setKeyword(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, to: keyword).map(\.updatedText)
+            ObsidianTaskParser.setKeyword(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, to: keyword)
+                .map { (updatedText: $0.updatedText, updatedLine: $0.updatedLine) }
         }
-        return res.flatMap { parsed in
-            parsed.first(where: { $0.id == task.id }).map(Result.success) ?? .failure(.lineChanged)
-        }
+        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackID: task.id) }
     }
 
     func setPriority(task: ObsidianTask, priority: TaskPriority?, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         guard let spec = source.notesSpec else { return .failure(.lineChanged) }
         let res = await cache.mutateLine(task: task, spec: spec) { md in
-            ObsidianTaskParser.setPriority(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, priority: priority).map(\.updatedText)
+            ObsidianTaskParser.setPriority(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, priority: priority)
+                .map { (updatedText: $0.updatedText, updatedLine: $0.updatedLine) }
         }
-        return res.flatMap { parsed in
-            parsed.first(where: { $0.id == task.id }).map(Result.success) ?? .failure(.lineChanged)
-        }
+        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackID: task.id) }
     }
 
     func updateTitle(task: ObsidianTask, newTitle: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         guard let spec = source.notesSpec else { return .failure(.lineChanged) }
         let res = await cache.mutateLine(task: task, spec: spec) { md in
-            ObsidianTaskParser.updateTitle(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, newTitle: newTitle).map(\.updatedText)
+            ObsidianTaskParser.updateTitle(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, newTitle: newTitle)
+                .map { (updatedText: $0.updatedText, updatedLine: $0.updatedLine) }
         }
-        return res.flatMap { parsed in
-            parsed.first(where: { $0.id == task.id }).map(Result.success) ?? .failure(.lineChanged)
-        }
+        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackID: task.id) }
     }
 
     func delete(task: ObsidianTask, includeChildren: Bool, source: DiarySourceConfig) async -> Result<Void, ObsidianWriteError> {
         guard let spec = source.notesSpec else { return .failure(.lineChanged) }
         let res = await cache.mutateLine(task: task, spec: spec) { md in
-            ObsidianTaskParser.deleteLine(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, includeChildren: includeChildren).map(\.updatedText)
+            ObsidianTaskParser.deleteLine(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, includeChildren: includeChildren)
+                .map { (updatedText: $0.updatedText, updatedLine: nil) }
         }
         return res.map { _ in () }
     }

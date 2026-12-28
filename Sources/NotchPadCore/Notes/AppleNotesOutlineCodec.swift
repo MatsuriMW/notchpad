@@ -72,6 +72,11 @@ public enum AppleNotesOutlineCodec {
            let first = lines.first,
            first.replacingOccurrences(of: "\u{00A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) == targetTitle {
             lines.removeFirst()
+            // Notes.app may insert blank (or NBSP-only) spacer lines right after the bold title.
+            while let next = lines.first,
+                  next.replacingOccurrences(of: "\u{00A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lines.removeFirst()
+            }
         }
 
         // Convert leading NBSP runs to standard indentation (4 spaces -> `\t` for canonical outline nesting).
