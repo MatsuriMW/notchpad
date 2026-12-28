@@ -20,7 +20,7 @@ public struct ObsidianKeywordConfig: Equatable, Sendable {
     public static let `default` = ObsidianKeywordConfig(
         openKeywords: [
             "TODO", "DOING", "NOW", "IN-PROGRESS", "LATER", "WAITING",
-            "PAUSED", "TOREVIEW", "NEEDOK", "HITLIMIT",
+            "PAUSE", "PAUSED", "TOREVIEW", "NEEDOK", "HITLIMIT",
             "ERRORED", "QUEUED", "DELEGATED", "SUSPENDED", "MAYBE",
             "TODOFORAI", "TODO4AI", "TODO2AI", "TODOTOAI",
         ],
@@ -78,6 +78,11 @@ public struct ObsidianKeywordConfig: Equatable, Sendable {
     }
 }
 
+public enum DiaryTaskOrigin: String, Equatable, Sendable {
+    case obsidian
+    case appleNotes
+}
+
 public struct ObsidianTask: Identifiable, Equatable, Sendable {
     public let id: String
     public let filePath: String
@@ -95,6 +100,9 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
     public let childLines: [String]
     public let timePrefix: String?
     public let effectiveTimePrefix: String?
+    public let isAgentRecord: Bool
+    public let timeRangeText: String?
+    public let origin: DiaryTaskOrigin
     public var rawLine: String
 
     /// Stable key for local pinning across line shifts and priority changes.
@@ -108,6 +116,42 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
 
     public func isActive(using keywords: ObsidianKeywordConfig = .default) -> Bool {
         !isDone && !isCheckbox && (keywords.activeSet.contains(keyword) || TaskKeywordPalette.category(for: keyword) == .doing)
+    }
+
+    public func isPaused() -> Bool {
+        !isDone && !isCheckbox && (keyword == "PAUSE" || keyword == "PAUSED" || TaskKeywordPalette.category(for: keyword) == .paused)
+    }
+
+    /// True when the task belongs in the Doing tab.
+    /// Manual tasks include active/paused states; Agent Deck `🤖` records also include live intermediate states.
+    public func isInDoingLane(using keywords: ObsidianKeywordConfig = .default) -> Bool {
+        guard !isDone, !isCheckbox else { return false }
+        if isAgentRecord {
+            if isActive(using: keywords) || isPaused() { return true }
+            switch TaskKeywordPalette.category(for: keyword) {
+            case .doing, .paused, .toReview, .needOK, .delegated, .hitLimit, .failed:
+                return true
+            default:
+                return false
+            }
+        }
+        return isActive(using: keywords) || isPaused()
+    }
+
+    public func isInTodoLane(using keywords: ObsidianKeywordConfig = .default) -> Bool {
+        !isDone && !isAgentRecord && !isInDoingLane(using: keywords)
+    }
+
+    public var isInDoneLane: Bool {
+        isDone && !isAgentRecord
+    }
+
+    /// Ordering tier inside Doing: `0` running, `1` attention/review, `2` paused.
+    public func doingSortRank(using keywords: ObsidianKeywordConfig = .default) -> Int {
+        let cat = TaskKeywordPalette.category(for: keyword)
+        if isActive(using: keywords) || cat == .delegated { return 0 }
+        if isPaused() { return 2 }
+        return 1
     }
 
     public init(
@@ -127,6 +171,9 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
         childLines: [String] = [],
         timePrefix: String?,
         effectiveTimePrefix: String? = nil,
+        isAgentRecord: Bool = false,
+        timeRangeText: String? = nil,
+        origin: DiaryTaskOrigin = .obsidian,
         rawLine: String
     ) {
         self.id = id
@@ -145,6 +192,9 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
         self.childLines = childLines
         self.timePrefix = timePrefix
         self.effectiveTimePrefix = effectiveTimePrefix ?? timePrefix
+        self.isAgentRecord = isAgentRecord
+        self.timeRangeText = timeRangeText
+        self.origin = origin
         self.rawLine = rawLine
     }
 }

@@ -15,6 +15,7 @@ final class TaskKeywordPaletteTests: XCTestCase {
             "IN-PROGRESS": "#C8635F",
             "DONE": "#629C7F",
             "YES": "#629C7F",
+            "PAUSE": "#B39A3E",
             "PAUSED": "#B39A3E",
             "WAITING": "#8F7FB6",
             "WAIT": "#8F7FB6",

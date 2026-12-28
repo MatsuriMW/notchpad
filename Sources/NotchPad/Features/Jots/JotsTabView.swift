@@ -4,7 +4,7 @@ import SwiftUI
 
 struct JotsView: View {
     let model: AppModel
-    @ObservedObject var notes: NotesState
+    @ObservedObject var notes: JotsState
     @ObservedObject var search: SearchState
     let spec: TabSpec
     let index: Int

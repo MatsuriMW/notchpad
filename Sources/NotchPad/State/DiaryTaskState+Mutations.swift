@@ -3,91 +3,8 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// Obsidian 最近 N 天日记任务领域状态。
-@MainActor
-final class ObsidianState: ObservableObject {
-    @Published var tasks: [ObsidianTask] = []
-    @Published private(set) var keywordConfig: ObsidianKeywordConfig = .default
-    @Published var state: SourceState = .idle
-    @Published var writeNotice: String?
-    @Published var editingTaskID: String?
-    @Published var editDraft = ""
-    @Published var diaryDays: Int {
-        didSet {
-            guard diaryDays != oldValue else { return }
-            UserDefaults.standard.set(diaryDays, forKey: "diaryDays")
-            if !suppressDaysChangedCallback {
-                onDaysChanged()
-            }
-        }
-    }
-
-    var onDaysChanged: () -> Void = {}
-    var onMakeKey: () -> Void = {}
-    var onEditingChanged: (Bool) -> Void = { _ in }
-    var onBeginEdit: () -> Void = {}
-    var onTaskKeyRenamed: (_ oldKey: String, _ newKey: String) -> Void = { _, _ in }
-    var onTaskMovedKey: (_ oldKey: String, _ newKey: String) -> Void = { _, _ in }
-    var onTaskKeyRemoved: (String) -> Void = { _ in }
-
-    private let backend: ObsidianBackend
-    private var previousKeywords: [String: String] = [:]
-    private var gate = RefreshGate(minInterval: 1.5)
-    private var suppressDaysChangedCallback = false
-
-    var openTasks: [ObsidianTask] {
-        tasks.filter { !$0.isDone }
-    }
-
-    var doingTasks: [ObsidianTask] {
-        tasks.filter { $0.isActive(using: keywordConfig) }
-    }
-
-    init(backend: ObsidianBackend, initialDays: Int, presets: [Int]) {
-        self.backend = backend
-        let saved = UserDefaults.standard.integer(forKey: "diaryDays")
-        diaryDays = DayRangePolicy.diary.resolveInitial(saved: saved, configured: initialDays)
-    }
-
-    func alignDays(presets: [Int], defaultDays: Int) {
-        if !DayRangePolicy.diary.allowedRange.contains(diaryDays) {
-            setDiaryDaysSilently(presets.contains(defaultDays) ? defaultDays : (presets.first ?? 1))
-        }
-    }
-
-    func setDiaryDaysSilently(_ days: Int) {
-        suppressDaysChangedCallback = true
-        diaryDays = DayRangePolicy.diary.clamp(days)
-        suppressDaysChangedCallback = false
-    }
-
-    func refresh(spec: ObsidianSpec?, force: Bool = false) {
-        guard let spec else {
-            tasks = []
-            state = .idle
-            return
-        }
-        guard gate.shouldRefresh(force: force) else { return }
-        gate.recordLoaded()
-        let days = max(diaryDays, 1)
-        Task {
-            async let kwTask = backend.activeKeywordConfig(spec: spec)
-            let result = await backend.loadTasks(spec: spec, days: days)
-            let kwConfig = await kwTask
-            switch result {
-            case .success(let loaded):
-                withAnimation(.easeOut(duration: 0.12)) {
-                    if keywordConfig != kwConfig { keywordConfig = kwConfig }
-                    tasks = loaded
-                    state = .ready
-                }
-            case .failure(let err):
-                state = err.denied ? .denied : .failed(err.message)
-            }
-        }
-    }
-
-    func toggle(_ task: ObsidianTask, spec: ObsidianSpec?) {
+extension DiaryTaskState {
+    func toggle(_ task: ObsidianTask, source: DiarySourceConfig) {
         writeNotice = nil
         let restoreKey = "\(task.filePath)::\(task.lineIndex)"
         let restoreKw: String
@@ -100,7 +17,7 @@ final class ObsidianState: ObservableObject {
         }
 
         Task {
-            switch await backend.toggleDone(task: task, restoreKeyword: restoreKw) {
+            switch await backend(for: source).toggleDone(task: task, restoreKeyword: restoreKw, source: source) {
             case .success(let updated):
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
@@ -109,17 +26,17 @@ final class ObsidianState: ObservableObject {
                 }
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(spec: spec, force: true)
+                refresh(source: source, force: true)
             }
         }
     }
 
-    func setKeyword(_ task: ObsidianTask, to keyword: String, spec: ObsidianSpec?) {
+    func setKeyword(_ task: ObsidianTask, to keyword: String, source: DiarySourceConfig) {
         let normalized = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !normalized.isEmpty, (task.isCheckbox || task.keyword != normalized) else { return }
         writeNotice = nil
         Task {
-            switch await backend.setKeyword(task: task, keyword: normalized, spec: spec) {
+            switch await backend(for: source).setKeyword(task: task, keyword: normalized, source: source) {
             case .success(let updated):
                 withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
                     if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
@@ -128,16 +45,16 @@ final class ObsidianState: ObservableObject {
                 }
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(spec: spec, force: true)
+                refresh(source: source, force: true)
             }
         }
     }
 
-    func setPriority(_ task: ObsidianTask, to priority: TaskPriority?, spec: ObsidianSpec?) {
+    func setPriority(_ task: ObsidianTask, to priority: TaskPriority?, source: DiarySourceConfig) {
         guard task.priority != priority else { return }
         writeNotice = nil
         Task {
-            switch await backend.setPriority(task: task, priority: priority) {
+            switch await backend(for: source).setPriority(task: task, priority: priority, source: source) {
             case .success(let updated):
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                     if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
@@ -146,22 +63,29 @@ final class ObsidianState: ObservableObject {
                 }
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(spec: spec, force: true)
+                refresh(source: source, force: true)
             }
         }
     }
 
-    func append(_ title: String, priority: TaskPriority?, spec: ObsidianSpec?, keyword: String = "TODO", onSuccess: (() -> Void)? = nil, onFailure: ((String) -> Void)? = nil) {
+    func append(
+        _ title: String,
+        priority: TaskPriority?,
+        source: DiarySourceConfig,
+        keyword: String = "TODO",
+        onSuccess: (() -> Void)? = nil,
+        onFailure: ((String) -> Void)? = nil
+    ) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let spec else { return }
+        guard !trimmed.isEmpty else { return }
         writeNotice = nil
         Task {
-            switch await backend.appendTask(spec: spec, title: trimmed, priority: priority, keyword: keyword) {
+            switch await backend(for: source).appendTask(source: source, title: trimmed, priority: priority, keyword: keyword) {
             case .success(let created):
                 withAnimation(.snappy) {
                     tasks.insert(created, at: 0)
                 }
-                refresh(spec: spec, force: true)
+                refresh(source: source, force: true)
                 onSuccess?()
             case .failure(let err):
                 let msg = err.localizedMessage
@@ -175,15 +99,15 @@ final class ObsidianState: ObservableObject {
         _ rawText: String,
         priority: TaskPriority?,
         targetDay: CaptureTargetDay,
-        spec: ObsidianSpec?,
+        source: DiarySourceConfig,
         keyword: String = "TODO",
         onResult: ((Result<Int, BackendError>) -> Void)? = nil
     ) {
-        guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let spec else { return }
+        guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         writeNotice = nil
         Task {
-            switch await backend.appendOutline(
-                spec: spec,
+            switch await backend(for: source).appendOutline(
+                source: source,
                 rawText: rawText,
                 priority: priority,
                 keyword: keyword,
@@ -194,7 +118,7 @@ final class ObsidianState: ObservableObject {
                     withAnimation(.snappy) {
                         tasks.insert(contentsOf: created, at: 0)
                     }
-                    refresh(spec: spec, force: true)
+                    refresh(source: source, force: true)
                 }
                 if created.isEmpty {
                     let msg = L.s("待办内容不能为空", "Task content cannot be empty")
@@ -213,14 +137,13 @@ final class ObsidianState: ObservableObject {
 
     func moveToTomorrow(
         _ task: ObsidianTask,
-        spec: ObsidianSpec?,
+        source: DiarySourceConfig,
         pins: PinState,
         onResult: ((Result<Int, BackendError>) -> Void)? = nil
     ) {
-        guard let spec else { return }
         writeNotice = nil
         Task {
-            switch await backend.moveToTomorrow(task: task, spec: spec) {
+            switch await backend(for: source).moveToTomorrow(task: task, source: source) {
             case .success(let moved):
                 if editingTaskID == task.id {
                     editingTaskID = nil
@@ -232,12 +155,12 @@ final class ObsidianState: ObservableObject {
                 withAnimation(.snappy) {
                     tasks.removeAll { $0.id == task.id }
                 }
-                refresh(spec: spec, force: true)
+                refresh(source: source, force: true)
                 onResult?(.success(moved.movedLineCount))
             case .failure(let err):
                 let msg = err.localizedMessage
                 writeNotice = msg
-                refresh(spec: spec, force: true)
+                refresh(source: source, force: true)
                 onResult?(.failure(BackendError(message: msg)))
             }
         }
@@ -251,20 +174,20 @@ final class ObsidianState: ObservableObject {
         onEditingChanged(true)
     }
 
-    func endEdit(save: Bool, spec: ObsidianSpec?, pins: PinState) {
+    func endEdit(save: Bool, source: DiarySourceConfig, pins: PinState) {
         guard let id = editingTaskID else { return }
         editingTaskID = nil
         onEditingChanged(false)
         guard save, let task = tasks.first(where: { $0.id == id }) else { return }
-        updateTitle(task, to: editDraft, spec: spec, pins: pins)
+        updateTitle(task, to: editDraft, source: source, pins: pins)
     }
 
-    func updateTitle(_ task: ObsidianTask, to newTitle: String, spec: ObsidianSpec?, pins: PinState) {
+    func updateTitle(_ task: ObsidianTask, to newTitle: String, source: DiarySourceConfig, pins: PinState) {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != task.rawTitle else { return }
         writeNotice = nil
         Task {
-            switch await backend.updateTitle(task: task, newTitle: trimmed) {
+            switch await backend(for: source).updateTitle(task: task, newTitle: trimmed, source: source) {
             case .success(let updated):
                 pins.renameKey(from: task.pinKey, to: updated.pinKey)
                 onTaskKeyRenamed(task.pinKey, updated.pinKey)
@@ -275,7 +198,7 @@ final class ObsidianState: ObservableObject {
                 }
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(spec: spec, force: true)
+                refresh(source: source, force: true)
             }
         }
     }
@@ -283,13 +206,13 @@ final class ObsidianState: ObservableObject {
     func delete(
         _ task: ObsidianTask,
         includeChildren: Bool,
-        spec: ObsidianSpec?,
+        source: DiarySourceConfig,
         pins: PinState,
         onNeedsChildrenConfirm: ((Int) -> Void)? = nil
     ) {
         writeNotice = nil
         Task {
-            switch await backend.delete(task: task, includeChildren: includeChildren) {
+            switch await backend(for: source).delete(task: task, includeChildren: includeChildren, source: source) {
             case .success:
                 if editingTaskID == task.id {
                     editingTaskID = nil
@@ -300,25 +223,25 @@ final class ObsidianState: ObservableObject {
                 withAnimation(.snappy) {
                     tasks.removeAll { $0.id == task.id }
                 }
-                refresh(spec: spec, force: true)
+                refresh(source: source, force: true)
             case .failure(.hasChildren(let count)):
                 onNeedsChildrenConfirm?(count)
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(spec: spec, force: true)
+                refresh(source: source, force: true)
             }
         }
     }
 
-    func open(_ task: ObsidianTask, demo: Bool, collapse: () -> Void) {
+    func open(_ task: ObsidianTask, source: DiarySourceConfig, demo: Bool, collapse: () -> Void) {
         guard !demo else { return }
         collapse()
-        backend.open(filePath: task.filePath)
+        backend(for: source).open(task: task, source: source)
     }
 
-    func openWikiLink(_ link: WikiLink, spec: ObsidianSpec?, demo: Bool, collapse: () -> Void) {
-        guard !demo, let spec else { return }
+    func openWikiLink(_ link: WikiLink, source: DiarySourceConfig, demo: Bool, collapse: () -> Void) {
+        guard !demo, source.isObsidian else { return }
         collapse()
-        backend.openWikiLink(link, vaultPath: spec.resolvedVaultPath)
+        backend(for: source).openWikiLink(link, source: source)
     }
 }

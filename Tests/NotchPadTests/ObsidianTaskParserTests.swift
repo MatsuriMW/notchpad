@@ -36,30 +36,53 @@ final class ObsidianTaskParserTests: XCTestCase {
             dayKey: "2026-12-23"
         )
 
-        XCTAssertEqual(tasks.count, 6)
+        XCTAssertEqual(tasks.count, 8)
         XCTAssertEqual(tasks[0].keyword, "TODO")
         XCTAssertEqual(tasks[0].title, "洗澡")
         XCTAssertFalse(tasks[0].isDone)
+        XCTAssertTrue(tasks[0].isInTodoLane())
 
         XCTAssertEqual(tasks[1].keyword, "TODO")
         XCTAssertEqual(tasks[1].title, "去录一个视频介绍 Outline Sidebar")
         XCTAssertFalse(tasks[1].isDone)
 
-        XCTAssertEqual(tasks[2].keyword, "TOREVIEW")
-        XCTAssertEqual(tasks[2].title, "05:57-07:55 把 outline journal 内置对话做进来")
-        XCTAssertFalse(tasks[2].isDone)
+        // Agent Deck active DOING 🤖 record is tracked in Doing (excluded from Todo/Done)
+        XCTAssertEqual(tasks[2].keyword, "DOING")
+        XCTAssertTrue(tasks[2].isAgentRecord)
+        XCTAssertEqual(tasks[2].title, "GitHub PR Check Across")
+        XCTAssertEqual(tasks[2].timeRangeText, "20:15-20:45")
+        XCTAssertEqual(tasks[2].effectiveTimePrefix, "20:45")
+        XCTAssertTrue(tasks[2].isInDoingLane())
+        XCTAssertFalse(tasks[2].isInTodoLane())
+        XCTAssertEqual(tasks[2].childLineCount, 2)
 
-        XCTAssertTrue(tasks[3].isCheckbox)
-        XCTAssertEqual(tasks[3].title, "买咖啡豆")
-        XCTAssertFalse(tasks[3].isDone)
+        // Agent Deck DONE 🤖 record is tracked as isAgentRecord so Done lane filters it out
+        XCTAssertEqual(tasks[3].keyword, "DONE")
+        XCTAssertTrue(tasks[3].isAgentRecord)
+        XCTAssertTrue(tasks[3].isDone)
+        XCTAssertFalse(tasks[3].isInDoneLane)
 
-        XCTAssertTrue(tasks[4].isCheckbox)
-        XCTAssertEqual(tasks[4].title, "回复邮件")
-        XCTAssertTrue(tasks[4].isDone)
+        XCTAssertEqual(tasks[4].keyword, "TOREVIEW")
+        XCTAssertFalse(tasks[4].isAgentRecord)
+        XCTAssertEqual(tasks[4].title, "把 outline journal 内置对话做进来")
+        XCTAssertEqual(tasks[4].timeRangeText, "05:57-07:55")
+        XCTAssertTrue(tasks[4].isInTodoLane())
+        XCTAssertFalse(tasks[4].isInDoingLane())
 
-        XCTAssertEqual(tasks[5].keyword, "DONE")
-        XCTAssertEqual(tasks[5].title, "17:51-22:02 整理 2026 年度项目总结")
-        XCTAssertTrue(tasks[5].isDone)
+        XCTAssertTrue(tasks[5].isCheckbox)
+        XCTAssertEqual(tasks[5].title, "买咖啡豆")
+        XCTAssertFalse(tasks[5].isDone)
+
+        XCTAssertTrue(tasks[6].isCheckbox)
+        XCTAssertEqual(tasks[6].title, "回复邮件")
+        XCTAssertTrue(tasks[6].isDone)
+        XCTAssertTrue(tasks[6].isInDoneLane)
+
+        XCTAssertEqual(tasks[7].keyword, "DONE")
+        XCTAssertEqual(tasks[7].title, "整理 2026 年度项目总结")
+        XCTAssertEqual(tasks[7].timeRangeText, "17:51-22:02")
+        XCTAssertTrue(tasks[7].isDone)
+        XCTAssertTrue(tasks[7].isInDoneLane)
     }
 
     func testToggleLineKeywordAndRestore() {
@@ -627,5 +650,59 @@ final class ObsidianTaskParserTests: XCTestCase {
             keywords: kwConfig
         )
         XCTAssertEqual(parsed.filter { $0.isActive(using: kwConfig) }.map(\.keyword), ["DOING", "NOW", "IN-PROGRESS", "WORKING"])
+    }
+
+    func testAgentDeckActiveRecordsAndDoingLaneSeparation() {
+        let md = """
+        - TODO 手动待办
+        - DOING 手动进行中
+        - PAUSE 手动暂停短词
+        - PAUSED 02:49-04:09 手动暂停带时段
+        - TOREVIEW 手动待审
+        - DOING 🤖 10:15-10:42 **[[notchpad]] -> 实时追踪** ^agy-1
+        \t- 第1轮：任务 <!-- ad-turn:1:1 -->
+        - PAUSED 🤖 03:51-04:43 **[[notchpad]] -> 历史会话** ^agy-2
+        - TOREVIEW 🤖 04:05-05:07 **[[nautilus-spiral-app]] -> PR #49** ^agy-3
+        - NEEDOK 🤖 06:00-06:10 **等待确认** ^agy-4
+        - DELEGATED 🤖 07:00-07:15 **已委派** ^agy-5
+        - DONE 🤖 08:00-08:10 **已完成会话** ^agy-6
+        - 🤖 无状态容器行
+        """
+        let tasks = ObsidianTaskParser.parse(text: md, filePath: "/v/2026_12_29.md", day: sampleDay, dayKey: "2026-12-29")
+        let todoTitles = tasks.filter { $0.isInTodoLane() }.map(\.title)
+        let doingItems = tasks.filter { $0.isInDoingLane() }
+        let doneTitles = tasks.filter(\.isInDoneLane).map(\.title)
+
+        XCTAssertEqual(todoTitles, ["手动待办", "手动待审"])
+        XCTAssertEqual(doneTitles, [])
+        XCTAssertEqual(doingItems.map(\.keyword), ["DOING", "PAUSE", "PAUSED", "DOING", "PAUSED", "TOREVIEW", "NEEDOK", "DELEGATED"])
+
+        let agentDoing = doingItems.first { $0.isAgentRecord && $0.keyword == "DOING" }
+        XCTAssertEqual(agentDoing?.title, "notchpad -> 实时追踪")
+        XCTAssertEqual(agentDoing?.rawTitle, "[[notchpad]] -> 实时追踪")
+        XCTAssertEqual(agentDoing?.timeRangeText, "10:15-10:42")
+        XCTAssertEqual(agentDoing?.effectiveTimePrefix, "10:42")
+        XCTAssertEqual(agentDoing?.childLineCount, 1)
+        XCTAssertEqual(agentDoing?.doingSortRank(), 0)
+
+        let pausedItem = doingItems.first { $0.keyword == "PAUSED" && !$0.isAgentRecord }
+        XCTAssertEqual(pausedItem?.timeRangeText, "02:49-04:09")
+        XCTAssertEqual(pausedItem?.doingSortRank(), 2)
+
+        let reviewAgent = doingItems.first { $0.keyword == "TOREVIEW" && $0.isAgentRecord }
+        XCTAssertEqual(reviewAgent?.doingSortRank(), 1)
+
+        // updateTitle preserves leading 🤖 and inline time range
+        if let line = agentDoing?.rawLine {
+            guard case .success(let edited) = ObsidianTaskParser.updateTitle(
+                in: md,
+                lineIndex: agentDoing!.lineIndex,
+                expectedRawLine: line,
+                newTitle: "[[notchpad]] -> 新标题"
+            ) else {
+                return XCTFail("Expected updateTitle to preserve agent prefix and time range")
+            }
+            XCTAssertEqual(edited.updatedLine, "- DOING 🤖 10:15-10:42 [[notchpad]] -> 新标题 ^agy-1")
+        }
     }
 }

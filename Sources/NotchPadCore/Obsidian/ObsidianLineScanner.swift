@@ -115,6 +115,66 @@ public enum ObsidianLineScanner {
         return nil
     }
 
+    /// Matches leading `H:MM-H:MM` / `HH:MM–HH:MM` (ASCII or fullwidth colon) followed by optional spaces/tabs.
+    public static func matchInlineTimeRange(_ body: String) -> (raw: String, rangeText: String, latestTime: String, remainder: String)? {
+        let utf8 = body.utf8
+        guard utf8.count >= 9 else { return nil }
+        var i = utf8.startIndex
+        guard let startTime = parseClockToken(in: utf8, from: &i),
+              i < utf8.endIndex
+        else { return nil }
+
+        // ASCII '-' (0x2D) or en-dash '–' (0xE2 0x80 0x93)
+        if utf8[i] == 0x2D {
+            i = utf8.index(after: i)
+        } else if utf8[i] == 0xE2 {
+            let i1 = utf8.index(after: i)
+            guard i1 < utf8.endIndex, utf8[i1] == 0x80 else { return nil }
+            let i2 = utf8.index(after: i1)
+            guard i2 < utf8.endIndex, utf8[i2] == 0x93 else { return nil }
+            i = utf8.index(after: i2)
+        } else {
+            return nil
+        }
+
+        guard let endTime = parseClockToken(in: utf8, from: &i) else { return nil }
+        guard DayBoundary(timeString: startTime) != nil, DayBoundary(timeString: endTime) != nil else { return nil }
+
+        if i < utf8.endIndex {
+            let next = utf8[i]
+            guard next == 0x20 || next == 0x09 else { return nil }
+        }
+        let rangeText = String(decoding: utf8[utf8.startIndex..<i], as: UTF8.self)
+        while i < utf8.endIndex, utf8[i] == 0x20 || utf8[i] == 0x09 {
+            i = utf8.index(after: i)
+        }
+        let raw = String(decoding: utf8[utf8.startIndex..<i], as: UTF8.self)
+        let remainder = String(decoding: utf8[i..<utf8.endIndex], as: UTF8.self)
+        return (raw, rangeText, endTime, remainder)
+    }
+
+    /// Strips a single outermost `**...**` wrapper when no inner `**` breaks the outer pair.
+    public static func stripOuterBold(_ text: String) -> String {
+        guard text.count > 4, text.hasPrefix("**"), text.hasSuffix("**") else {
+            return text
+        }
+        let inner = text.dropFirst(2).dropLast(2)
+        guard !inner.isEmpty, !inner.contains("**") else {
+            return text
+        }
+        return String(inner).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Strips optional leading `🤖` marker plus following spaces/tabs.
+    public static func stripLeadingAgentMarker(_ body: String) -> (marker: String, remainder: String)? {
+        guard body.hasPrefix("🤖") else { return nil }
+        var idx = body.index(after: body.startIndex)
+        while idx < body.endIndex, body[idx] == " " || body[idx] == "\t" {
+            idx = body.index(after: idx)
+        }
+        return (String(body[..<idx]), String(body[idx...]))
+    }
+
     /// Fast formatter for common diary date formats; falls back to `DateFormatter` for custom patterns.
     public static func formatDiaryDate(_ date: Date, format: String, calendar: Calendar) -> String {
         switch format {
@@ -165,5 +225,36 @@ public enum ObsidianLineScanner {
 
     @inline(__always) private static func isASCIIKeywordChar(_ b: UInt8) -> Bool {
         isASCIIAlpha(b) || isASCIIDigit(b) || b == 0x5F /* _ */ || b == 0x2D /* - */
+    }
+
+    private static func parseClockToken(in utf8: String.UTF8View, from i: inout String.UTF8View.Index) -> String? {
+        let start = i
+        var h = 0
+        while i < utf8.endIndex, isASCIIDigit(utf8[i]), h < 2 {
+            i = utf8.index(after: i)
+            h += 1
+        }
+        guard h >= 1, i < utf8.endIndex else { return nil }
+        let hourText = String(decoding: utf8[start..<i], as: UTF8.self)
+        if utf8[i] == 0x3A {
+            i = utf8.index(after: i)
+        } else if utf8[i] == 0xEF {
+            let i1 = utf8.index(after: i)
+            guard i1 < utf8.endIndex, utf8[i1] == 0xBC else { return nil }
+            let i2 = utf8.index(after: i1)
+            guard i2 < utf8.endIndex, utf8[i2] == 0x9A else { return nil }
+            i = utf8.index(after: i2)
+        } else {
+            return nil
+        }
+        let minStart = i
+        var m = 0
+        while i < utf8.endIndex, isASCIIDigit(utf8[i]), m < 2 {
+            i = utf8.index(after: i)
+            m += 1
+        }
+        guard m == 2 else { return nil }
+        let minText = String(decoding: utf8[minStart..<i], as: UTF8.self)
+        return "\(hourText):\(minText)"
     }
 }

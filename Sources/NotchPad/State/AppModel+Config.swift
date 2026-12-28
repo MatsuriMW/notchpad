@@ -79,20 +79,40 @@ extension AppModel {
     // MARK: 模块偏好
 
     func setObsidianDefaultDays(_ days: Int) {
-        guard var obs = config.obsidian else { return }
         let clamped = DayRangePolicy.diary.clamp(days)
-        obs.days = clamped
         var updated = config
-        updated.obsidian = obs
+        if var obs = updated.obsidian {
+            obs.days = clamped
+            updated.obsidian = obs
+        } else {
+            var nd = updated.notesDiary ?? AppleNotesDiarySpec()
+            nd.days = clamped
+            updated.notesDiary = nd
+        }
         obsidian.setDiaryDaysSilently(clamped)
         persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
     }
 
     func setObsidianDayStart(_ boundary: DayBoundary) {
-        guard var obs = config.obsidian else { return }
-        obs.dayStart = boundary.isCustom ? boundary.formatted : nil
         var updated = config
-        updated.obsidian = obs
+        let formatted = boundary.isCustom ? boundary.formatted : nil
+        if var obs = updated.obsidian {
+            obs.dayStart = formatted
+            updated.obsidian = obs
+        } else {
+            var nd = updated.notesDiary ?? AppleNotesDiarySpec()
+            nd.dayStart = formatted
+            updated.notesDiary = nd
+        }
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
+    func setNotesDiaryFolder(_ folder: String) {
+        let trimmed = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        var updated = config
+        var nd = updated.notesDiary ?? AppleNotesDiarySpec()
+        nd.folder = trimmed.isEmpty ? nil : trimmed
+        updated.notesDiary = nd
         persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
     }
 
@@ -259,7 +279,7 @@ extension AppModel {
     func applyLoadedConfig(_ loaded: ConfigStore.Loaded, nextTabIndex: Int? = nil) {
         let oldPanel = config.panel
         let oldHotkey = config.hotkey
-        let oldObsidian = config.obsidian
+        let oldObsidian = config.diarySource
         let oldGitHub = githubTabSpec
         let oldCalendar = calendarTabSpec
         let oldVisibleTabs = visibleTabs
@@ -271,14 +291,17 @@ extension AppModel {
         } else if tabIndex >= newVisible.count {
             tabIndex = 0
         }
-        obsidian.alignDays(presets: dayPresets, defaultDays: config.obsidian?.resolvedDays ?? 1)
+        obsidian.alignDays(presets: dayPresets, defaultDays: diarySource.resolvedDays)
         if let calSpec = calendarTabSpec {
             calendar.alignDays(presets: calSpec.resolvedCalendarDayPresets, defaultDays: calSpec.resolvedCalendarDays)
         }
         reminders.configChanged()
         if oldVisibleTabs != newVisible { pinned = [:] }
         loadPinned()
-        if config.obsidian != oldObsidian { obsidian.refresh(spec: config.obsidian, force: true) }
+        if diarySource != oldObsidian {
+            obsidian.updateWatcher(for: diarySource, demo: demo)
+            obsidian.refresh(source: diarySource, force: true)
+        }
         if githubTabSpec != oldGitHub { github.startPolling(spec: githubTabSpec, demo: demo) }
         if calendarTabSpec != oldCalendar {
             if calendarTabSpec != nil {

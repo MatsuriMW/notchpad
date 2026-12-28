@@ -35,12 +35,18 @@ extension AppModel {
                 let iconColor: Color
                 switch entry {
                 case .obsidian(let task):
+                    let isNotes = task.origin == .appleNotes
                     sub = Fmt.dayLabel(task.day, boundary: diaryDayBoundary)
-                    badge = L.s("日记", "Diary")
-                    color = Theme.cyan
+                    badge = isNotes ? L.s("备忘录", "Notes") : L.s("日记", "Diary")
+                    color = isNotes ? Theme.green : Theme.cyan
                     iconColor = Theme.taskKeywordColor(task.keyword, fallback: Theme.taskDone)
                     ext = { [weak self] in
-                        self?.openLocalOrObsidianFile(task.filePath)
+                        guard let self else { return }
+                        if isNotes {
+                            self.obsidian.open(task, source: self.diarySource, demo: self.demo, collapse: self.collapse)
+                        } else {
+                            self.openLocalOrObsidianFile(task.filePath)
+                        }
                     }
                 case .reminder(let item, let label, let c):
                     sub = "\(Fmt.dayLabel(entry.logicalDay(using: diaryDayBoundary), boundary: diaryDayBoundary)) · \(item.list)"
@@ -183,17 +189,24 @@ extension AppModel {
                 badge = prio.label
             } else if idPrefix == "doing", let kw = entry.obsidianTask?.keyword {
                 badge = kw
+            } else if let task = entry.obsidianTask {
+                badge = task.origin == .appleNotes ? L.s("备忘录", "Notes") : L.s("日记", "Diary")
             } else {
-                badge = entry.obsidianTask != nil ? L.s("日记", "Diary") : L.s("提醒", "Rem")
+                badge = L.s("提醒", "Rem")
             }
             let statusColor = entry.obsidianTask.map { Theme.taskKeywordColor($0.keyword, fallback: Theme.taskTodo) } ?? Theme.taskTodo
-            let badgeColor = entry.priority.map(priorityColor) ?? (idPrefix == "doing" ? statusColor : (entry.obsidianTask != nil ? Theme.cyan : accent))
+            let badgeColor = entry.priority.map(priorityColor) ?? (idPrefix == "doing" ? statusColor : (entry.obsidianTask.map { $0.origin == .appleNotes ? Theme.green : Theme.cyan } ?? accent))
             let sub: String? = entry.obsidianTask.map { "\($0.fileName)" } ?? entry.reminderItem?.list
             let ext: (() -> Void)? = entry.obsidianTask.map { task in { [weak self] in
-                self?.openLocalOrObsidianFile(task.filePath)
+                guard let self else { return }
+                if task.origin == .appleNotes {
+                    self.obsidian.open(task, source: self.diarySource, demo: self.demo, collapse: self.collapse)
+                } else {
+                    self.openLocalOrObsidianFile(task.filePath)
+                }
             } }
             push(GlobalSearchHit(
-                id: "\(idPrefix):\(index):\(entry.id)", tabIndex: index, icon: pinnedFlag ? "pin.fill" : "circle",
+                id: "\(idPrefix):\(index):\(entry.id)", tabIndex: index, icon: pinnedFlag ? "pin.fill" : (entry.obsidianTask?.isAgentRecord == true ? "sparkles" : "circle"),
                 iconColor: pinnedFlag ? Theme.amber : statusColor, title: entry.richTitle, subtitle: sub,
                 badge: badge, badgeColor: badgeColor, isDone: false, isPinned: pinnedFlag, score: s, openExternal: ext
             ))

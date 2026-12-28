@@ -99,7 +99,12 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
                     "rawLine mismatch seed=\(seed) iter=\(iter)"
                 )
                 XCTAssertFalse(task.title.isEmpty, "Empty parsed title seed=\(seed) iter=\(iter)")
-                XCTAssertFalse(task.rawTitle.hasPrefix("🤖"), "AI task leaked seed=\(seed) iter=\(iter)")
+                if task.isAgentRecord {
+                    XCTAssertFalse(task.isInTodoLane(), "Agent task leaked into Todo lane seed=\(seed) iter=\(iter)")
+                    XCTAssertFalse(task.isInDoneLane, "Agent task leaked into Done lane seed=\(seed) iter=\(iter)")
+                } else {
+                    XCTAssertFalse(task.rawTitle.hasPrefix("🤖"), "Unmarked AI task leaked seed=\(seed) iter=\(iter)")
+                }
                 XCTAssertFalse(task.rawLine.contains("<!-- ad-turn:"), "ad-turn log leaked seed=\(seed) iter=\(iter)")
                 XCTAssertGreaterThanOrEqual(task.childLineCount, 0, "Negative childLineCount seed=\(seed) iter=\(iter)")
                 XCTAssertLessThan(

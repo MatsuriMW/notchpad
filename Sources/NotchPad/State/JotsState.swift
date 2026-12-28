@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Apple 备忘录（Jots）领域状态。
 @MainActor
-final class NotesState: ObservableObject {
+final class JotsState: ObservableObject {
     @Published var jots: [String: [Jot]] = [:]
     @Published var state: SourceState = .idle
     @Published var focusTick = 0

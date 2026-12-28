@@ -159,48 +159,6 @@ struct ChildLinesDisclosureBadge: View {
     }
 }
 
-/// Renders nested Markdown child lines with subtle guide rail and WikiLink highlighting.
-struct OutlineChildrenPreview: View {
-    let childLines: [String]
-    var leadingPadding: CGFloat = 28
-
-    var body: some View {
-        let rows = OutlineMarkdownFormatter.displayChildLines(childLines)
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(rows) { row in
-                    HStack(alignment: .top, spacing: 6) {
-                        Circle()
-                            .fill(Theme.faint.opacity(0.7))
-                            .frame(width: 3.5, height: 3.5)
-                            .padding(.top, 5.5)
-                        RichEntityText(
-                            text: row.text,
-                            fontSize: 11.5,
-                            color: Theme.dim,
-                            lineLimit: 3
-                        )
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.leading, CGFloat(row.depth) * 12)
-                }
-            }
-            .padding(.leading, 9)
-            .padding(.vertical, 2)
-            .overlay(alignment: .leading) {
-                Rectangle()
-                    .fill(Theme.hairline)
-                    .frame(width: 1)
-                    .padding(.vertical, 2)
-            }
-            .padding(.leading, leadingPadding)
-            .padding(.top, 1)
-            .padding(.bottom, 2)
-            .transition(.opacity.combined(with: .move(edge: .top)))
-        }
-    }
-}
-
 /// Reusable inline confirmation bar before deleting a parent task together with its child lines.
 struct ChildDeleteConfirmBar: View {
     let childCount: Int

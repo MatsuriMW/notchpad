@@ -181,4 +181,15 @@ final class TodoOrderingTests: XCTestCase {
         XCTAssertTrue(groups[1].key.isUngrouped)
         XCTAssertEqual(groups[1].items.map(\.id), ["plain"])
     }
+
+    func testStatusRankOrdersDoingAheadOfReviewAheadOfPaused() {
+        let day = Date(timeIntervalSince1970: 1_798_000_000)
+        let pausedNewer = TodoSortKey(isPinned: false, priority: nil, statusRank: 2, day: day, timestamp: day.addingTimeInterval(3600), stableID: "paused")
+        let reviewMid = TodoSortKey(isPinned: false, priority: nil, statusRank: 1, day: day, timestamp: day.addingTimeInterval(1800), stableID: "review")
+        let doingOlder = TodoSortKey(isPinned: false, priority: nil, statusRank: 0, day: day, timestamp: day, stableID: "doing")
+        let pinnedPaused = TodoSortKey(isPinned: true, priority: nil, statusRank: 2, day: day, timestamp: day, stableID: "pinnedPaused")
+
+        let sorted = [pausedNewer, reviewMid, doingOlder, pinnedPaused].sorted(by: TodoOrdering.isBefore)
+        XCTAssertEqual(sorted.map(\.stableID), ["pinnedPaused", "doing", "review", "paused"])
+    }
 }

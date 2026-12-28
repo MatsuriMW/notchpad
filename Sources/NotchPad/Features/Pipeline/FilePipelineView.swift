@@ -179,6 +179,7 @@ struct FilePipelineView: View {
             }
             ForEach(items) { item in
                 FilePipelineRow(
+                    model: model,
                     store: store,
                     fold: fold,
                     item: item,
@@ -206,9 +207,9 @@ struct FilePipelineView: View {
                         for: item.rawTitle,
                         model: model,
                         contextFilePath: filePath,
-                        allowWikiLinks: model.config.obsidian != nil,
+                        allowWikiLinks: model.diarySource.isObsidian,
                         onOpenWikiLink: { link in
-                            model.obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)
+                            model.obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
                         }
                     )
                     Divider()
@@ -239,6 +240,7 @@ struct FilePipelineView: View {
             ForEach(done) { item in
                 let back = stages.last?.title ?? ""
                 FilePipelineRow(
+                    model: model,
                     store: store,
                     fold: fold,
                     item: item,
@@ -259,9 +261,9 @@ struct FilePipelineView: View {
                         for: item.rawTitle,
                         model: model,
                         contextFilePath: filePath,
-                        allowWikiLinks: model.config.obsidian != nil,
+                        allowWikiLinks: model.diarySource.isObsidian,
                         onOpenWikiLink: { link in
-                            model.obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)
+                            model.obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
                         }
                     )
                     Divider()
@@ -275,6 +277,7 @@ struct FilePipelineView: View {
 }
 
 private struct FilePipelineRow<M: View>: View {
+    let model: AppModel
     @ObservedObject var store: MarkdownPipelineState
     @ObservedObject var fold: FoldState
     let item: MarkdownPipelineItem
@@ -351,7 +354,18 @@ private struct FilePipelineRow<M: View>: View {
             }
 
             if childrenExpanded {
-                OutlineChildrenPreview(childLines: item.childLines, leadingPadding: 28)
+                OutlineTreeView(
+                    taskKey: expandedKey,
+                    rawChildLines: item.childLines,
+                    fold: fold,
+                    model: model,
+                    contextFilePath: item.filePath,
+                    allowWikiLinks: true,
+                    leadingPadding: 28,
+                    onOpenWikiLink: { link in
+                        model.obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
+                    }
+                )
             }
         }
         .padding(.vertical, 5)

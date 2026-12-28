@@ -238,19 +238,19 @@ protocol JotBackend: AnyObject {
 }
 
 @MainActor
-protocol ObsidianBackend: AnyObject {
-    func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError>
-    func activeKeywordConfig(spec: ObsidianSpec) async -> ObsidianKeywordConfig
-    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
-    func appendOutline(spec: ObsidianSpec, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError>
-    func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) async -> Result<ObsidianMoveResult, ObsidianWriteError>
-    func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
-    func setKeyword(task: ObsidianTask, keyword: String, spec: ObsidianSpec?) async -> Result<ObsidianTask, ObsidianWriteError>
-    func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError>
-    func updateTitle(task: ObsidianTask, newTitle: String) async -> Result<ObsidianTask, ObsidianWriteError>
-    func delete(task: ObsidianTask, includeChildren: Bool) async -> Result<Void, ObsidianWriteError>
-    func open(filePath: String)
-    func openWikiLink(_ link: WikiLink, vaultPath: String)
+protocol DiaryTaskBackend: AnyObject {
+    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<[ObsidianTask], BackendError>
+    func activeKeywordConfig(source: DiarySourceConfig) async -> ObsidianKeywordConfig
+    func appendTask(source: DiarySourceConfig, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
+    func appendOutline(source: DiarySourceConfig, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError>
+    func moveToTomorrow(task: ObsidianTask, source: DiarySourceConfig) async -> Result<ObsidianMoveResult, ObsidianWriteError>
+    func toggleDone(task: ObsidianTask, restoreKeyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError>
+    func setKeyword(task: ObsidianTask, keyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError>
+    func setPriority(task: ObsidianTask, priority: TaskPriority?, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError>
+    func updateTitle(task: ObsidianTask, newTitle: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError>
+    func delete(task: ObsidianTask, includeChildren: Bool, source: DiarySourceConfig) async -> Result<Void, ObsidianWriteError>
+    func open(task: ObsidianTask, source: DiarySourceConfig)
+    func openWikiLink(_ link: WikiLink, source: DiarySourceConfig)
 }
 
 @MainActor

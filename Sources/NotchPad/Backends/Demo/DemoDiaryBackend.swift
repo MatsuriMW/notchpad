@@ -4,7 +4,7 @@ import NotchPadCore
 #endif
 
 @MainActor
-final class DemoObsidian: ObsidianBackend {
+final class DemoDiaryBackend: DiaryTaskBackend {
     private var tasks: [ObsidianTask] = {
         let cal = Calendar.current
         let today = DayBoundary(hour: 7).logicalDay(for: Date(), calendar: cal)
@@ -27,9 +27,49 @@ final class DemoObsidian: ObsidianBackend {
                 title: L.s("优化 刘海记 的编辑体验与 Outline Sidebar 双链展示", "Polish NotchPad editing and Outline Sidebar links"),
                 rawTitle: L.s("优化 [[刘海记]] 的编辑体验与 [[outline sidebar|Outline Sidebar]] 双链展示", "Polish [[NotchPad]] editing and [[outline sidebar|Outline Sidebar]] links"),
                 childLines: L.zh
-                    ? ["\t- 检查 `~/Library/Application Support/NotchPad/config.json` 与 `swift test`", "\t- 参考 https://github.com/MatsuriMW/notchpad/pull/26"]
-                    : ["\t- Check `~/Library/Application Support/NotchPad/config.json` and `swift test`", "\t- See https://github.com/MatsuriMW/notchpad/pull/26"],
-                timePrefix: nil, rawLine: "- TODO [#A] ..."
+                    ? [
+                        "\t- 检查配置与测试",
+                        "\t\t- 核对 `~/Library/Application Support/NotchPad/config.json`",
+                        "\t\t- 运行 `swift test`",
+                        "\t- 参考 https://github.com/MatsuriMW/notchpad/pull/26",
+                    ]
+                    : [
+                        "\t- Check config and tests",
+                        "\t\t- Inspect `~/Library/Application Support/NotchPad/config.json`",
+                        "\t\t- Run `swift test`",
+                        "\t- See https://github.com/MatsuriMW/notchpad/pull/26",
+                    ],
+                timePrefix: nil, rawLine: "- DOING [#A] ..."
+            ),
+            ObsidianTask(
+                id: "/demo/2026_12_23.md:16", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
+                lineIndex: 16, keyword: "DOING", isCheckbox: false, isDone: false,
+                title: L.s("notchpad -> Outline Tree & Notes Binding", "notchpad -> Outline Tree & Notes Binding"),
+                rawTitle: L.s("[[notchpad]] -> Outline Tree & Notes Binding", "[[notchpad]] -> Outline Tree & Notes Binding"),
+                childLines: L.zh
+                    ? [
+                        "\t- 第2轮：任务：接入递归大纲折叠；结论：已完成 `OutlineTreeBuilder`",
+                        "\t\t- 子项：处理 Tab 与空格混用缩进",
+                        "\t- 第1轮：任务：排查 🤖 过滤；结论：已放行活跃态进入 Doing",
+                        "\t- ⏱ 10:15–10:42 · 共 27m · Antigravity",
+                    ]
+                    : [
+                        "\t- Round 2: Task: Recursive outline folding; Result: Added `OutlineTreeBuilder`",
+                        "\t\t- Detail: Handles mixed tab and space indentation",
+                        "\t- Round 1: Task: Audit 🤖 filtering; Result: Routed active states to Doing",
+                        "\t- ⏱ 10:15–10:42 · 27m · Antigravity",
+                    ],
+                timePrefix: nil, effectiveTimePrefix: "10:42", isAgentRecord: true, timeRangeText: "10:15-10:42",
+                rawLine: "- DOING 🤖 10:15-10:42 **[[notchpad]] -> Outline Tree & Notes Binding**"
+            ),
+            ObsidianTask(
+                id: "/demo/2026_12_23.md:17", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
+                lineIndex: 17, keyword: "PAUSED", isCheckbox: false, isDone: false,
+                title: L.s("剪辑口语对话视频并发布", "Edit talking-head video and publish"),
+                rawTitle: L.s("剪辑口语对话视频并发布", "Edit talking-head video and publish"),
+                childLines: L.zh ? ["\t- 补录开头 hook", "\t- 导出 1080×1920 竖屏版"] : ["\t- Re-record opening hook", "\t- Export 1080×1920 vertical cut"],
+                timePrefix: nil, effectiveTimePrefix: "04:09", timeRangeText: "02:49-04:09",
+                rawLine: "- PAUSED 02:49-04:09 剪辑口语对话视频并发布"
             ),
             ObsidianTask(
                 id: "/demo/2026_12_23.md:18", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
@@ -44,8 +84,8 @@ final class DemoObsidian: ObsidianBackend {
                 title: L.s("在 outline sidebar 里补上全局思维链", "Add global thought map in outline sidebar"),
                 rawTitle: L.s("在 [[outline sidebar]] 里补上全局思维链", "Add global thought map in [[outline sidebar]]"),
                 childLines: L.zh
-                    ? ["\t- 先统一折叠图标与过渡动画", "\t\t- 保留搜索时自动展开行为"]
-                    : ["\t- Unify collapse chevron and transition animation", "\t\t- Keep auto-expand while searching"],
+                    ? ["\t- 先统一折叠图标与过渡动画", "\t\t- 保留搜索时自动展开行为", "\t\t- 子块默认折叠"]
+                    : ["\t- Unify collapse chevron and transition animation", "\t\t- Keep auto-expand while searching", "\t\t- Collapse nested blocks by default"],
                 timePrefix: nil, rawLine: "- TODO [#C] ..."
             ),
             ObsidianTask(
@@ -58,10 +98,12 @@ final class DemoObsidian: ObsidianBackend {
             ),
             ObsidianTask(
                 id: "/demo/2026_12_23.md:20", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
-                lineIndex: 20, keyword: "DOING", isCheckbox: false, isDone: false, priority: .b,
-                title: L.s("跟进多平台发布脚本性能优化", "Follow up multi-platform publish perf"),
-                rawTitle: L.s("跟进多平台发布脚本性能优化（参考 scripts/verify-loop.py）", "Follow up multi-platform publish perf (see scripts/verify-loop.py)"),
-                timePrefix: "10:30", rawLine: "- **10:30** DOING [#B] 跟进多平台发布脚本性能优化"
+                lineIndex: 20, keyword: "TOREVIEW", isCheckbox: false, isDone: false,
+                title: L.s("nautilus-spiral-app -> Review PR #49", "nautilus-spiral-app -> Review PR #49"),
+                rawTitle: L.s("[[nautilus-spiral-app]] -> Review PR #49", "[[nautilus-spiral-app]] -> Review PR #49"),
+                childLines: L.zh ? ["\t- 第1轮：等待评审通过后合并", "\t- ⏱ 08:30–09:05 · 共 35m · Antigravity"] : ["\t- Round 1: Waiting for approval before merge", "\t- ⏱ 08:30–09:05 · 35m · Antigravity"],
+                timePrefix: nil, effectiveTimePrefix: "09:05", isAgentRecord: true, timeRangeText: "08:30-09:05",
+                rawLine: "- TOREVIEW 🤖 08:30-09:05 **[[nautilus-spiral-app]] -> Review PR #49**"
             ),
             ObsidianTask(
                 id: "/demo/2026_12_22.md:40", filePath: "/demo/2026_12_22.md", fileName: "2026_12_22.md", day: yesterday, dayKey: key(yesterday),
@@ -80,76 +122,71 @@ final class DemoObsidian: ObsidianBackend {
         ]
     }()
 
-    func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError> {
-        let bounds = spec.resolvedDayBoundary.lookbackInterval(days: days)
-        return .success(tasks.filter { $0.day >= bounds.oldestLogicalDay })
+    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<[ObsidianTask], BackendError> {
+        let bounds = source.resolvedDayBoundary.lookbackInterval(days: days)
+        let origin: DiaryTaskOrigin = source.isObsidian ? .obsidian : .appleNotes
+        let filtered = tasks.filter { $0.day >= bounds.oldestLogicalDay && (source.isObsidian || !$0.isAgentRecord) }
+        if origin == .obsidian {
+            return .success(filtered)
+        }
+        return .success(filtered.map { t in
+            ObsidianTask(
+                id: t.id, filePath: AppleNotesOutlineCodec.noteVirtualPath(folder: source.notesSpec?.resolvedFolder ?? "NotchPad", dayKey: t.dayKey),
+                fileName: t.dayKey, day: t.day, dayKey: t.dayKey, lineIndex: t.lineIndex,
+                keyword: t.keyword, isCheckbox: t.isCheckbox, isDone: t.isDone, priority: t.priority,
+                title: t.title, rawTitle: t.rawTitle, childLineCount: t.childLineCount, childLines: t.childLines,
+                timePrefix: t.timePrefix, effectiveTimePrefix: t.effectiveTimePrefix,
+                isAgentRecord: t.isAgentRecord, timeRangeText: t.timeRangeText, origin: .appleNotes, rawLine: t.rawLine
+            )
+        })
     }
 
-    func activeKeywordConfig(spec: ObsidianSpec) async -> ObsidianKeywordConfig {
-        .default
-    }
+    func activeKeywordConfig(source: DiarySourceConfig) async -> ObsidianKeywordConfig { .default }
 
-    func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
+    func appendTask(source: DiarySourceConfig, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .failure(.writeFailed("待办内容不能为空")) }
         let normalizedKw = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let kw = normalizedKw.isEmpty ? "TODO" : normalizedKw
         let isDone = ObsidianKeywordConfig.default.doneSet.contains(kw)
-        let today = spec.resolvedDayBoundary.logicalDay(for: Date())
+        let today = source.resolvedDayBoundary.logicalDay(for: Date())
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        let dayKey = f.string(from: today)
         let nextLine = (tasks.map(\.lineIndex).max() ?? 0) + 1
         let prefix = priority.map { " \($0.logseqToken)" } ?? ""
+        let origin: DiaryTaskOrigin = source.isObsidian ? .obsidian : .appleNotes
+        let filePath = origin == .obsidian ? "/demo/2026_12_23.md" : AppleNotesOutlineCodec.noteVirtualPath(folder: source.notesSpec?.resolvedFolder ?? "NotchPad", dayKey: dayKey)
         let created = ObsidianTask(
-            id: "/demo/2026_12_23.md:\(nextLine)",
-            filePath: "/demo/2026_12_23.md",
-            fileName: "2026_12_23.md",
-            day: today,
-            dayKey: f.string(from: today),
-            lineIndex: nextLine,
-            keyword: kw,
-            isCheckbox: false,
-            isDone: isDone,
-            priority: priority,
-            title: ObsidianTaskParser.cleanDisplayTitle(trimmed),
-            rawTitle: ObsidianTaskParser.cleanEditableTitle(trimmed),
-            timePrefix: nil,
-            rawLine: "- \(kw)\(prefix) \(trimmed)"
+            id: "\(filePath):\(nextLine)", filePath: filePath, fileName: origin == .obsidian ? "2026_12_23.md" : dayKey,
+            day: today, dayKey: dayKey, lineIndex: nextLine, keyword: kw, isCheckbox: false, isDone: isDone,
+            priority: priority, title: ObsidianTaskParser.cleanDisplayTitle(trimmed), rawTitle: ObsidianTaskParser.cleanEditableTitle(trimmed),
+            timePrefix: nil, origin: origin, rawLine: "- \(kw)\(prefix) \(trimmed)"
         )
         tasks.insert(created, at: 0)
         return .success(created)
     }
 
-    func appendOutline(spec: ObsidianSpec, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError> {
+    func appendOutline(source: DiarySourceConfig, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError> {
         let formatted = OutlineMarkdownFormatter.formatOutlineLines(rawText, defaultKeyword: keyword, priority: priority)
         guard !formatted.isEmpty else { return .failure(.writeFailed("待办内容不能为空")) }
-        let baseDay = spec.resolvedDayBoundary.logicalDay(for: Date())
+        let baseDay = source.resolvedDayBoundary.logicalDay(for: Date())
         let targetDay = Calendar.current.date(byAdding: .day, value: dayOffset, to: baseDay) ?? baseDay
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
         let dayKey = f.string(from: targetDay)
-        let fileName = dayOffset == 0 ? "2026_12_23.md" : "2026_12_24.md"
-        let filePath = "/demo/\(fileName)"
-        let parsed = ObsidianTaskParser.parse(text: formatted.joined(separator: "\n"), filePath: filePath, day: targetDay, dayKey: dayKey)
+        let origin: DiaryTaskOrigin = source.isObsidian ? .obsidian : .appleNotes
+        let fileName = origin == .obsidian ? (dayOffset == 0 ? "2026_12_23.md" : "2026_12_24.md") : dayKey
+        let filePath = origin == .obsidian ? "/demo/\(fileName)" : AppleNotesOutlineCodec.noteVirtualPath(folder: source.notesSpec?.resolvedFolder ?? "NotchPad", dayKey: dayKey)
+        let parsed = ObsidianTaskParser.parse(text: formatted.joined(separator: "\n"), filePath: filePath, day: targetDay, dayKey: dayKey, origin: origin)
         if dayOffset == 0 {
             let baseLine = (tasks.map(\.lineIndex).max() ?? 0) + 1
             let reindexed = parsed.enumerated().map { idx, t in
                 ObsidianTask(
-                    id: "\(filePath):\(baseLine + idx)",
-                    filePath: t.filePath,
-                    fileName: t.fileName,
-                    day: t.day,
-                    dayKey: t.dayKey,
-                    lineIndex: baseLine + idx,
-                    keyword: t.keyword,
-                    isCheckbox: t.isCheckbox,
-                    isDone: t.isDone,
-                    priority: t.priority,
-                    title: t.title,
-                    rawTitle: t.rawTitle,
-                    childLineCount: t.childLineCount,
-                    childLines: t.childLines,
-                    timePrefix: t.timePrefix,
-                    effectiveTimePrefix: t.effectiveTimePrefix,
-                    rawLine: t.rawLine
+                    id: "\(filePath):\(baseLine + idx)", filePath: t.filePath, fileName: t.fileName,
+                    day: t.day, dayKey: t.dayKey, lineIndex: baseLine + idx, keyword: t.keyword,
+                    isCheckbox: t.isCheckbox, isDone: t.isDone, priority: t.priority, title: t.title, rawTitle: t.rawTitle,
+                    childLineCount: t.childLineCount, childLines: t.childLines, timePrefix: t.timePrefix,
+                    effectiveTimePrefix: t.effectiveTimePrefix, isAgentRecord: t.isAgentRecord,
+                    timeRangeText: t.timeRangeText, origin: origin, rawLine: t.rawLine
                 )
             }
             tasks.insert(contentsOf: reindexed, at: 0)
@@ -158,25 +195,23 @@ final class DemoObsidian: ObsidianBackend {
         return .success(parsed)
     }
 
-    func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) async -> Result<ObsidianMoveResult, ObsidianWriteError> {
+    func moveToTomorrow(task: ObsidianTask, source: DiarySourceConfig) async -> Result<ObsidianMoveResult, ObsidianWriteError> {
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
         let movedCount = 1 + tasks[i].childLines.count
         tasks.remove(at: i)
         return .success(ObsidianMoveResult(movedLineCount: movedCount, targetFilePath: "/demo/2026_12_24.md"))
     }
 
-    func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
+    func toggleDone(task: ObsidianTask, restoreKeyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
         tasks[i].isDone.toggle()
         tasks[i].keyword = tasks[i].isDone ? "DONE" : restoreKeyword.uppercased()
         return .success(tasks[i])
     }
 
-    func setKeyword(task: ObsidianTask, keyword: String, spec: ObsidianSpec?) async -> Result<ObsidianTask, ObsidianWriteError> {
+    func setKeyword(task: ObsidianTask, keyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         let normalized = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard ObsidianLineScanner.isValidKeyword(normalized) else {
-            return .failure(.writeFailed("无效的任务关键词"))
-        }
+        guard ObsidianLineScanner.isValidKeyword(normalized) else { return .failure(.writeFailed("无效的任务关键词")) }
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
         let old = tasks[i]
         let updated = ObsidianTask(
@@ -187,19 +222,20 @@ final class DemoObsidian: ObsidianBackend {
             priority: old.priority, title: old.title, rawTitle: old.rawTitle,
             childLineCount: old.childLineCount, childLines: old.childLines,
             timePrefix: old.timePrefix, effectiveTimePrefix: old.effectiveTimePrefix,
-            rawLine: old.rawLine
+            isAgentRecord: old.isAgentRecord, timeRangeText: old.timeRangeText,
+            origin: old.origin, rawLine: old.rawLine
         )
         tasks[i] = updated
         return .success(updated)
     }
 
-    func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {
+    func setPriority(task: ObsidianTask, priority: TaskPriority?, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
         tasks[i].priority = priority
         return .success(tasks[i])
     }
 
-    func updateTitle(task: ObsidianTask, newTitle: String) async -> Result<ObsidianTask, ObsidianWriteError> {
+    func updateTitle(task: ObsidianTask, newTitle: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .failure(.writeFailed("标题不能为空")) }
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
@@ -208,7 +244,7 @@ final class DemoObsidian: ObsidianBackend {
         return .success(tasks[i])
     }
 
-    func delete(task: ObsidianTask, includeChildren: Bool) async -> Result<Void, ObsidianWriteError> {
+    func delete(task: ObsidianTask, includeChildren: Bool, source: DiarySourceConfig) async -> Result<Void, ObsidianWriteError> {
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
         if tasks[i].childLineCount > 0 && !includeChildren {
             return .failure(.hasChildren(tasks[i].childLineCount))
@@ -217,6 +253,6 @@ final class DemoObsidian: ObsidianBackend {
         return .success(())
     }
 
-    func open(filePath: String) {}
-    func openWikiLink(_ link: WikiLink, vaultPath: String) {}
+    func open(task: ObsidianTask, source: DiarySourceConfig) {}
+    func openWikiLink(_ link: WikiLink, source: DiarySourceConfig) {}
 }

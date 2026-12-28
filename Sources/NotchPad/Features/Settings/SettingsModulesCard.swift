@@ -141,9 +141,9 @@ struct SettingsModulesCard: View {
             return L.s("\(n) 个仓库", "\(n) repos")
         case .todo:
             return tab.primaryTodoListName
-                ?? (model.config.obsidian != nil ? L.s("Obsidian 日记", "Obsidian diary") : L.s("未配置列表", "No list"))
+                ?? (model.diarySource.isObsidian ? L.s("Obsidian 日记", "Obsidian diary") : L.s("macOS 备忘录", "Apple Notes"))
         case .doing:
-            return model.config.obsidian != nil ? L.s("Obsidian 进行中", "Obsidian active") : L.s("需配置 Obsidian", "Needs Obsidian")
+            return model.diarySource.isObsidian ? L.s("Obsidian 进行中", "Obsidian active") : L.s("macOS 备忘录进行中", "Apple Notes active")
         case .pipeline:
             let n = tab.stages?.count ?? 0
             if let bound = tab.boundFile {

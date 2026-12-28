@@ -47,6 +47,7 @@ public enum TaskKeywordPalette {
         "IN-PROGRESS": .doing,
         "DONE": .done,
         "YES": .done,
+        "PAUSE": .paused,
         "PAUSED": .paused,
         "WAITING": .waiting,
         "WAIT": .waiting,
