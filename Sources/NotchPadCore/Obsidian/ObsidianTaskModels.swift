@@ -142,3 +142,13 @@ public enum ObsidianWriteError: Error, Equatable, Sendable {
         }
     }
 }
+
+public struct ObsidianMoveResult: Equatable, Sendable {
+    public let movedLineCount: Int
+    public let targetFilePath: String
+
+    public init(movedLineCount: Int, targetFilePath: String) {
+        self.movedLineCount = movedLineCount
+        self.targetFilePath = targetFilePath
+    }
+}

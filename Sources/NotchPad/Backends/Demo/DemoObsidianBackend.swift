@@ -147,11 +147,11 @@ final class DemoObsidian: ObsidianBackend {
         return .success(parsed)
     }
 
-    func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) async -> Result<Int, ObsidianWriteError> {
+    func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) async -> Result<ObsidianMoveResult, ObsidianWriteError> {
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
         let movedCount = 1 + tasks[i].childLines.count
         tasks.remove(at: i)
-        return .success(movedCount)
+        return .success(ObsidianMoveResult(movedLineCount: movedCount, targetFilePath: "/demo/2026_12_24.md"))
     }
 
     func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {

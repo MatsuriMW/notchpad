@@ -18,6 +18,7 @@ final class RemindersState: ObservableObject {
     var onMakeKey: () -> Void = {}
     var onEditingChanged: (Bool) -> Void = { _ in }
     var onBeginEdit: () -> Void = {}
+    var onItemKeyRemoved: (String) -> Void = { _ in }
     var planProvider: () -> [(name: String, color: Color, doneSince: Date)] = { [] }
 
     private let backend: TodoBackend
@@ -182,6 +183,7 @@ final class RemindersState: ObservableObject {
             editingItemID = nil
             onEditingChanged(false)
         }
+        onItemKeyRemoved(item.pinKey)
         withAnimation(.snappy) { lists[item.list]?.removeAll { $0.id == item.id } }
         Task { await backend.delete(id: item.id) }
     }
