@@ -28,38 +28,45 @@ public struct DiskSnapshotCache<T: Codable & Sendable>: Sendable {
     }
 
     public func load() -> CachedSnapshot<T>? {
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(CachedSnapshot<T>.self, from: data)
+        let url = fileURL
+        return Self.writeQueue.sync {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try? decoder.decode(CachedSnapshot<T>.self, from: data)
+        }
     }
 
     public func save(_ value: T, at date: Date = Date()) {
-        let fm = FileManager.default
-        let dir = fileURL.deletingLastPathComponent()
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(CachedSnapshot(savedAt: date, value: value)) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        let url = fileURL
+        Self.writeQueue.sync {
+            Self.writeSnapshot(value, at: date, to: url)
+        }
     }
 
     /// Writes the snapshot off the caller's thread on a shared serial utility queue.
     public func saveAsync(_ value: T, at date: Date = Date()) {
         let url = fileURL
         Self.writeQueue.async {
-            let fm = FileManager.default
-            let dir = url.deletingLastPathComponent()
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            guard let data = try? encoder.encode(CachedSnapshot(savedAt: date, value: value)) else { return }
-            try? data.write(to: url, options: .atomic)
+            Self.writeSnapshot(value, at: date, to: url)
         }
     }
 
     public func clear() {
-        try? FileManager.default.removeItem(at: fileURL)
+        let url = fileURL
+        Self.writeQueue.sync {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private static func writeSnapshot(_ value: T, at date: Date, to url: URL) {
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(CachedSnapshot(savedAt: date, value: value)) else { return }
+        try? data.write(to: url, options: .atomic)
     }
 }
 

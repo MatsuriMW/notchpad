@@ -405,6 +405,35 @@ final class InlineEntityParserTests: XCTestCase {
             ),
             "/vault/Specs/design.md"
         )
+        // Relative path traversing within vault is allowed; escaping vault or home returns nil.
+        XCTAssertEqual(
+            InlineEntityFormatter.preferredCreationPath(
+                for: "../docs/new.md",
+                contextFilePath: "/vault/日记/2026_12_29.md",
+                vaultPath: "/vault",
+                diaryFolder: "日记",
+                homeDirectory: "/Users/test"
+            ),
+            "/vault/docs/new.md"
+        )
+        XCTAssertNil(
+            InlineEntityFormatter.preferredCreationPath(
+                for: "../../outside.md",
+                contextFilePath: "/vault/日记/2026_12_29.md",
+                vaultPath: "/vault",
+                diaryFolder: "日记",
+                homeDirectory: "/Users/test"
+            )
+        )
+        XCTAssertNil(
+            InlineEntityFormatter.preferredCreationPath(
+                for: "~/../escape.md",
+                contextFilePath: "/vault/日记/2026_12_29.md",
+                vaultPath: "/vault",
+                diaryFolder: "日记",
+                homeDirectory: "/Users/test"
+            )
+        )
 
         // Plain strings without any entity trigger bytes hit the fast path consistently.
         let plain = "纯文本待办 没有路径也没有链接"

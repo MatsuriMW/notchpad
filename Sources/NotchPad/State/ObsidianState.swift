@@ -119,7 +119,7 @@ final class ObsidianState: ObservableObject {
         guard !normalized.isEmpty, (task.isCheckbox || task.keyword != normalized) else { return }
         writeNotice = nil
         Task {
-            switch await backend.setKeyword(task: task, keyword: normalized) {
+            switch await backend.setKeyword(task: task, keyword: normalized, spec: spec) {
             case .success(let updated):
                 withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
                     if let idx = tasks.firstIndex(where: { $0.id == task.id }) {

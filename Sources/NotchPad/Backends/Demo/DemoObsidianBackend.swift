@@ -172,7 +172,7 @@ final class DemoObsidian: ObsidianBackend {
         return .success(tasks[i])
     }
 
-    func setKeyword(task: ObsidianTask, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
+    func setKeyword(task: ObsidianTask, keyword: String, spec: ObsidianSpec?) async -> Result<ObsidianTask, ObsidianWriteError> {
         let normalized = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard ObsidianLineScanner.isValidKeyword(normalized) else {
             return .failure(.writeFailed("无效的任务关键词"))

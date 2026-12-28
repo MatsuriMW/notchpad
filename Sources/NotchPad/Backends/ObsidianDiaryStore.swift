@@ -516,7 +516,8 @@ final class ObsidianDiaryStore: ObsidianBackend {
             if spec.openKeywords != nil || spec.doneKeywords != nil {
                 cfg = ObsidianKeywordConfig(
                     openKeywords: cfg.openKeywords + (spec.openKeywords ?? []),
-                    doneKeywords: cfg.doneKeywords + (spec.doneKeywords ?? [])
+                    doneKeywords: cfg.doneKeywords + (spec.doneKeywords ?? []),
+                    activeKeywords: cfg.activeKeywords
                 )
             }
             return cfg
@@ -537,8 +538,8 @@ final class ObsidianDiaryStore: ObsidianBackend {
         await cache.toggleDone(task: task, restoreKeyword: restoreKeyword)
     }
 
-    func setKeyword(task: ObsidianTask, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
-        await cache.setKeyword(task: task, keyword: keyword, spec: nil)
+    func setKeyword(task: ObsidianTask, keyword: String, spec: ObsidianSpec?) async -> Result<ObsidianTask, ObsidianWriteError> {
+        await cache.setKeyword(task: task, keyword: keyword, spec: spec)
     }
 
     func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {
