@@ -9,6 +9,7 @@ struct TodoRowProgressBackground: View {
     let progress: Int?
     let isPinned: Bool
     let isHovered: Bool
+    var activeColor: Color = Theme.taskTodo
     var isHandleHovered: Bool = false
     var isDragging: Bool = false
 
@@ -16,7 +17,7 @@ struct TodoRowProgressBackground: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         if let progress {
             let clamped = TodoProgress.clamp(progress)
-            let tint = todoProgressColor(clamped)
+            let tint = todoProgressColor(clamped, activeColor: activeColor)
             let showsEdge = TodoProgress.showsEdgeIndicator(for: clamped)
             let showEdgeElement = showsEdge || isDragging
             let rowActive = isHovered || isHandleHovered || isDragging

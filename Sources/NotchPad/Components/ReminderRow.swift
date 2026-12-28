@@ -22,11 +22,15 @@ struct TodoRow<M: View>: View {
         HStack(alignment: .top, spacing: 8) {
             Button(action: toggle) {
                 ZStack {
-                    Circle().strokeBorder(item.done ? Theme.faint : accent, lineWidth: 1.3)
                     if item.done {
+                        Circle()
+                            .fill(Theme.taskDone.opacity(0.14))
+                            .overlay(Circle().strokeBorder(Theme.taskDone.opacity(0.75), lineWidth: 1.3))
                         Image(systemName: "checkmark")
                             .font(.system(size: 7, weight: .black))
-                            .foregroundStyle(Theme.dim)
+                            .foregroundStyle(Theme.taskDone)
+                    } else {
+                        Circle().strokeBorder(accent, lineWidth: 1.3)
                     }
                 }
                 .frame(width: 14, height: 14)

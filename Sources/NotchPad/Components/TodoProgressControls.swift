@@ -3,11 +3,11 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-func todoProgressColor(_ percent: Int) -> Color {
+func todoProgressColor(_ percent: Int, activeColor: Color = Theme.taskTodo) -> Color {
     switch TodoProgress.tone(for: percent) {
     case .zero: return Theme.dim
-    case .inProgress: return Theme.cyan
-    case .complete: return Theme.green
+    case .inProgress: return activeColor
+    case .complete: return Theme.taskDone
     }
 }
 
@@ -56,6 +56,7 @@ struct TodoProgressMenu: View {
 /// Minimal clickable numeric percentage label that opens a native preset/clear menu.
 struct TodoProgressBadge: View {
     let progress: Int
+    var activeColor: Color = Theme.taskTodo
     var isDragging: Bool = false
     let onSelect: (Int?) -> Void
 
@@ -63,7 +64,7 @@ struct TodoProgressBadge: View {
 
     var body: some View {
         let clamped = TodoProgress.clamp(progress)
-        let tint = todoProgressColor(clamped)
+        let tint = todoProgressColor(clamped, activeColor: activeColor)
         let highlighted = isHovered || isDragging
 
         Menu {

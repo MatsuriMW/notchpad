@@ -23,7 +23,7 @@ final class DemoObsidian: ObsidianBackend {
             ),
             ObsidianTask(
                 id: "/demo/2026_12_23.md:13", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
-                lineIndex: 13, keyword: "TODO", isCheckbox: false, isDone: false, priority: .a,
+                lineIndex: 13, keyword: "DOING", isCheckbox: false, isDone: false, priority: .a,
                 title: L.s("优化 刘海记 的编辑体验与 Outline Sidebar 双链展示", "Polish NotchPad editing and Outline Sidebar links"),
                 rawTitle: L.s("优化 [[刘海记]] 的编辑体验与 [[outline sidebar|Outline Sidebar]] 双链展示", "Polish [[NotchPad]] editing and [[outline sidebar|Outline Sidebar]] links"),
                 childLines: L.zh

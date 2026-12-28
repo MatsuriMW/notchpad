@@ -13,7 +13,7 @@ Paths are organized so directory layout expresses dependency boundaries:
   - `Policy/`: `DayRangePolicy`, `TodoPriority`, `TodoProgress`
   - `Runtime/`: `DiskSnapshotCache`, `ShellRunner`
   - `Text/`: `InlineEntityModels`, `InlineEntityParser`, `InlineEntityFormatter`
-  - `Theme/`: `ThemeColorTone`
+  - `Theme/`: `ThemeColorTone`, `TaskKeywordPalette`
   - `Window/`: `HotKeyShortcut`, `ScreenGeometrySelection`
 - **Native macOS App (`Sources/NotchPad/`)**:
   - `App/`: Entry point (`main`, `AppDelegate`), `Config`, `GlobalHotKey`, `NotchController`, and CLI `Snapshot`.
