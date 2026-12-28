@@ -1,0 +1,83 @@
+import AppKit
+import Foundation
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
+
+extension AppModel {
+    private static let allowedWebSchemes: Set<String> = [
+        "http", "https", "obsidian", "file", "mailto",
+    ]
+
+    func openWebLink(_ link: ParsedWebLink) {
+        guard !demo else { return }
+        let url: URL?
+        if let direct = URL(string: link.urlString) {
+            url = direct
+        } else if let encoded = link.urlString.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlFragmentAllowed.union(CharacterSet(charactersIn: "%"))) {
+            url = URL(string: encoded)
+        } else {
+            url = nil
+        }
+        guard let url,
+              let scheme = url.scheme?.lowercased(),
+              Self.allowedWebSchemes.contains(scheme)
+        else { return }
+        collapse()
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Lazily resolves a candidate local file path. Call only from user click actions, never from SwiftUI `body`.
+    func resolveExistingFilePath(for rawPath: String, contextFilePath: String? = nil) -> String? {
+        let candidates = InlineEntityFormatter.candidateFilePaths(
+            for: rawPath,
+            contextFilePath: contextFilePath,
+            vaultPath: config.obsidian?.resolvedVaultPath,
+            diaryFolder: config.obsidian?.resolvedDiaryFolder,
+            homeDirectory: NSHomeDirectory()
+        )
+        let fm = FileManager.default
+        return candidates.first { fm.fileExists(atPath: $0) }
+    }
+
+    func openOrCopyFilePath(_ fp: ParsedFilePath, contextFilePath: String? = nil) {
+        if !demo, let resolved = resolveExistingFilePath(for: fp.path, contextFilePath: contextFilePath) {
+            openLocalOrObsidianFile(resolved)
+            return
+        }
+        copyEntityText(
+            fp.copyableText,
+            label: L.s("未找到本地路径，已复制：\(fp.copyableText)", "Path not found locally — copied")
+        )
+    }
+
+    func openOrCopyFileName(_ fn: ParsedFileName, contextFilePath: String? = nil) {
+        if !demo, let resolved = resolveExistingFilePath(for: fn.name, contextFilePath: contextFilePath) {
+            openLocalOrObsidianFile(resolved)
+            return
+        }
+        copyEntityText(
+            fn.displayText,
+            label: L.s("已复制文件名：\(fn.displayText)", "Copied filename: \(fn.displayText)")
+        )
+    }
+
+    func revealFilePathInFinder(_ fp: ParsedFilePath, contextFilePath: String? = nil) {
+        guard !demo else { return }
+        guard let resolved = resolveExistingFilePath(for: fp.path, contextFilePath: contextFilePath) else {
+            copyEntityText(
+                fp.copyableText,
+                label: L.s("未找到本地路径，已复制：\(fp.copyableText)", "Path not found locally — copied")
+            )
+            return
+        }
+        collapse()
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: resolved)])
+    }
+
+    func copyEntityText(_ raw: String, label: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(raw, forType: .string)
+        CaptureToastHUD.shared.show(label)
+    }
+}

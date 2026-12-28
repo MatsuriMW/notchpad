@@ -174,9 +174,9 @@ struct OutlineChildrenPreview: View {
                             .fill(Theme.faint.opacity(0.7))
                             .frame(width: 3.5, height: 3.5)
                             .padding(.top, 5.5)
-                        WikiLinkText(
+                        RichEntityText(
                             text: row.text,
-                            font: .system(size: 11.5),
+                            fontSize: 11.5,
                             color: Theme.dim,
                             lineLimit: 3
                         )

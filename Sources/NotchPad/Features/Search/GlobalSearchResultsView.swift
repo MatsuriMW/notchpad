@@ -50,6 +50,7 @@ struct GlobalSearchResultsView: View {
                         sectionHeader(section)
                         ForEach(section.hits) { hit in
                             GlobalSearchHitRow(
+                                model: model,
                                 hit: hit,
                                 tabTitle: section.title,
                                 onJump: { model.jumpToSearchResult(tabIndex: hit.tabIndex) }
@@ -93,6 +94,7 @@ struct GlobalSearchResultsView: View {
 }
 
 private struct GlobalSearchHitRow: View {
+    let model: AppModel
     let hit: GlobalSearchHit
     let tabTitle: String
     let onJump: () -> Void
@@ -118,9 +120,10 @@ private struct GlobalSearchHitRow: View {
                             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(hit.badgeColor.opacity(0.14)))
                             .fixedSize()
                     }
-                    WikiLinkText(
+                    RichEntityText(
                         text: hit.title,
-                        font: .system(size: 12.5, weight: hit.isPinned ? .medium : .regular),
+                        fontSize: 12.5,
+                        weight: hit.isPinned ? .medium : .regular,
                         color: hit.isDone ? Theme.dim : Theme.text,
                         strikethrough: hit.isDone,
                         strikethroughColor: Theme.faint,
@@ -129,10 +132,27 @@ private struct GlobalSearchHitRow: View {
                 }
 
                 if let subtitle = hit.subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.faint)
-                        .lineLimit(1)
+                    let parsedSub = InlineEntityParser.parse(subtitle)
+                    if parsedSub.count == 1, case .fileName(let fn) = parsedSub[0] {
+                        PathDisplayLabel(
+                            rawPath: fn.name,
+                            fontSize: 10.5,
+                            directoryColor: Theme.faint,
+                            fileColor: Theme.dim.opacity(0.88)
+                        )
+                    } else if parsedSub.count == 1, case .filePath(let fp) = parsedSub[0] {
+                        PathDisplayLabel(
+                            rawPath: fp.path,
+                            fontSize: 10.5,
+                            directoryColor: Theme.faint,
+                            fileColor: Theme.dim.opacity(0.88)
+                        )
+                    } else {
+                        Text(subtitle)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.faint)
+                            .lineLimit(1)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -163,6 +183,7 @@ private struct GlobalSearchHitRow: View {
             if let openExternal = hit.openExternal {
                 Button(L.s("直接打开", "Open directly"), action: openExternal)
             }
+            EntityActionMenu.items(for: hit.title, model: model, allowWikiLinks: false)
         }
     }
 }

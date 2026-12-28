@@ -108,6 +108,7 @@ struct FilePipelineView: View {
                     Image(systemName: "doc.text")
                         .font(.system(size: 9.5, weight: .semibold))
                     Text(fileName)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -198,6 +199,15 @@ struct FilePipelineView: View {
                     Button(L.s("打开绑定文件", "Open bound file")) {
                         model.openLocalOrObsidianFile(filePath)
                     }
+                    EntityActionMenu.items(
+                        for: item.rawTitle,
+                        model: model,
+                        contextFilePath: filePath,
+                        allowWikiLinks: model.config.obsidian != nil,
+                        onOpenWikiLink: { link in
+                            model.obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)
+                        }
+                    )
                     Divider()
                     Button(L.s("删除", "Delete"), role: .destructive) {
                         store.delete(item, spec: spec)
@@ -242,6 +252,15 @@ struct FilePipelineView: View {
                     Button(L.s("打开绑定文件", "Open bound file")) {
                         model.openLocalOrObsidianFile(filePath)
                     }
+                    EntityActionMenu.items(
+                        for: item.rawTitle,
+                        model: model,
+                        contextFilePath: filePath,
+                        allowWikiLinks: model.config.obsidian != nil,
+                        onOpenWikiLink: { link in
+                            model.obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)
+                        }
+                    )
                     Divider()
                     Button(L.s("删除", "Delete"), role: .destructive) {
                         store.delete(item, spec: spec)
@@ -296,9 +315,9 @@ private struct FilePipelineRow<M: View>: View {
                     .padding(.top, 1)
                 } else {
                     HStack(spacing: 6) {
-                        WikiLinkText(
+                        RichEntityText(
                             text: item.rawTitle,
-                            font: .system(size: 13),
+                            fontSize: 13,
                             color: item.isDone ? Theme.dim : Theme.text,
                             strikethrough: item.isDone,
                             strikethroughColor: Theme.dim,
