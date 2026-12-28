@@ -50,6 +50,57 @@ final class TodoProgressTests: XCTestCase {
         XCTAssertEqual(TodoProgress.tone(for: 100), .complete)
     }
 
+    func testFillWidthAndEdgeIndicator() {
+        XCTAssertEqual(TodoProgress.fillWidth(for: 50, in: 0), 0.0, accuracy: 0.0001)
+        XCTAssertEqual(TodoProgress.fillWidth(for: 50, in: -200), 0.0, accuracy: 0.0001)
+        XCTAssertEqual(TodoProgress.fillWidth(for: 50, in: .nan), 0.0, accuracy: 0.0001)
+        XCTAssertEqual(TodoProgress.fillWidth(for: 50, in: .infinity), 0.0, accuracy: 0.0001)
+
+        XCTAssertEqual(TodoProgress.fillWidth(for: -10, in: 600), 0.0, accuracy: 0.0001)
+        XCTAssertEqual(TodoProgress.fillWidth(for: 0, in: 600), 0.0, accuracy: 0.0001)
+        XCTAssertFalse(TodoProgress.showsEdgeIndicator(for: -10))
+        XCTAssertFalse(TodoProgress.showsEdgeIndicator(for: 0))
+
+        XCTAssertEqual(TodoProgress.fillWidth(for: 1, in: 100), 2.0, accuracy: 0.0001)
+        XCTAssertEqual(TodoProgress.fillWidth(for: 1, in: 1.0), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(TodoProgress.fillWidth(for: 39, in: 600), 234.0, accuracy: 0.0001)
+        XCTAssertTrue(TodoProgress.showsEdgeIndicator(for: 1))
+        XCTAssertTrue(TodoProgress.showsEdgeIndicator(for: 39))
+        XCTAssertTrue(TodoProgress.showsEdgeIndicator(for: 99))
+
+        XCTAssertEqual(TodoProgress.fillWidth(for: 100, in: 600), 600.0, accuracy: 0.0001)
+        XCTAssertEqual(TodoProgress.fillWidth(for: 140, in: 600), 600.0, accuracy: 0.0001)
+        XCTAssertFalse(TodoProgress.showsEdgeIndicator(for: 100))
+        XCTAssertFalse(TodoProgress.showsEdgeIndicator(for: 140))
+
+        XCTAssertEqual(TodoProgress.fillWidth(for: 1, in: 100, minVisibleWidth: -5), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(TodoProgress.fillWidth(for: 1, in: 100, minVisibleWidth: .nan), 1.0, accuracy: 0.0001)
+    }
+
+    func testDraggedPercentAndEdgeHandleInteractivity() {
+        XCTAssertEqual(TodoProgress.draggedPercent(startPercent: 39, deltaX: 0, in: 600), 39)
+        XCTAssertEqual(TodoProgress.draggedPercent(startPercent: 39, deltaX: 60, in: 600), 49)
+        XCTAssertEqual(TodoProgress.draggedPercent(startPercent: 39, deltaX: -500, in: 600), 0)
+        XCTAssertEqual(TodoProgress.draggedPercent(startPercent: 39, deltaX: 900, in: 600), 100)
+
+        XCTAssertEqual(TodoProgress.draggedPercent(startPercent: 140, deltaX: 10, in: 0), 100)
+        XCTAssertEqual(TodoProgress.draggedPercent(startPercent: -5, deltaX: 10, in: .nan), 0)
+        XCTAssertEqual(TodoProgress.draggedPercent(startPercent: 42, deltaX: .nan, in: 600), 42)
+        XCTAssertEqual(TodoProgress.draggedPercent(startPercent: 42, deltaX: .infinity, in: 600), 42)
+        XCTAssertEqual(TodoProgress.draggedPercent(startPercent: 42, deltaX: 10, in: .infinity), 42)
+
+        XCTAssertFalse(TodoProgress.isEdgeHandleInteractive(for: 0, in: 680))
+        XCTAssertFalse(TodoProgress.isEdgeHandleInteractive(for: 100, in: 680))
+        XCTAssertFalse(TodoProgress.isEdgeHandleInteractive(for: 3, in: 680))
+        XCTAssertTrue(TodoProgress.isEdgeHandleInteractive(for: 5, in: 680))
+        XCTAssertTrue(TodoProgress.isEdgeHandleInteractive(for: 39, in: 680))
+        XCTAssertTrue(TodoProgress.isEdgeHandleInteractive(for: 99, in: 680))
+        XCTAssertFalse(TodoProgress.isEdgeHandleInteractive(for: 39, in: 0))
+        XCTAssertFalse(TodoProgress.isEdgeHandleInteractive(for: 39, in: .nan))
+        XCTAssertTrue(TodoProgress.isEdgeHandleInteractive(for: 1, in: 100, leadingProtectedWidth: -10))
+        XCTAssertTrue(TodoProgress.isEdgeHandleInteractive(for: 1, in: 100, leadingProtectedWidth: .nan))
+    }
+
     func testPercentFromFraction() {
         XCTAssertEqual(TodoProgress.percent(fromFraction: 0.0), 0)
         XCTAssertEqual(TodoProgress.percent(fromFraction: 0.3), 30)

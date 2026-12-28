@@ -56,15 +56,6 @@ extension AppModel {
                 self.pipelineFiles.endEdit(save: save, spec: self.activePipelineSpecForEditing())
             }
         }
-        todoProgress.onMakeKey = { [weak self] in self?.makeKey() }
-        todoProgress.onEditingChanged = { [weak self] active in
-            if !active { self?.interaction.finish(domain: "todoProgress") }
-        }
-        todoProgress.onBeginEdit = { [weak self] in
-            self?.interaction.begin(domain: "todoProgress") { _ in
-                self?.todoProgress.endCustomEdit()
-            }
-        }
         obsidian.onDaysChanged = { [weak self] in
             guard let self else { return }
             self.obsidian.refresh(spec: self.config.obsidian, force: true)
@@ -93,12 +84,12 @@ extension AppModel {
         reminders.endEdit(save: save)
         obsidian.endEdit(save: save, spec: config.obsidian, pins: pins)
         pipelineFiles.endEdit(save: save, spec: activePipelineSpecForEditing())
-        todoProgress.endCustomEdit()
     }
 
     func clearDrag() {
         reminders.clearDrag()
         pipelineFiles.clearDrag()
+        todoProgress.clearDrag()
     }
 
     // MARK: 全局快捷键录制与唤醒聚焦

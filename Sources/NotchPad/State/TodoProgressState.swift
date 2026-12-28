@@ -7,11 +7,9 @@ import NotchPadCore
 @MainActor
 final class TodoProgressState: ObservableObject {
     @Published private(set) var progressByKey: [String: Int] = [:]
-    @Published private(set) var editingKey: String?
+    @Published private(set) var draggingKey: String?
 
-    var onMakeKey: () -> Void = {}
-    var onEditingChanged: (Bool) -> Void = { _ in }
-    var onBeginEdit: () -> Void = {}
+    var isDragging: Bool { draggingKey != nil }
 
     private let cache: DiskSnapshotCache<[String: Int]>?
     private var dirtyPreviewKeys: Set<String> = []
@@ -91,21 +89,13 @@ final class TodoProgressState: ObservableObject {
         persist()
     }
 
-    func toggleAdjusting(for key: String) {
-        if editingKey == key {
-            endCustomEdit()
-        } else {
-            beginCustomEdit(for: key)
-        }
-    }
-
     func clear(_ key: String) {
         guard progressByKey[key] != nil else { return }
         withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
             _ = progressByKey.removeValue(forKey: key)
         }
-        if editingKey == key {
-            endCustomEdit()
+        if draggingKey == key {
+            draggingKey = nil
         }
         persist()
     }
@@ -116,29 +106,29 @@ final class TodoProgressState: ObservableObject {
             progressByKey.removeValue(forKey: oldKey)
             progressByKey[newKey] = value
         }
-        if editingKey == oldKey {
-            editingKey = newKey
+        if draggingKey == oldKey {
+            draggingKey = newKey
         }
         persist()
     }
 
-    func beginCustomEdit(for key: String) {
-        flushPendingPreview()
-        onBeginEdit()
-        onMakeKey()
-        withAnimation(.easeOut(duration: 0.14)) {
-            editingKey = key
-        }
-        onEditingChanged(true)
+    func beginDrag(for key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        draggingKey = trimmed
     }
 
-    func endCustomEdit() {
-        flushPendingPreview()
-        guard editingKey != nil else { return }
-        withAnimation(.easeOut(duration: 0.12)) {
-            editingKey = nil
+    func endDrag(for key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if draggingKey == trimmed {
+            draggingKey = nil
         }
-        onEditingChanged(false)
+        flushPendingPreview()
+    }
+
+    func clearDrag() {
+        draggingKey = nil
+        flushPendingPreview()
     }
 
     private func persist() {

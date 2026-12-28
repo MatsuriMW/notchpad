@@ -1183,6 +1183,47 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
             let frac = Double(rng.nextInt(in: -300...300)) / 100.0
             let pct = TodoProgress.percent(fromFraction: frac)
             XCTAssertTrue(TodoProgress.allowedRange.contains(pct), "Out-of-range slider percent \(pct) for \(frac) seed=\(seed) iter=\(iter)")
+
+            let p1 = rng.nextInt(in: -50...150)
+            let p2 = rng.nextInt(in: -50...150)
+            let width = Double(rng.nextInt(in: 0...1200))
+            let w1 = TodoProgress.fillWidth(for: p1, in: width)
+            let w2 = TodoProgress.fillWidth(for: p2, in: width)
+            XCTAssertTrue(w1.isFinite && w1 >= 0 && w1 <= width, "Out-of-range fillWidth \(w1) for p=\(p1) w=\(width) seed=\(seed) iter=\(iter)")
+            XCTAssertTrue(w2.isFinite && w2 >= 0 && w2 <= width, "Out-of-range fillWidth \(w2) for p=\(p2) w=\(width) seed=\(seed) iter=\(iter)")
+            if p1 <= p2 {
+                XCTAssertLessThanOrEqual(w1, w2, "Non-monotonic fillWidth for p1=\(p1) p2=\(p2) w=\(width) seed=\(seed) iter=\(iter)")
+            }
+            let clampedP1 = TodoProgress.clamp(p1)
+            XCTAssertEqual(
+                TodoProgress.showsEdgeIndicator(for: p1),
+                clampedP1 > 0 && clampedP1 < 100,
+                "Unexpected edge indicator for p=\(p1) seed=\(seed) iter=\(iter)"
+            )
+
+            let d1 = Double(rng.nextInt(in: -1500...1500))
+            let d2 = Double(rng.nextInt(in: -1500...1500))
+            let dragged1 = TodoProgress.draggedPercent(startPercent: p1, deltaX: d1, in: width)
+            let dragged2 = TodoProgress.draggedPercent(startPercent: p1, deltaX: d2, in: width)
+            XCTAssertTrue(
+                TodoProgress.allowedRange.contains(dragged1),
+                "Out-of-range draggedPercent \(dragged1) for p=\(p1) d=\(d1) w=\(width) seed=\(seed) iter=\(iter)"
+            )
+            if width > 0 && d1 <= d2 {
+                XCTAssertLessThanOrEqual(
+                    dragged1,
+                    dragged2,
+                    "Non-monotonic draggedPercent for p=\(p1) d1=\(d1) d2=\(d2) w=\(width) seed=\(seed) iter=\(iter)"
+                )
+            }
+            XCTAssertFalse(
+                TodoProgress.isEdgeHandleInteractive(for: 0, in: width),
+                "0% handle should never be interactive seed=\(seed) iter=\(iter)"
+            )
+            XCTAssertFalse(
+                TodoProgress.isEdgeHandleInteractive(for: 100, in: width),
+                "100% handle should never be interactive seed=\(seed) iter=\(iter)"
+            )
         }
     }
 }
