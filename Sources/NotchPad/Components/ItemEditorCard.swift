@@ -21,6 +21,7 @@ struct ItemEditorCard: View {
     var onSetPriority: ((TaskPriority?) -> Void)? = nil
     var onOpenSource: (() -> Void)? = nil
     var onOpenWikiLink: ((WikiLink) -> Void)? = nil
+    var contextFilePath: String? = nil
 
     @FocusState private var focused: Bool
     @State private var fieldID = UUID()
@@ -30,8 +31,8 @@ struct ItemEditorCard: View {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var links: [WikiLink] {
-        WikiLinkParser.extractLinks(from: draft)
+    private var entities: [InlineActionEntity] {
+        InlineEntityParser.extractActions(from: draft)
     }
 
     var body: some View {
@@ -145,31 +146,12 @@ struct ItemEditorCard: View {
                 model.unregisterCommandReturn(id: fieldID)
             }
 
-            // 实时双链预览条
-            if !links.isEmpty {
+            // 实时实体芯片条（双链 / 链接 / 路径 / 文件名）
+            if !entities.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 5) {
-                        ForEach(links, id: \.self) { link in
-                            Button { onOpenWikiLink?(link) } label: {
-                                HStack(spacing: 3.5) {
-                                    Image(systemName: "link")
-                                        .font(.system(size: 8.5, weight: .bold))
-                                    Text(link.displayText)
-                                        .lineLimit(1)
-                                }
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(Theme.violet)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2.5)
-                                .background(Capsule().fill(Theme.violet.opacity(0.16)))
-                                .overlay(Capsule().strokeBorder(Theme.violet.opacity(0.3), lineWidth: 0.7))
-                                .contentShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(onOpenWikiLink == nil)
-                            .help(isObsidian
-                                ? L.s("在 Obsidian 中打开「\(link.obsidianTarget)」", "Open “\(link.obsidianTarget)” in Obsidian")
-                                : link.raw)
+                        ForEach(entities, id: \.self) { entity in
+                            entityChip(entity)
                         }
                     }
                 }
@@ -260,5 +242,93 @@ struct ItemEditorCard: View {
                         .strokeBorder(accent.opacity(0.28), lineWidth: 1)
                 )
         )
+    }
+
+    @ViewBuilder
+    private func entityChip(_ entity: InlineActionEntity) -> some View {
+        switch entity {
+        case .wikiLink(let link):
+            Button { onOpenWikiLink?(link) } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "link")
+                        .font(.system(size: 8.5, weight: .bold))
+                    Text(link.displayText)
+                        .lineLimit(1)
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Theme.violet)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(Theme.violet.opacity(0.16)))
+                .overlay(Capsule().strokeBorder(Theme.violet.opacity(0.3), lineWidth: 0.7))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(onOpenWikiLink == nil)
+            .help(isObsidian
+                ? L.s("在 Obsidian 中打开「\(link.obsidianTarget)」", "Open “\(link.obsidianTarget)” in Obsidian")
+                : link.raw)
+
+        case .webLink(let web):
+            let compact = InlineEntityFormatter.formatWebLink(web, maxLength: 30).displayText
+            Button { model.openWebLink(web) } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 8.5, weight: .semibold))
+                    Text(compact)
+                        .lineLimit(1)
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Theme.cyan)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(Theme.cyan.opacity(0.14)))
+                .overlay(Capsule().strokeBorder(Theme.cyan.opacity(0.28), lineWidth: 0.7))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(web.urlString)
+
+        case .filePath(let fp):
+            let parts = InlineEntityFormatter.formatFilePath(fp, maxDirectoryLength: 18)
+            Button { model.openOrCopyFilePath(fp, contextFilePath: contextFilePath) } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: fp.isDirectory ? "folder" : "doc.text")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(Theme.dim)
+                    Text(parts.fullCompactText)
+                        .lineLimit(1)
+                }
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(Theme.text.opacity(0.86))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(Theme.field))
+                .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.7))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(fp.raw)
+
+        case .fileName(let fn):
+            Button { model.openOrCopyFileName(fn, contextFilePath: contextFilePath) } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "doc")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(Theme.dim)
+                    Text(fn.displayText)
+                        .lineLimit(1)
+                }
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(Theme.text.opacity(0.86))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(Theme.field))
+                .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.7))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(fn.raw)
+        }
     }
 }

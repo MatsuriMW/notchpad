@@ -67,8 +67,11 @@ struct UnifiedTodoRow: View {
         entry.obsidianTask?.childLineCount ?? 0
     }
 
-    private var wikiLinks: [WikiLink] {
-        WikiLinkParser.extractLinks(from: entry.richTitle)
+    private var entitySourceText: String {
+        guard let task = entry.obsidianTask, !task.childLines.isEmpty else {
+            return entry.richTitle
+        }
+        return ([entry.richTitle] + task.childLines).joined(separator: "\n")
     }
 
     var body: some View {
@@ -92,7 +95,8 @@ struct UnifiedTodoRow: View {
                     onTogglePin: onTogglePin,
                     onSetPriority: onSetPriority,
                     onOpenSource: onOpenSource,
-                    onOpenWikiLink: onOpenWikiLink
+                    onOpenWikiLink: onOpenWikiLink,
+                    contextFilePath: task.filePath
                 )
             } else if isEditingReminder, case .reminder(let item) = entry {
                 ItemEditorCard(
@@ -197,9 +201,10 @@ struct UnifiedTodoRow: View {
                     .padding(.top, 2)
             }
 
-            WikiLinkText(
+            RichEntityText(
                 text: entry.richTitle,
-                font: .system(size: 13, weight: isPinned ? .medium : .regular),
+                fontSize: 13,
+                weight: isPinned ? .medium : .regular,
                 color: Theme.text,
                 lineLimit: 2
             )
@@ -267,14 +272,13 @@ struct UnifiedTodoRow: View {
         if let onOpenSource {
             Button(L.s("在 Obsidian 中打开", "Open in Obsidian"), action: onOpenSource)
         }
-        if entryIsObsidian && !wikiLinks.isEmpty {
-            Divider()
-            ForEach(wikiLinks, id: \.self) { link in
-                Button(L.s("打开双链「\(link.displayText)」", "Open link “\(link.displayText)”")) {
-                    onOpenWikiLink(link)
-                }
-            }
-        }
+        EntityActionMenu.items(
+            for: entitySourceText,
+            model: model,
+            contextFilePath: entry.obsidianTask?.filePath,
+            allowWikiLinks: entryIsObsidian,
+            onOpenWikiLink: onOpenWikiLink
+        )
         Divider()
         Button(L.s("删除", "Delete"), role: .destructive) { requestDelete() }
     }

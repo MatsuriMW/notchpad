@@ -229,8 +229,11 @@ struct DoneItemRow: View {
         return 0
     }
 
-    private var wikiLinks: [WikiLink] {
-        WikiLinkParser.extractLinks(from: entry.richTitle)
+    private var entitySourceText: String {
+        guard !childLines.isEmpty else {
+            return entry.richTitle
+        }
+        return ([entry.richTitle] + childLines).joined(separator: "\n")
     }
 
     var body: some View {
@@ -252,7 +255,8 @@ struct DoneItemRow: View {
                         obsidian.delete(task, includeChildren: includeChildren, spec: model.config.obsidian, pins: model.pins)
                     },
                     onOpenSource: onOpen,
-                    onOpenWikiLink: onOpenWikiLink
+                    onOpenWikiLink: onOpenWikiLink,
+                    contextFilePath: task.filePath
                 )
             } else if isEditingReminder, case .reminder(let item, let sourceLabel, let color) = entry {
                 ItemEditorCard(
@@ -286,9 +290,9 @@ struct DoneItemRow: View {
                         .buttonStyle(.plain)
                         .help(L.s("点一下恢复为未完成", "Click to undo"))
 
-                        WikiLinkText(
+                        RichEntityText(
                             text: entry.richTitle,
-                            font: .system(size: 13),
+                            fontSize: 13,
                             color: Theme.dim,
                             strikethrough: true,
                             strikethroughColor: Theme.faint,
@@ -363,14 +367,16 @@ struct DoneItemRow: View {
         if let onOpen {
             Button(L.s("在 Obsidian 中打开", "Open in Obsidian"), action: onOpen)
         }
-        if let onOpenWikiLink, !wikiLinks.isEmpty {
-            Divider()
-            ForEach(wikiLinks, id: \.self) { link in
-                Button(L.s("打开双链「\(link.displayText)」", "Open link “\(link.displayText)”")) {
-                    onOpenWikiLink(link)
-                }
-            }
-        }
+        EntityActionMenu.items(
+            for: entitySourceText,
+            model: model,
+            contextFilePath: {
+                if case .obsidian(let task) = entry { return task.filePath }
+                return nil
+            }(),
+            allowWikiLinks: onOpenWikiLink != nil,
+            onOpenWikiLink: onOpenWikiLink
+        )
         Divider()
         Button(L.s("删除", "Delete"), role: .destructive) { requestDelete() }
     }

@@ -104,9 +104,9 @@ struct PinnedCell: View {
                     .lineLimit(1)
                     .frame(width: L.zh ? 24 : 50, alignment: .leading)
             }
-            WikiLinkText(
+            RichEntityText(
                 text: item.text,
-                font: .system(size: 12),
+                fontSize: 12,
                 color: item.done ? Theme.faint : Theme.text.opacity(0.88),
                 strikethrough: item.done,
                 strikethroughColor: Theme.faint,

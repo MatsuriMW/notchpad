@@ -44,9 +44,9 @@ struct TodoRow<M: View>: View {
                 )
                 .padding(.top, 1)
             } else {
-                WikiLinkText(
+                RichEntityText(
                     text: item.title,
-                    font: .system(size: 13),
+                    fontSize: 13,
                     color: item.done ? Theme.dim : Theme.text,
                     strikethrough: item.done,
                     strikethroughColor: Theme.dim,
