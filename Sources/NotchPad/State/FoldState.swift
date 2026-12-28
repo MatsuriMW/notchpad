@@ -14,6 +14,7 @@ enum FoldDomain: String, CaseIterable {
 final class FoldState: ObservableObject {
     @Published private var collapsed: [FoldDomain: Set<String>] = [:]
     @Published var expandedTaskChildren: Set<String> = []
+    @Published var expandedOutlineNodes: Set<String> = []
     @Published var pinnedCardCollapsed: Bool = false {
         didSet { persistBool(pinnedCardCollapsed, key: "fold.pinnedCardCollapsed") }
     }
@@ -85,6 +86,19 @@ final class FoldState: ObservableObject {
             expandedTaskChildren.remove(key)
         } else {
             expandedTaskChildren.insert(key)
+        }
+    }
+
+    func isOutlineNodeExpanded(taskKey: String, nodeID: String) -> Bool {
+        expandedOutlineNodes.contains("\(taskKey)#\(nodeID)")
+    }
+
+    func toggleOutlineNode(taskKey: String, nodeID: String) {
+        let composite = "\(taskKey)#\(nodeID)"
+        if expandedOutlineNodes.contains(composite) {
+            expandedOutlineNodes.remove(composite)
+        } else {
+            expandedOutlineNodes.insert(composite)
         }
     }
 

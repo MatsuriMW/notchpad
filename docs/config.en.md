@@ -22,7 +22,8 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 
 - `language` (optional): UI language, `"zh"` or `"en"`. Follows the system when absent. You can also switch it in Settings or under **⋯ › Language**, which relaunches the app.
 - `hotkey` (optional): Global wake/collapse shortcut, defaults to **`"option+shift+n"`** (`⌥⇧N`) and can be recorded in Settings; set to `""`, `"off"`, or `"none"` to disable it. Summoning via the global shortcut automatically closes Settings, switches to the enabled `todo` tab, and focuses its input bar (hovering the notch keeps the last tab without stealing focus).
-- `obsidian` (optional): Obsidian daily note task settings used by `todo` and `done` tabs.
+- `obsidian` (optional): Obsidian daily note task settings used by `todo`, `doing`, and `done` tabs. When omitted, NotchPad automatically binds to daily outline notes in Apple Notes (see `notesDiary` below).
+- `notesDiary` (optional): Apple Notes daily outline folder settings used when `obsidian` is unconfigured.
 - `tabs`: tabs from left to right, up to **8** (at least **1** remains enabled; reorder and toggle them in Settings).
 - `panel` (optional): size of the open panel. Built-in presets are `"size": "small"` (**`620 × 380`**) and `"size": "large"` (**`740 × 460`**, default). Toggle directly from the top-right header button or under **Settings › General** (saved back to `config.json`). Manual `width` / `height` overrides remain supported (switching to a preset via the header button or Settings clears them).
 
@@ -40,13 +41,25 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 | `doneKeywords` | none | Extra task keywords treated as done |
 | `readLogseqTasksConfig` | `true` | Automatically merge keywords from `.obsidian/plugins/logseq-style-tasks/data.json` |
 
-> Files are cached and parsed incrementally by modification time (`mtime`), with no busy background polling. Entries marked with `🤖` (and their child lines) and `<!-- ad-turn:` markers are automatically excluded.
+> Files are cached and parsed incrementally by modification time (`mtime`) and file size, with live filesystem watching on the diary folder and today's note. `Todo` and `Done` exclude `🤖` AI records, while `Doing` tracks live Agent Deck `🤖` records (`DOING`/`PAUSED`/`TOREVIEW`/`NEEDOK`/`DELEGATED`, etc.) with collapsible nested turn blocks.
+
+## Apple Notes daily outlines `notesDiary` (automatic fallback)
+
+When `obsidian` is omitted, NotchPad automatically binds to Apple Notes (preferring iCloud) using one Markdown-style outline note per logical day inside a dedicated folder (e.g. `NotchPad / 2026-12-29`), supporting `Todo`, `Doing`, `Done`, multi-line outline folding, Today/Tomorrow capture, and status transitions.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `folder` | `"NotchPad"` | Apple Notes folder name (editable in Settings) |
+| `dateFormat` | `"YYYY-MM-DD"` | Daily note title date pattern (`YYYY` / `MM` / `DD`) |
+| `days` | `1` | Default lookback window in days (`1–90`) |
+| `dayPresets` | `[1, 3, 7]` | Quick switcher buttons shown in the panel |
+| `dayStart` | `"00:00"` | Custom logical day-cut time (`HH:MM`, applies to `todo`, `doing`, `done`; `calendar` always uses natural days) |
 
 ## Fields every tab has
 
 | Field | Required | Meaning |
 |---|---|---|
-| `type` | ✓ | `todo`, `calendar`, `github`, `done`, `pipeline`, `sections`, or `jots` |
+| `type` | ✓ | `todo`, `doing`, `calendar`, `github`, `done`, `pipeline`, `sections`, or `jots` |
 | `title` | ✓ | Shown on the tab — keep it short |
 | `enabled` | | Defaults to `true`. Turning a tab off in Settings writes `false` |
 | `color` | | Accent color, e.g. `"#68C28E"`. Defaults to the built-in muted matte palette (legacy neon hexes are softened automatically) |
@@ -54,7 +67,11 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 
 ## Unified Todo `todo`
 
-Merges non-AI tasks from your last N days of Obsidian daily notes with Apple Reminders. Local pins live in `~/Library/Application Support/NotchPad/pinned-todos.json`, and `A / B / C` priority maps both ways between Obsidian `[#A/#B/#C]` and Reminders priority `1 / 5 / 9`. Items sort **Pinned → A → B → C → Normal**.
+Merges open non-active tasks from your last N days of Obsidian daily notes (or Apple Notes when Obsidian is unset) with Apple Reminders. `DOING` / `PAUSE` / `PAUSED` items live strictly in `doing` and are excluded from `todo`. Local pins live in `~/Library/Application Support/NotchPad/pinned-todos.json`, and `A / B / C` priority maps both ways between `[#A/#B/#C]` and Reminders priority `1 / 5 / 9`. Items sort **Pinned → A → B → C → Normal**.
+
+## Active & Paused `doing`
+
+Shows manual `DOING`, `NOW`, `IN-PROGRESS`, `PAUSE`, `PAUSED` (plus Logseq `additionalActiveKeywords`) tasks and tracks active Agent Deck `🤖` records (`TOREVIEW`, `NEEDOK`, `DELEGATED`, `HITLIMIT`, `ERRORED`, etc.) with collapsible nested turn logs. Falls back automatically to Apple Notes daily notes when Obsidian is unset.
 
 The input field supports dual-channel capture: `⏎` appends to today's Obsidian daily note; `⌘⏎` saves to Apple Reminders.
 

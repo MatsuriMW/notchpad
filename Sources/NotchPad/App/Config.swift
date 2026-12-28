@@ -16,13 +16,25 @@ struct AppConfig: Codable, Equatable {
     var panel: PanelSpec?
     /// Obsidian 日记任务抓取配置
     var obsidian: ObsidianSpec?
+    /// 未配置 Obsidian 时绑定的 macOS 备忘录按天笔记配置
+    var notesDiary: AppleNotesDiarySpec?
 
     var resolvedHotKey: HotKeyShortcut.ConfigResolution {
         HotKeyShortcut.resolveConfig(hotkey)
     }
 
+    var diarySource: DiarySourceConfig {
+        if let obsidian {
+            return .obsidian(obsidian)
+        }
+        return .appleNotes(notesDiary ?? AppleNotesDiarySpec())
+    }
+
     var diaryDayBoundary: DayBoundary {
-        obsidian?.resolvedDayBoundary ?? .midnight
+        switch diarySource {
+        case .obsidian(let spec): return spec.resolvedDayBoundary
+        case .appleNotes(let spec): return spec.resolvedDayBoundary
+        }
     }
 
     var visibleTabs: [TabSpec] {
@@ -32,13 +44,89 @@ struct AppConfig: Codable, Equatable {
     }
 }
 
+enum DiarySourceConfig: Equatable, Sendable {
+    case obsidian(ObsidianSpec)
+    case appleNotes(AppleNotesDiarySpec)
+
+    var isObsidian: Bool {
+        if case .obsidian = self { return true }
+        return false
+    }
+
+    var obsidianSpec: ObsidianSpec? {
+        if case .obsidian(let spec) = self { return spec }
+        return nil
+    }
+
+    var notesSpec: AppleNotesDiarySpec? {
+        if case .appleNotes(let spec) = self { return spec }
+        return nil
+    }
+
+    var resolvedDays: Int {
+        switch self {
+        case .obsidian(let spec): return spec.resolvedDays
+        case .appleNotes(let spec): return spec.resolvedDays
+        }
+    }
+
+    var resolvedDayPresets: [Int] {
+        switch self {
+        case .obsidian(let spec): return spec.resolvedDayPresets
+        case .appleNotes(let spec): return spec.resolvedDayPresets
+        }
+    }
+
+    var resolvedDayBoundary: DayBoundary {
+        switch self {
+        case .obsidian(let spec): return spec.resolvedDayBoundary
+        case .appleNotes(let spec): return spec.resolvedDayBoundary
+        }
+    }
+
+    var resolvedDateFormat: String {
+        switch self {
+        case .obsidian(let spec): return spec.resolvedDateFormat
+        case .appleNotes(let spec): return spec.resolvedDateFormat
+        }
+    }
+}
+
+struct AppleNotesDiarySpec: Codable, Equatable, Sendable {
+    /// Apple 备忘录文件夹名（默认 "NotchPad"，避免切换中英语言拆出两套文件夹）
+    var folder: String?
+    /// 按天笔记标题日期格式，默认 "YYYY-MM-DD"
+    var dateFormat: String?
+    /// 默认抓取最近几天，默认 1（仅今天）
+    var days: Int?
+    /// 面板上可快速切换的天数档位，默认 [1, 3, 7]
+    var dayPresets: [Int]?
+    /// 自定义日记日切时间（如 "07:00"）；省略或 "00:00" 表示自然日
+    var dayStart: String?
+
+    var resolvedFolder: String {
+        let trimmed = folder?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "NotchPad" : trimmed
+    }
+    var resolvedDateFormat: String {
+        let trimmed = dateFormat?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "YYYY-MM-DD" : trimmed
+    }
+    var resolvedDays: Int { DayRangePolicy.diary.clamp(days ?? 1) }
+    var resolvedDayPresets: [Int] { DayRangePolicy.diary.normalizePresets(dayPresets) }
+    var resolvedDayBoundary: DayBoundary {
+        guard let dayStart else { return .midnight }
+        return DayBoundary(timeString: dayStart) ?? .midnight
+    }
+}
+
 struct PanelSpec: Codable, Equatable {
     var size: PanelSizePreset?
     var width: Double?
     var height: Double?
 }
 
-struct ObsidianSpec: Codable, Equatable {
+struct ObsidianSpec: Codable, Equatable, Sendable {
     /// Vault 根目录，支持 ~
     var vault: String
     /// 日记目录（相对于 vault），默认 "日记"

@@ -6,7 +6,7 @@ import NotchPadCore
 struct UnifiedTodoRow: View {
     let model: AppModel
     let entry: UnifiedTodoItem
-    @ObservedObject var obsidian: ObsidianState
+    @ObservedObject var obsidian: DiaryTaskState
     @ObservedObject var reminders: RemindersState
     let pins: PinState
     let todoProgress: TodoProgressState
@@ -56,7 +56,8 @@ struct UnifiedTodoRow: View {
     private var sourceLabel: String {
         switch entry {
         case .obsidian(let t):
-            return showObsidianDay ? "\(L.s("日记", "Diary")) · \(Fmt.dayLabel(t.day, boundary: model.diaryDayBoundary))" : L.s("日记", "Diary")
+            let base = t.origin.badgeLabel
+            return showObsidianDay ? "\(base) · \(Fmt.dayLabel(t.day, boundary: model.diaryDayBoundary))" : base
         case .reminder:
             return L.s("提醒", "Reminder")
         }
@@ -64,9 +65,21 @@ struct UnifiedTodoRow: View {
 
     private var sourceColor: Color {
         switch entry {
-        case .obsidian: return Theme.cyan
+        case .obsidian(let t): return t.origin.badgeColor
         case .reminder: return accent
         }
+    }
+
+    private var isAppleNotesEntry: Bool {
+        entry.obsidianTask?.origin == .appleNotes
+    }
+
+    private var isAgentEntry: Bool {
+        entry.obsidianTask?.isAgentRecord == true
+    }
+
+    private var openSourceHelpText: String {
+        entry.obsidianTask?.origin.openInAppLabel ?? DiaryTaskOrigin.obsidian.openInAppLabel
     }
 
     private var childLineCount: Int {
@@ -85,24 +98,24 @@ struct UnifiedTodoRow: View {
             if isEditingObsidian, case .obsidian(let task) = entry {
                 ItemEditorCard(
                     model: model,
-                    sourceLabel: "\(L.s("日记", "Diary")) · \(task.fileName)",
-                    sourceColor: Theme.cyan,
-                    accent: Theme.cyan,
-                    isObsidian: true,
+                    sourceLabel: "\(task.origin.badgeLabel) · \(task.fileName)",
+                    sourceColor: sourceColor,
+                    accent: sourceColor,
+                    source: task.origin == .appleNotes ? .appleNotes : .obsidian,
                     childLineCount: task.childLineCount,
                     isPinned: isPinned,
                     priority: task.priority,
                     draft: $obsidian.editDraft,
-                    onSave: { obsidian.endEdit(save: true, spec: model.config.obsidian, pins: pins) },
-                    onCancel: { obsidian.endEdit(save: false, spec: model.config.obsidian, pins: pins) },
+                    onSave: { obsidian.endEdit(save: true, source: model.diarySource, pins: pins) },
+                    onCancel: { obsidian.endEdit(save: false, source: model.diarySource, pins: pins) },
                     onDelete: { includeChildren in
                         onDelete(includeChildren, nil)
                     },
                     onTogglePin: onTogglePin,
                     onSetPriority: onSetPriority,
                     onOpenSource: onOpenSource,
-                    onOpenWikiLink: onOpenWikiLink,
-                    contextFilePath: task.filePath
+                    onOpenWikiLink: task.origin == .obsidian ? onOpenWikiLink : nil,
+                    contextFilePath: task.origin == .obsidian ? task.filePath : nil
                 )
             } else if isEditingReminder, case .reminder(let item) = entry {
                 ItemEditorCard(
@@ -110,7 +123,7 @@ struct UnifiedTodoRow: View {
                     sourceLabel: "\(L.s("提醒", "Reminder")) · \(item.list)",
                     sourceColor: accent,
                     accent: accent,
-                    isObsidian: false,
+                    source: .reminder,
                     childLineCount: 0,
                     isPinned: isPinned,
                     priority: item.priority,
@@ -137,7 +150,16 @@ struct UnifiedTodoRow: View {
                     VStack(alignment: .leading, spacing: 5) {
                         rowBody
                         if childrenExpanded {
-                            OutlineChildrenPreview(childLines: childLines, leadingPadding: 28)
+                            OutlineTreeView(
+                                taskKey: entry.pinKey,
+                                rawChildLines: childLines,
+                                fold: fold,
+                                model: model,
+                                contextFilePath: isAppleNotesEntry ? nil : entry.obsidianTask?.filePath,
+                                allowWikiLinks: !isAppleNotesEntry && entryIsObsidian,
+                                leadingPadding: 28,
+                                onOpenWikiLink: onOpenWikiLink
+                            )
                         }
                         if let count = pendingDeleteChildCount {
                             ChildDeleteConfirmBar(
@@ -170,7 +192,7 @@ struct UnifiedTodoRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(entryIsObsidian ? L.s("写回日记：标记 DONE", "Mark DONE in diary") : L.s("标记完成", "Mark done"))
+            .help(entry.obsidianTask?.origin.markDoneHelpLabel ?? L.s("标记完成", "Mark done"))
 
             if isPinned {
                 Button(action: onTogglePin) {
@@ -200,7 +222,7 @@ struct UnifiedTodoRow: View {
             }
 
             if case .obsidian(let t) = entry, !t.isCheckbox && t.keyword != "TODO" {
-                let isActive = t.isActive(using: obsidian.keywordConfig)
+                let isInDoing = t.isInDoingLane(using: obsidian.keywordConfig)
                 let badge = Text(t.keyword)
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .foregroundStyle(statusColor)
@@ -208,13 +230,20 @@ struct UnifiedTodoRow: View {
                     .padding(.vertical, 1)
                     .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(statusColor.opacity(0.14)))
                     .padding(.top, 2)
-                if isActive, let onSetKeyword {
+                if isInDoing, t.canMoveToTodoLane(using: obsidian.keywordConfig), let onSetKeyword {
                     Button { onSetKeyword("TODO") } label: { badge }
                         .buttonStyle(.plain)
                         .help(L.s("点一下移回 TODO", "Click to move back to TODO"))
                 } else {
                     badge
                 }
+            }
+
+            if isAgentEntry {
+                Text("🤖")
+                    .font(.system(size: 10))
+                    .padding(.top, 2)
+                    .help(L.s("Agent Deck 自动追踪记录", "Tracked by Agent Deck"))
             }
 
             RichEntityText(
@@ -227,8 +256,26 @@ struct UnifiedTodoRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 1)
             .contentShape(Rectangle())
-            .onTapGesture(perform: onBeginEdit)
-            .help(L.s("点击编辑条目", "Click to edit"))
+            .onTapGesture {
+                if isAgentEntry && childLineCount > 0 {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        fold.toggleChildren(entry.pinKey)
+                    }
+                } else {
+                    onBeginEdit()
+                }
+            }
+            .help(isAgentEntry && childLineCount > 0
+                ? L.s("点击展开/收起轮次与子项", "Click to expand/collapse turns & sub-items")
+                : L.s("点击编辑条目", "Click to edit"))
+
+            if let range = entry.obsidianTask?.timeRangeText, !range.isEmpty {
+                Text(range)
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.faint)
+                    .padding(.top, 2.5)
+            }
 
             TodoRowProgressBadgeSlot(
                 pinKey: entry.pinKey,
@@ -252,12 +299,12 @@ struct UnifiedTodoRow: View {
                 Button(action: onOpenSource) {
                     Image(systemName: "arrow.up.right")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Theme.cyan.opacity(0.85))
+                        .foregroundStyle(sourceColor.opacity(0.85))
                         .frame(width: 18, height: 18)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
+                .help(openSourceHelpText)
             }
 
             Text(sourceLabel)
@@ -295,24 +342,32 @@ struct UnifiedTodoRow: View {
         }
         Divider()
         if case .obsidian(let task) = entry, let onSetKeyword {
-            if task.isActive(using: obsidian.keywordConfig) {
-                Button(L.s("移回 TODO", "Move back to TODO")) { onSetKeyword("TODO") }
-            } else {
-                Button(L.s("设为 DOING（开始进行）", "Mark as DOING")) { onSetKeyword("DOING") }
+            Menu(L.s("状态", "Status")) {
+                if task.canMoveToTodoLane(using: obsidian.keywordConfig) {
+                    Button(L.s("移回 TODO", "Move to TODO")) { onSetKeyword("TODO") }
+                }
+                if !task.isActive(using: obsidian.keywordConfig) {
+                    Button(L.s("设为 DOING（进行中）", "Mark as DOING")) { onSetKeyword("DOING") }
+                }
+                if !task.isPaused() {
+                    Button(L.s("设为 PAUSED（已暂停）", "Mark as PAUSED")) { onSetKeyword("PAUSED") }
+                }
+                Divider()
+                Button(L.s("标记 DONE（已完成）", "Mark as DONE")) { onToggleDone() }
             }
         }
         Button(L.s("编辑", "Edit"), action: onBeginEdit)
         if let onMoveToTomorrow {
-            Button(L.s("移到明天日记", "Move to Tomorrow's Diary"), action: onMoveToTomorrow)
+            Button(entry.obsidianTask?.origin.moveToTomorrowMenuLabel ?? DiaryTaskOrigin.obsidian.moveToTomorrowMenuLabel, action: onMoveToTomorrow)
         }
         if let onOpenSource {
-            Button(L.s("在 Obsidian 中打开", "Open in Obsidian"), action: onOpenSource)
+            Button(openSourceHelpText, action: onOpenSource)
         }
         EntityActionMenu.items(
             for: entitySourceText,
             model: model,
-            contextFilePath: entry.obsidianTask?.filePath,
-            allowWikiLinks: entryIsObsidian,
+            contextFilePath: isAppleNotesEntry ? nil : entry.obsidianTask?.filePath,
+            allowWikiLinks: entryIsObsidian && !isAppleNotesEntry,
             onOpenWikiLink: onOpenWikiLink
         )
         Divider()

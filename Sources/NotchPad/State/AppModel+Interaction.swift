@@ -27,6 +27,8 @@ extension AppModel {
             self?.pins.unpin(key)
             self?.todoProgress.clear(key)
         }
+        obsidian.isPanelExpanded = { [weak self] in self?.expanded ?? false }
+        obsidian.sourceProvider = { [weak self] in self?.diarySource ?? .appleNotes(AppleNotesDiarySpec()) }
         obsidian.onMakeKey = { [weak self] in self?.makeKey() }
         obsidian.onEditingChanged = { [weak self] active in
             if !active { self?.interaction.finish(domain: "obsidian") }
@@ -34,7 +36,7 @@ extension AppModel {
         obsidian.onBeginEdit = { [weak self] in
             self?.interaction.begin(domain: "obsidian") { save in
                 guard let self else { return }
-                self.obsidian.endEdit(save: save, spec: self.config.obsidian, pins: self.pins)
+                self.obsidian.endEdit(save: save, source: self.diarySource, pins: self.pins)
             }
         }
         obsidian.onTaskKeyRenamed = { [weak self] oldKey, newKey in
@@ -58,7 +60,7 @@ extension AppModel {
         }
         obsidian.onDaysChanged = { [weak self] in
             guard let self else { return }
-            self.obsidian.refresh(spec: self.config.obsidian, force: true)
+            self.obsidian.refresh(source: self.diarySource, force: true)
             Task { await self.reminders.reload() }
         }
     }
@@ -82,7 +84,7 @@ extension AppModel {
     func endEdit(save: Bool) {
         interaction.endActive(save: save)
         reminders.endEdit(save: save)
-        obsidian.endEdit(save: save, spec: config.obsidian, pins: pins)
+        obsidian.endEdit(save: save, source: diarySource, pins: pins)
         pipelineFiles.endEdit(save: save, spec: activePipelineSpecForEditing())
     }
 

@@ -59,7 +59,8 @@ public enum ObsidianTaskParser {
         filePath: String,
         day: Date,
         dayKey: String,
-        keywords: ObsidianKeywordConfig = .default
+        keywords: ObsidianKeywordConfig = .default,
+        origin: DiaryTaskOrigin = .obsidian
     ) -> [ObsidianTask] {
         let fileName = (filePath as NSString).lastPathComponent
         let openSet = keywords.openSet
@@ -156,12 +157,13 @@ public enum ObsidianTaskParser {
                     childLines: childLines,
                     timePrefix: timePrefix,
                     effectiveTimePrefix: validTimePrefix ?? lastManualTimePrefix,
+                    origin: origin,
                     rawLine: rawLine
                 ))
                 continue
             }
 
-            // 2. Logseq-style keyword: - TODO ..., - TOREVIEW ..., - DONE ...
+            // 2. Logseq-style keyword: - TODO ..., - DOING 🤖 ..., - PAUSED 02:49-04:09 ...
             guard let kwMatch = matchKeyword(rest) else {
                 if rest.trimmingCharacters(in: .whitespaces).hasPrefix("🤖") {
                     aiParentIndent = indent
@@ -188,19 +190,32 @@ public enum ObsidianTaskParser {
                 priority = pMatch.priority
                 afterKw = pMatch.remainder.trimmingCharacters(in: .whitespaces)
             }
-            if afterKw.hasPrefix("🤖") {
+            var isAgentRecord = false
+            if let agentPrefix = ObsidianLineScanner.stripLeadingAgentMarker(afterKw) {
+                isAgentRecord = true
+                afterKw = agentPrefix.remainder
                 aiParentIndent = indent
-                continue
             }
-            if let validTimePrefix {
+            var timeRangeText: String?
+            var rangeLatestTime: String?
+            if let rangeMatch = ObsidianLineScanner.matchInlineTimeRange(afterKw) {
+                timeRangeText = rangeMatch.rangeText
+                rangeLatestTime = rangeMatch.latestTime
+                afterKw = rangeMatch.remainder.trimmingCharacters(in: .whitespaces)
+            }
+            if !isAgentRecord, let validTimePrefix {
                 lastManualTimePrefix = validTimePrefix
             }
 
-            let editableTitle = cleanEditableTitle(afterKw)
+            var editableTitle = cleanEditableTitle(afterKw)
+            if isAgentRecord {
+                editableTitle = ObsidianLineScanner.stripOuterBold(editableTitle)
+            }
             let cleanTitle = MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: editableTitle)
             guard !cleanTitle.isEmpty else { continue }
             let id = "\(filePath):\(index)"
             let childLines = MarkdownLinePrimitives.extractChildLines(in: lines, parentIndex: index)
+            let effectiveTime = rangeLatestTime ?? validTimePrefix ?? (isAgentRecord ? nil : lastManualTimePrefix)
             results.append(ObsidianTask(
                 id: id,
                 filePath: filePath,
@@ -217,7 +232,10 @@ public enum ObsidianTaskParser {
                 childLineCount: childLines.count,
                 childLines: childLines,
                 timePrefix: timePrefix,
-                effectiveTimePrefix: validTimePrefix ?? lastManualTimePrefix,
+                effectiveTimePrefix: effectiveTime,
+                isAgentRecord: isAgentRecord,
+                timeRangeText: timeRangeText,
+                origin: origin,
                 rawLine: rawLine
             ))
         }
@@ -548,6 +566,14 @@ public enum ObsidianTaskParser {
             prefix += leadingSpaces.isEmpty ? " " : leadingSpaces
         }
 
+        if let agent = ObsidianLineScanner.stripLeadingAgentMarker(afterMarker) {
+            prefix += agent.marker
+            afterMarker = agent.remainder
+        }
+        if let range = ObsidianLineScanner.matchInlineTimeRange(afterMarker) {
+            prefix += range.raw
+            afterMarker = range.remainder
+        }
         let trailingMeta = MarkdownLinePrimitives.extractTrailingMetadata(from: afterMarker)
         let bodyWithMeta = newTitle + trailingMeta
         return (updatedLine: prefix + bodyWithMeta, bodyWithMeta: bodyWithMeta)

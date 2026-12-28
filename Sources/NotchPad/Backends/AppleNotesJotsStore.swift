@@ -6,7 +6,7 @@ import NotchPadCore
 /// 速记存在「备忘录 › iCloud › 配置里写的文件夹」里，一个想法一条笔记。
 /// 走 ShellRunner 调用 osascript（并发读双管道 + 超时保护）。
 @MainActor
-final class NotesStore: JotBackend {
+final class AppleNotesJotsStore: JotBackend {
     func list(folder: String) async -> Result<[Jot], BackendError> {
         let script = """
         function run(argv) {

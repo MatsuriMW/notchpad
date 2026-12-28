@@ -202,6 +202,7 @@ def plan_verification(
         run_script_tests = True
         run_lint_arch = True
         run_swift_test = True
+        run_swift_build = True
         run_build_app = True
         run_snapshot = bool(snapshot_dir)
     else:
@@ -209,6 +210,7 @@ def plan_verification(
         run_lint_arch = needs_lint_arch or needs_swift_test
         run_swift_test = needs_swift_test
         run_build_app = needs_bundle_build or bool(snapshot_dir)
+        run_swift_build = flags["dual_build_required"] and not run_build_app
         run_snapshot = bool(snapshot_dir)
 
     steps: list[dict[str, object]] = []
@@ -219,6 +221,8 @@ def plan_verification(
         steps.append(_make_step("lint-arch", "python3 scripts/lint-arch.py", ["python3", "scripts/lint-arch.py"]))
     if run_swift_test:
         steps.append(_make_step("swift-test", "swift test", ["swift", "test"], strip_git_env=True))
+    if run_swift_build:
+        steps.append(_make_step("swift-build", "swift build", ["swift", "build"], strip_git_env=True))
     if run_build_app:
         steps.append(
             _make_step(
@@ -243,6 +247,13 @@ def plan_verification(
             _make_step("git-diff-check", "git diff --check", ["git", "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--check"])
         )
         if has_staged:
+            steps.append(
+                _make_step(
+                    "check-staged-files",
+                    "python3 scripts/check-staged-files.py",
+                    ["python3", "scripts/check-staged-files.py"],
+                )
+            )
             steps.append(
                 _make_step(
                     "git-diff-cached-check",

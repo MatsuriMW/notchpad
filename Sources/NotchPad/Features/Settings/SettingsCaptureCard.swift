@@ -3,14 +3,18 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// Settings card for global wake hotkey recording, capture shortcuts legend, and Obsidian diary settings.
+/// Settings card for global wake hotkey recording, capture shortcuts legend, and Obsidian / Apple Notes diary settings.
 struct SettingsCaptureCard: View {
     @ObservedObject var model: AppModel
+    @State private var notesFolderDraft = ""
+    @State private var knownNotesFolders: [String] = []
+    @State private var notesFolderFieldID = UUID()
+    @FocusState private var notesFolderFocused: Bool
 
     var body: some View {
-        let hasObsidian = model.config.obsidian != nil
+        let isObsidian = model.diarySource.isObsidian
         SettingsCard(
-            title: hasObsidian ? L.s("录入与日记", "Capture & Diary") : L.s("录入与快捷键", "Capture & Shortcuts"),
+            title: isObsidian ? L.s("录入与日记", "Capture & Diary") : L.s("录入与备忘录", "Capture & Notes"),
             icon: "keyboard"
         ) {
             VStack(alignment: .leading, spacing: 9) {
@@ -19,105 +23,179 @@ struct SettingsCaptureCard: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 12) {
-                        if hasObsidian {
+                        if isObsidian {
                             shortcutLegend(key: "⌘⏎", label: L.s("记入日记", "Save to diary"), color: Theme.cyan)
                             shortcutLegend(key: "⏎ / ⇥", label: L.s("换行 · 缩进", "Newline · Indent"), color: Theme.dim)
                         } else {
-                            shortcutLegend(key: "⌘⏎", label: L.s("记入 Apple 提醒事项", "Save to Apple Reminders"), color: Theme.pink)
-                            shortcutLegend(key: "⌘1–⌘N", label: L.s("切换模块", "Switch module"), color: Theme.cyan)
+                            shortcutLegend(key: "⌘⏎", label: L.s("记入备忘录", "Save to Notes"), color: Theme.green)
+                            shortcutLegend(key: "⏎ / ⇥", label: L.s("换行 · 缩进", "Newline · Indent"), color: Theme.dim)
                         }
                     }
-                    if hasObsidian {
-                        Text(L.s("右键录入框可设为提醒事项或优先级（快捷键 ⇧⌘⏎ 记入提醒）",
-                                 "Right-click the capture box to save to Reminders or set priority (shortcut: ⇧⌘⏎)"))
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.faint)
-                    }
+                    Text(L.s("右键录入框可设为提醒事项或优先级（快捷键 ⇧⌘⏎ 记入提醒）",
+                             "Right-click the capture box to save to Reminders or set priority (shortcut: ⇧⌘⏎)"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.faint)
                 }
 
-                if let obs = model.config.obsidian {
+                Divider().overlay(Theme.hairline)
+                if !isObsidian, let notesSpec = model.diarySource.notesSpec {
+                    notesFolderRow(notesSpec)
                     Divider().overlay(Theme.hairline)
-                    HStack(spacing: 8) {
-                        Text(L.s("日记默认回溯天数", "Default diary lookback"))
+                }
+
+                HStack(spacing: 8) {
+                    Text(isObsidian
+                        ? L.s("日记默认回溯天数", "Default diary lookback")
+                        : L.s("备忘录默认回溯天数", "Default notes lookback"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.text.opacity(0.9))
+                    Spacer()
+                    DayRangePicker(
+                        presets: model.dayPresets,
+                        selection: Binding(
+                            get: { model.diarySource.resolvedDays },
+                            set: { model.setObsidianDefaultDays($0) }
+                        ),
+                        accent: isObsidian ? Theme.cyan : Theme.green,
+                        model: model,
+                        allowCustom: true,
+                        customRange: DayRangePolicy.diary.allowedRange
+                    )
+                }
+
+                Divider().overlay(Theme.hairline)
+                let boundary = model.diarySource.resolvedDayBoundary
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text(isObsidian
+                            ? L.s("日记日切时间", "Diary day boundary")
+                            : L.s("备忘录日切时间", "Notes day boundary"))
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.text.opacity(0.9))
                         Spacer()
-                        DayRangePicker(
-                            presets: obs.resolvedDayPresets,
-                            selection: Binding(
-                                get: { obs.resolvedDays },
-                                set: { model.setObsidianDefaultDays($0) }
-                            ),
-                            accent: Theme.cyan,
-                            model: model,
-                            allowCustom: true,
-                            customRange: DayRangePolicy.diary.allowedRange
-                        )
-                    }
-
-                    Divider().overlay(Theme.hairline)
-                    let boundary = obs.resolvedDayBoundary
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 6) {
-                            Text(L.s("日记日切时间", "Diary day boundary"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.text.opacity(0.9))
-                            Spacer()
-                            ForEach([0, 4, 6, 7], id: \.self) { h in
-                                let preset = DayBoundary(hour: h)
-                                let on = boundary == preset
-                                Button { model.setObsidianDayStart(preset) } label: {
-                                    Text(preset.formatted)
-                                        .font(.system(size: 10, weight: on ? .semibold : .regular, design: .monospaced))
-                                        .foregroundStyle(on ? Color.black : Theme.dim)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2.5)
-                                        .background(Capsule().fill(on ? Theme.cyan : Theme.field))
-                                        .contentShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
+                        ForEach([0, 4, 6, 7], id: \.self) { h in
+                            let preset = DayBoundary(hour: h)
+                            let on = boundary == preset
+                            Button { model.setObsidianDayStart(preset) } label: {
+                                Text(preset.formatted)
+                                    .font(.system(size: 10, weight: on ? .semibold : .regular, design: .monospaced))
+                                    .foregroundStyle(on ? Color.black : Theme.dim)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(Capsule().fill(on ? (isObsidian ? Theme.cyan : Theme.green) : Theme.field))
+                                    .contentShape(Capsule())
                             }
-                            HStack(spacing: 3) {
-                                Button {
-                                    model.setObsidianDayStart(DayBoundary(hour: max(0, boundary.hour - 1), minute: 0))
-                                } label: {
-                                    Image(systemName: "minus")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(boundary.hour <= 0 ? Theme.faint.opacity(0.45) : Theme.dim)
-                                        .frame(width: 18, height: 18)
-                                        .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Theme.field))
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(boundary.hour <= 0)
-
-                                Text(boundary.formatted)
-                                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                    .monospacedDigit()
-                                    .foregroundStyle(Theme.cyan)
-                                    .frame(width: 38)
-
-                                Button {
-                                    model.setObsidianDayStart(DayBoundary(hour: min(12, boundary.hour + 1), minute: 0))
-                                } label: {
-                                    Image(systemName: "plus")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(boundary.hour >= 12 ? Theme.faint.opacity(0.45) : Theme.dim)
-                                        .frame(width: 18, height: 18)
-                                        .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Theme.field))
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(boundary.hour >= 12)
-                            }
-                            .padding(.leading, 4)
+                            .buttonStyle(.plain)
                         }
-                        Text(boundary.isCustom
-                             ? L.s("每天 \(boundary.formatted) 前仍归入前一天的日记与 Done；日程时间轴仍按自然日。",
-                                   "Before \(boundary.formatted), Diary & Done belong to the previous day. Calendar stays natural-day.")
-                             : L.s("按自然日 00:00 切换日记与 Done。",
-                                   "Diary & Done roll over at midnight (00:00)."))
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.faint)
+                        HStack(spacing: 3) {
+                            Button {
+                                model.setObsidianDayStart(DayBoundary(hour: max(0, boundary.hour - 1), minute: 0))
+                            } label: {
+                                Image(systemName: "minus")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(boundary.hour <= 0 ? Theme.faint.opacity(0.45) : Theme.dim)
+                                    .frame(width: 18, height: 18)
+                                    .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Theme.field))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(boundary.hour <= 0)
+
+                            Text(boundary.formatted)
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(isObsidian ? Theme.cyan : Theme.green)
+                                .frame(width: 38)
+
+                            Button {
+                                model.setObsidianDayStart(DayBoundary(hour: min(12, boundary.hour + 1), minute: 0))
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(boundary.hour >= 12 ? Theme.faint.opacity(0.45) : Theme.dim)
+                                    .frame(width: 18, height: 18)
+                                    .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Theme.field))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(boundary.hour >= 12)
+                        }
+                        .padding(.leading, 4)
                     }
+                    Text(boundary.isCustom
+                         ? L.s("每天 \(boundary.formatted) 前仍归入前一天的待办、Doing 与 Done；日程时间轴仍按自然日。",
+                               "Before \(boundary.formatted), Todo, Doing & Done belong to the previous day. Calendar stays natural-day.")
+                         : L.s("按自然日 00:00 切换待办、Doing 与 Done。",
+                               "Todo, Doing & Done roll over at midnight (00:00)."))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.faint)
+                }
+            }
+        }
+        .onAppear {
+            if let notesSpec = model.diarySource.notesSpec {
+                notesFolderDraft = notesSpec.resolvedFolder
+                if !model.demo {
+                    Task {
+                        knownNotesFolders = await AppleNotesDiaryStore.listFolders()
+                    }
+                }
+            }
+        }
+    }
+
+    private func notesFolderRow(_ spec: AppleNotesDiarySpec) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(L.s("当前绑定：macOS 备忘录", "Source: Apple Notes"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.text.opacity(0.92))
+                    Text(L.s("未配置 Obsidian 时，按天在该文件夹里读写大纲笔记（如 \(spec.resolvedDateFormat)）。",
+                             "When Obsidian isn't configured, daily outline notes are stored in this folder."))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.faint)
+                }
+                Spacer(minLength: 6)
+                TextField("NotchPad", text: $notesFolderDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 116)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.black.opacity(0.42))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.8))
+                    )
+                    .focused($notesFolderFocused)
+                    .onSubmit { model.setNotesDiaryFolder(notesFolderDraft) }
+                    .onChange(of: notesFolderFocused) { _, f in
+                        model.setFieldFocused(notesFolderFieldID, f)
+                        if !f && notesFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines) != spec.resolvedFolder {
+                            model.setNotesDiaryFolder(notesFolderDraft)
+                        }
+                    }
+                    .onDisappear { model.setFieldFocused(notesFolderFieldID, false) }
+
+                if !knownNotesFolders.isEmpty {
+                    Menu {
+                        ForEach(knownNotesFolders, id: \.self) { folder in
+                            Button(folder) {
+                                notesFolderDraft = folder
+                                model.setNotesDiaryFolder(folder)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "folder")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.green)
+                            .frame(width: 22, height: 22)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.field))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L.s("选择已有备忘录文件夹", "Choose existing Notes folder"))
                 }
             }
         }

@@ -36,7 +36,7 @@ final class AppModel: ObservableObject {
             case .jots: notes.refresh(folder: tab.folderName)
             case .github: github.refreshIfStale(spec: githubTabSpec)
             case .calendar: calendar.refresh()
-            case .todo, .doing, .done: obsidian.refresh(spec: config.obsidian)
+            case .todo, .doing, .done: obsidian.refresh(source: diarySource)
             case .pipeline: refreshPipelineFile(for: tab)
             default: break
             }
@@ -65,9 +65,9 @@ final class AppModel: ObservableObject {
     let interaction = InlineEditCoordinator()
     let reminders: RemindersState
     let calendar: CalendarState
-    let obsidian: ObsidianState
+    let obsidian: DiaryTaskState
     let github: GitHubState
-    let notes: NotesState
+    let notes: JotsState
     let pipelineFiles: MarkdownPipelineState
     let pins: PinState
     let todoProgress: TodoProgressState
@@ -94,12 +94,16 @@ final class AppModel: ObservableObject {
         return tabs[min(tabIndex, max(0, tabs.count - 1))]
     }
 
+    var diarySource: DiarySourceConfig {
+        config.diarySource
+    }
+
     var diaryDayBoundary: DayBoundary {
         config.diaryDayBoundary
     }
 
     var dayPresets: [Int] {
-        config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
+        diarySource.resolvedDayPresets
     }
 
     var githubTabSpec: TabSpec? {
@@ -178,11 +182,18 @@ final class AppModel: ObservableObject {
             initialDays: calTab?.resolvedCalendarDays ?? 1,
             presets: calTab?.resolvedCalendarDayPresets ?? [1, 3, 7]
         )
-        notes = NotesState(backend: demo ? DemoJots() : NotesStore())
+        notes = JotsState(backend: demo ? DemoJots() : AppleNotesJotsStore())
         pipelineFiles = MarkdownPipelineState(backend: demo ? DemoMarkdownPipeline() : MarkdownPipelineStore())
-        let defaultDays = loaded.config.obsidian?.resolvedDays ?? 1
-        let presets = loaded.config.obsidian?.resolvedDayPresets ?? [1, 3, 7]
-        obsidian = ObsidianState(backend: demo ? DemoObsidian() : ObsidianDiaryStore(), initialDays: defaultDays, presets: presets)
+        let initialDiarySource = loaded.config.diarySource
+        let defaultDays = initialDiarySource.resolvedDays
+        let presets = initialDiarySource.resolvedDayPresets
+        let demoDiary = DemoDiaryBackend()
+        obsidian = DiaryTaskState(
+            obsidianBackend: demo ? demoDiary : ObsidianDiaryStore(),
+            appleNotesBackend: demo ? demoDiary : AppleNotesDiaryStore(),
+            initialDays: defaultDays,
+            presets: presets
+        )
         let initialGitHubTab = loaded.config.visibleTabs.first(where: { $0.type == .github })
         let initialGitHubConfig = initialGitHubTab?.resolvedGitHubConfig ?? GitHubTrackConfig()
         github = GitHubState(
@@ -203,7 +214,8 @@ final class AppModel: ObservableObject {
 
     func start() {
         loadPinned()
-        obsidian.refresh(spec: config.obsidian, force: true)
+        obsidian.updateWatcher(for: diarySource, demo: demo)
+        obsidian.refresh(source: diarySource, force: true)
         github.startPolling(spec: githubTabSpec, demo: demo)
         updates.checkOnLaunchIfNeeded()
         Task { await reminders.connect() }
@@ -235,7 +247,7 @@ final class AppModel: ObservableObject {
         }
         switch tab.type {
         case .todo, .doing, .done:
-            obsidian.refresh(spec: config.obsidian)
+            obsidian.didExpand(source: diarySource)
         case .github:
             github.refreshIfStale(spec: githubTabSpec, maxAge: 60)
         case .jots:
@@ -258,7 +270,7 @@ final class AppModel: ObservableObject {
         if calendarTabSpec != nil {
             calendar.refresh(force: true)
         }
-        obsidian.refresh(spec: config.obsidian, force: true)
+        obsidian.refresh(source: diarySource, force: true)
         github.refresh(spec: githubTabSpec, force: true)
         if tab.type == .jots { notes.refresh(folder: tab.folderName, force: true) }
         for spec in visibleTabs where spec.type == .pipeline {

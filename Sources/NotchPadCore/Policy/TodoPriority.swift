@@ -61,6 +61,7 @@ public struct TodoSortKey: Equatable, Sendable {
     public let isPinned: Bool
     public let pinnedAt: Date?
     public let priority: TaskPriority?
+    public let statusRank: Int
     public let day: Date
     public let timestamp: Date
     public let obsidianFilePath: String?
@@ -71,6 +72,7 @@ public struct TodoSortKey: Equatable, Sendable {
         isPinned: Bool,
         pinnedAt: Date? = nil,
         priority: TaskPriority? = nil,
+        statusRank: Int = 0,
         day: Date,
         timestamp: Date,
         obsidianFilePath: String? = nil,
@@ -80,6 +82,7 @@ public struct TodoSortKey: Equatable, Sendable {
         self.isPinned = isPinned
         self.pinnedAt = pinnedAt
         self.priority = priority
+        self.statusRank = statusRank
         self.day = day
         self.timestamp = timestamp
         self.obsidianFilePath = obsidianFilePath
@@ -89,7 +92,7 @@ public struct TodoSortKey: Equatable, Sendable {
 }
 
 public enum TodoOrdering {
-    /// Strict weak ordering: pinned > priority (A > B > C > none) > pinnedAt desc > day desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
+    /// Strict weak ordering: pinned > priority (A > B > C > none) > statusRank asc > pinnedAt desc > day desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
     public static func isBefore(_ lhs: TodoSortKey, _ rhs: TodoSortKey) -> Bool {
         if lhs.isPinned != rhs.isPinned {
             return lhs.isPinned
@@ -99,6 +102,10 @@ public enum TodoOrdering {
         let rhsRank = rhs.priority?.rawValue ?? 99
         if lhsRank != rhsRank {
             return lhsRank < rhsRank
+        }
+
+        if lhs.statusRank != rhs.statusRank {
+            return lhs.statusRank < rhs.statusRank
         }
 
         if lhs.isPinned {

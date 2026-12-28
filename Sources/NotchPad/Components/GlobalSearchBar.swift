@@ -159,11 +159,11 @@ struct GlobalSearchBar: View {
 private struct SearchCountBadge: View {
     @ObservedObject var model: AppModel
     @ObservedObject var search: SearchState
-    @ObservedObject var obsidian: ObsidianState
+    @ObservedObject var obsidian: DiaryTaskState
     @ObservedObject var reminders: RemindersState
     @ObservedObject var calendar: CalendarState
     @ObservedObject var github: GitHubState
-    @ObservedObject var notes: NotesState
+    @ObservedObject var notes: JotsState
     @ObservedObject var pipelineFiles: MarkdownPipelineState
     @ObservedObject var pins: PinState
 

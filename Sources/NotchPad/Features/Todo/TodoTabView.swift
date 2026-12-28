@@ -14,74 +14,63 @@ struct TodoTabView: View {
 
     var body: some View {
         let accent = model.accent(index)
-        let hasObsidian = model.config.obsidian != nil
+        let isObsidian = model.diarySource.isObsidian
         let targetDay = model.captureTargetDay
 
         VStack(spacing: 8) {
             if let pinned = spec.pinned {
                 PinnedCard(model: model, fold: model.fold, spec: pinned, state: model.pinned[index], query: search.activeQuery)
             }
-            if hasObsidian || spec.primaryTodoListName != nil {
-                QuickCaptureBar(
-                    model: model,
-                    placeholder: resolvedPlaceholder(hasObsidian: hasObsidian, targetList: spec.primaryTodoListName, targetDay: targetDay),
-                    dotColor: hasObsidian ? (targetDay == .tomorrow ? Theme.amber : Theme.taskTodo) : accent,
-                    showPriority: true,
-                    outlineMode: true,
-                    targetDay: hasObsidian ? $model.captureTargetDay : nil,
-                    focusTick: model.todoFocusTick,
-                    consumeAutoFocus: { model.consumePendingTodoFocus() },
-                    primaryPillLabel: hasObsidian
-                        ? (targetDay == .tomorrow ? L.s("⌘⏎ 明日日记", "⌘⏎ Tomorrow") : L.s("⌘⏎ 今日日记", "⌘⏎ Diary"))
-                        : L.s("⌘⏎ 提醒", "⌘⏎ Rem"),
-                    primaryPillColor: hasObsidian ? (targetDay == .tomorrow ? Theme.amber : Theme.taskTodo) : accent,
-                    primaryMenuLabel: hasObsidian
-                        ? (targetDay == .tomorrow ? L.s("记入明日日记", "Save to Tomorrow's Diary") : L.s("记入今日日记", "Save to Today's Diary"))
-                        : L.s("记入 Apple 提醒事项", "Save to Apple Reminders"),
-                    secondaryMenuLabel: (hasObsidian && spec.primaryTodoListName != nil)
-                        ? L.s("记入 Apple 提醒事项", "Save to Apple Reminders")
-                        : nil,
-                    onPrimarySubmit: { rawText, priority, showFeedback, restoreDraft in
-                        if hasObsidian {
-                            let label = targetDay == .tomorrow
-                                ? L.s("已记入明日日记", "Saved to tomorrow's diary")
-                                : L.s("已记入今日日记", "Saved to today's diary")
-                            let color = targetDay == .tomorrow ? Theme.amber : Theme.taskTodo
-                            model.obsidian.appendOutline(rawText, priority: priority, targetDay: targetDay, spec: model.config.obsidian) { result in
-                                switch result {
-                                case .success(let count):
-                                    let msg = count > 1 ? L.s("\(label)（\(count) 条）", "\(label) (\(count))") : label
-                                    showFeedback(msg, color)
-                                    model.onQuickCaptureSubmitted?(msg, false)
-                                case .failure(let err):
-                                    restoreDraft()
-                                    showFeedback(err.message, Theme.pink)
-                                    model.onQuickCaptureSubmitted?(err.message, true)
-                                }
-                            }
-                        } else if let targetList = spec.primaryTodoListName {
-                            let normalized = OutlineMarkdownFormatter.normalizeSingleLineSubmission(rawText)
-                            guard !normalized.isEmpty else { return }
-                            model.reminders.add(normalized, list: targetList, priority: priority)
-                            let msg = L.s("已记入提醒事项", "Saved to Reminders")
-                            showFeedback(msg, Theme.pink)
+            QuickCaptureBar(
+                model: model,
+                placeholder: resolvedPlaceholder(isObsidian: isObsidian, targetDay: targetDay),
+                dotColor: targetDay == .tomorrow ? Theme.amber : Theme.taskTodo,
+                showPriority: true,
+                outlineMode: true,
+                targetDay: $model.captureTargetDay,
+                focusTick: model.todoFocusTick,
+                consumeAutoFocus: { model.consumePendingTodoFocus() },
+                primaryPillLabel: isObsidian
+                    ? (targetDay == .tomorrow ? L.s("⌘⏎ 明日日记", "⌘⏎ Tomorrow") : L.s("⌘⏎ 今日日记", "⌘⏎ Diary"))
+                    : (targetDay == .tomorrow ? L.s("⌘⏎ 明日备忘录", "⌘⏎ Tomorrow") : L.s("⌘⏎ 备忘录", "⌘⏎ Notes")),
+                primaryPillColor: targetDay == .tomorrow ? Theme.amber : Theme.taskTodo,
+                primaryMenuLabel: isObsidian
+                    ? (targetDay == .tomorrow ? L.s("记入明日日记", "Save to Tomorrow's Diary") : L.s("记入今日日记", "Save to Today's Diary"))
+                    : (targetDay == .tomorrow ? L.s("记入明日备忘录", "Save to Tomorrow's Note") : L.s("记入今日备忘录", "Save to Today's Note")),
+                secondaryMenuLabel: spec.primaryTodoListName != nil
+                    ? L.s("记入 Apple 提醒事项", "Save to Apple Reminders")
+                    : nil,
+                onPrimarySubmit: { rawText, priority, showFeedback, restoreDraft in
+                    let label = isObsidian
+                        ? (targetDay == .tomorrow ? L.s("已记入明日日记", "Saved to tomorrow's diary") : L.s("已记入今日日记", "Saved to today's diary"))
+                        : (targetDay == .tomorrow ? L.s("已记入明日备忘录", "Saved to tomorrow's note") : L.s("已记入今日备忘录", "Saved to today's note"))
+                    let color = targetDay == .tomorrow ? Theme.amber : Theme.taskTodo
+                    model.obsidian.appendOutline(rawText, priority: priority, targetDay: targetDay, source: model.diarySource) { result in
+                        switch result {
+                        case .success(let count):
+                            let msg = count > 1 ? L.s("\(label)（\(count) 条）", "\(label) (\(count))") : label
+                            showFeedback(msg, color)
                             model.onQuickCaptureSubmitted?(msg, false)
+                        case .failure(let err):
+                            restoreDraft()
+                            showFeedback(err.message, Theme.pink)
+                            model.onQuickCaptureSubmitted?(err.message, true)
                         }
-                    },
-                    onSecondarySubmit: spec.primaryTodoListName != nil ? { rawText, priority, showFeedback, _ in
-                        guard let targetList = spec.primaryTodoListName else {
-                            showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
-                            return
-                        }
-                        let normalized = OutlineMarkdownFormatter.normalizeSingleLineSubmission(rawText)
-                        guard !normalized.isEmpty else { return }
-                        model.reminders.add(normalized, list: targetList, priority: priority)
-                        let msg = L.s("已记入提醒事项", "Saved to Reminders")
-                        showFeedback(msg, Theme.pink)
-                        model.onQuickCaptureSubmitted?(msg, false)
-                    } : nil
-                )
-            }
+                    }
+                },
+                onSecondarySubmit: spec.primaryTodoListName != nil ? { rawText, priority, showFeedback, _ in
+                    guard let targetList = spec.primaryTodoListName else {
+                        showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
+                        return
+                    }
+                    let normalized = OutlineMarkdownFormatter.normalizeSingleLineSubmission(rawText)
+                    guard !normalized.isEmpty else { return }
+                    model.reminders.add(normalized, list: targetList, priority: priority)
+                    let msg = L.s("已记入提醒事项", "Saved to Reminders")
+                    showFeedback(msg, Theme.pink)
+                    model.onQuickCaptureSubmitted?(msg, false)
+                } : nil
+            )
             UnifiedTodoList(
                 model: model,
                 obsidian: model.obsidian,
@@ -91,25 +80,27 @@ struct TodoTabView: View {
                 search: search,
                 spec: spec,
                 accent: accent,
-                hasObsidian: hasObsidian
+                hasObsidian: isObsidian
             )
         }
     }
 
-    private func resolvedPlaceholder(hasObsidian: Bool, targetList: String?, targetDay: CaptureTargetDay) -> String {
+    private func resolvedPlaceholder(isObsidian: Bool, targetDay: CaptureTargetDay) -> String {
         if let placeholder = spec.placeholder { return placeholder }
-        if hasObsidian {
+        if isObsidian {
             return targetDay == .tomorrow
                 ? L.s("写给明天的日记…（⌘⏎ 提交）", "Write for tomorrow's diary… (⌘⏎ Save)")
                 : L.s("写点什么…（⌘⏎ 记入今日日记）", "Write something… (⌘⏎ Today's diary)")
         }
-        return L.s("写一条待办到提醒事项（⌘⏎ 保存）", "Add a reminder — press ⌘⏎ to save")
+        return targetDay == .tomorrow
+            ? L.s("写给明天的备忘录…（⌘⏎ 提交）", "Write for tomorrow's note… (⌘⏎ Save)")
+            : L.s("写点什么…（⌘⏎ 记入今日备忘录）", "Write something… (⌘⏎ Today's note)")
     }
 }
 
 private struct UnifiedTodoList: View {
     @ObservedObject var model: AppModel
-    @ObservedObject var obsidian: ObsidianState
+    @ObservedObject var obsidian: DiaryTaskState
     @ObservedObject var reminders: RemindersState
     @ObservedObject var pins: PinState
     @ObservedObject var fold: FoldState
@@ -131,7 +122,7 @@ private struct UnifiedTodoList: View {
         let focusedCount = items.filter(isFocused).count
         let grouped = model.todoSortMode == .wikiLinkGroup ? model.groupedTodoItems(from: items) : []
         let groupIDs = grouped.map(\.key.id)
-        let showReminderInlineError = hasObsidian && !listNames.isEmpty && (reminders.state == .denied || isFailed(reminders.state))
+        let showReminderInlineError = !listNames.isEmpty && (reminders.state == .denied || isFailed(reminders.state))
 
         VStack(spacing: 6) {
             HStack(spacing: 7) {
@@ -151,19 +142,17 @@ private struct UnifiedTodoList: View {
                     }
                 }
 
-                if hasObsidian {
-                    DayRangePicker(
-                        presets: model.dayPresets,
-                        selection: $obsidian.diaryDays,
-                        accent: Theme.taskTodo,
-                        model: model,
-                        allowCustom: true,
-                        customRange: DayRangePolicy.diary.allowedRange
-                    )
-                }
+                DayRangePicker(
+                    presets: model.dayPresets,
+                    selection: $obsidian.diaryDays,
+                    accent: Theme.taskTodo,
+                    model: model,
+                    allowCustom: true,
+                    customRange: DayRangePolicy.diary.allowedRange
+                )
 
                 Button {
-                    obsidian.refresh(spec: model.config.obsidian, force: true)
+                    obsidian.refresh(source: model.diarySource, force: true)
                     Task { await reminders.reload() }
                 } label: {
                     Image(systemName: "arrow.clockwise")
@@ -185,8 +174,8 @@ private struct UnifiedTodoList: View {
                 inlineRemindersBanner
             }
 
-            if !hasObsidian && !listNames.isEmpty {
-                SourceGate(state: reminders.state, what: L.s("提醒事项", "Reminders"), pane: .reminders) {
+            if !hasObsidian && obsidian.state == .denied {
+                SourceGate(state: obsidian.state, what: L.s("备忘录", "Notes"), pane: .automation) {
                     listContent(items: items, grouped: grouped, focusedCount: focusedCount)
                 }
             } else {
@@ -274,7 +263,9 @@ private struct UnifiedTodoList: View {
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
             } else {
-                Text(L.s("提醒事项未授权，当前仅显示 Obsidian 日记。", "Reminders access off — showing Obsidian only."))
+                Text(hasObsidian
+                    ? L.s("提醒事项未授权，当前仅显示 Obsidian 日记。", "Reminders access off — showing Obsidian only.")
+                    : L.s("提醒事项未授权，当前仅显示 macOS 备忘录。", "Reminders access off — showing Apple Notes only."))
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.dim)
                 Spacer()
@@ -300,9 +291,9 @@ private struct UnifiedTodoList: View {
         if items.isEmpty {
             if search.isActive {
                 SearchEmptyState(model: model, search: search, accent: accent)
-            } else if hasObsidian, case .failed(let msg) = obsidian.state {
+            } else if case .failed(let msg) = obsidian.state {
                 EmptyLine(text: msg)
-            } else if (hasObsidian && obsidian.state == .idle) || (!listNames.isEmpty && reminders.state == .idle) {
+            } else if obsidian.state == .idle || (!listNames.isEmpty && reminders.state == .idle) {
                 EmptyLine(text: L.s("正在读取待办…", "Loading tasks…"))
             } else {
                 EmptyLine(text: L.s("暂无未完成待办", "No open tasks"))
@@ -320,12 +311,12 @@ private struct UnifiedTodoList: View {
                                 countText: "\(group.items.count)",
                                 titleColor: titleColor,
                                 collapsed: collapsed,
-                                helpText: group.key.isUngrouped
+                                helpText: (group.key.isUngrouped || !hasObsidian)
                                     ? L.s("左键折叠", "Click to collapse")
                                     : L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
-                                onRightClick: group.key.isUngrouped ? nil : {
+                                onRightClick: (group.key.isUngrouped || !hasObsidian) ? nil : {
                                     let link = WikiLink(target: group.key.title, raw: "[[\(group.key.title)]]")
-                                    obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)
+                                    obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
                                 },
                                 onToggle: { fold.toggle(group.key.id, in: .todoGroups) }
                             )
@@ -371,7 +362,7 @@ private struct UnifiedTodoList: View {
             onBeginEdit: { beginEdit(entry) },
             onOpenSource: openSourceAction(entry),
             onOpenWikiLink: { link in
-                obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)
+                obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
             },
             onMoveToTomorrow: moveToTomorrowAction(entry),
             onDelete: { includeChildren, onConfirm in
@@ -383,14 +374,14 @@ private struct UnifiedTodoList: View {
 
     private func toggleDone(_ entry: UnifiedTodoItem) {
         switch entry {
-        case .obsidian(let task): obsidian.toggle(task, spec: model.config.obsidian)
+        case .obsidian(let task): obsidian.toggle(task, source: model.diarySource)
         case .reminder(let item): reminders.toggle(item)
         }
     }
 
     private func setPriority(_ entry: UnifiedTodoItem, to priority: TaskPriority?) {
         switch entry {
-        case .obsidian(let task): obsidian.setPriority(task, to: priority, spec: model.config.obsidian)
+        case .obsidian(let task): obsidian.setPriority(task, to: priority, source: model.diarySource)
         case .reminder(let item): reminders.setPriority(item, to: priority)
         }
     }
@@ -404,20 +395,26 @@ private struct UnifiedTodoList: View {
 
     private func openSourceAction(_ entry: UnifiedTodoItem) -> (() -> Void)? {
         guard case .obsidian(let task) = entry else { return nil }
-        return { model.openLocalOrObsidianFile(task.filePath) }
+        return {
+            if task.origin == .appleNotes {
+                obsidian.open(task, source: model.diarySource, demo: model.demo, collapse: model.collapse)
+            } else {
+                model.openLocalOrObsidianFile(task.filePath)
+            }
+        }
     }
 
     private func setKeywordAction(_ entry: UnifiedTodoItem) -> ((String) -> Void)? {
         guard case .obsidian(let task) = entry else { return nil }
-        return { kw in obsidian.setKeyword(task, to: kw, spec: model.config.obsidian) }
+        return { kw in obsidian.setKeyword(task, to: kw, source: model.diarySource) }
     }
 
     private func moveToTomorrowAction(_ entry: UnifiedTodoItem) -> (() -> Void)? {
-        guard case .obsidian(let task) = entry, model.config.obsidian != nil else { return nil }
+        guard case .obsidian(let task) = entry else { return nil }
         return {
-            obsidian.moveToTomorrow(task, spec: model.config.obsidian, pins: pins) { result in
+            obsidian.moveToTomorrow(task, source: model.diarySource, pins: pins) { result in
                 if case .success = result {
-                    CaptureToastHUD.shared.show(L.s("已移到明天日记", "Moved to tomorrow's diary"))
+                    CaptureToastHUD.shared.show(task.origin.movedToTomorrowToast)
                 }
             }
         }
@@ -426,7 +423,7 @@ private struct UnifiedTodoList: View {
     private func deleteEntry(_ entry: UnifiedTodoItem, includeChildren: Bool, onNeedsChildrenConfirm: ((Int) -> Void)?) {
         switch entry {
         case .obsidian(let task):
-            obsidian.delete(task, includeChildren: includeChildren, spec: model.config.obsidian, pins: pins, onNeedsChildrenConfirm: onNeedsChildrenConfirm)
+            obsidian.delete(task, includeChildren: includeChildren, source: model.diarySource, pins: pins, onNeedsChildrenConfirm: onNeedsChildrenConfirm)
         case .reminder(let item):
             reminders.delete(item)
         }

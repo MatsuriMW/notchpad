@@ -33,7 +33,7 @@ extension AppModel {
         for spec in visibleTabs {
             switch spec.type {
             case .todo, .doing, .done:
-                obsidian.refresh(spec: config.obsidian)
+                obsidian.refresh(source: diarySource)
             case .github:
                 github.refreshIfStale(spec: spec)
             case .jots:

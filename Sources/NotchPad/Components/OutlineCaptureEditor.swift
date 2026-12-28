@@ -19,6 +19,7 @@ struct OutlineCaptureEditor: NSViewRepresentable {
     var showPriorityMenu = false
     var onSelectPriority: ((TaskPriority?) -> Void)? = nil
     var targetDay: CaptureTargetDay? = nil
+    var targetDayMenuTitle: String = L.s("目标日记", "Target Diary")
     var onSelectTargetDay: ((CaptureTargetDay) -> Void)? = nil
     let onPrimarySubmit: () -> Void
     let onSecondarySubmit: (() -> Void)?
@@ -103,6 +104,7 @@ struct OutlineCaptureEditor: NSViewRepresentable {
         textView.currentPriority = currentPriority
         textView.showPriorityMenu = showPriorityMenu
         textView.targetDay = targetDay
+        textView.targetDayMenuTitle = targetDayMenuTitle
         textView.onSelectPriority = { [weak coordinator] p in
             coordinator?.parent.onSelectPriority?(p)
         }
@@ -198,6 +200,7 @@ final class OutlineNSTextView: NSTextView {
     var currentPriority: TaskPriority?
     var showPriorityMenu = false
     var targetDay: CaptureTargetDay?
+    var targetDayMenuTitle = L.s("目标日记", "Target Diary")
     var onFocusChanged: ((Bool) -> Void)?
     var onPrimarySubmit: (() -> Void)?
     var onSecondarySubmit: (() -> Void)?
@@ -380,7 +383,7 @@ final class OutlineNSTextView: NSTextView {
         }
 
         if let targetDay {
-            let dayMenu = NSMenu(title: L.s("目标日记", "Target Diary"))
+            let dayMenu = NSMenu(title: targetDayMenuTitle)
             dayMenu.autoenablesItems = false
             let todayItem = NSMenuItem(title: L.s("今天", "Today"), action: #selector(handleMenuTargetDay(_:)), keyEquivalent: "")
             todayItem.target = self
@@ -394,7 +397,7 @@ final class OutlineNSTextView: NSTextView {
             tomorrowItem.state = targetDay == .tomorrow ? .on : .off
             dayMenu.addItem(tomorrowItem)
 
-            let dayRoot = NSMenuItem(title: L.s("目标日记", "Target Diary"), action: nil, keyEquivalent: "")
+            let dayRoot = NSMenuItem(title: targetDayMenuTitle, action: nil, keyEquivalent: "")
             dayRoot.submenu = dayMenu
             custom.addItem(dayRoot)
         }

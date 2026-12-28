@@ -53,29 +53,26 @@ extension AppModel {
     // MARK: Todo / Doing 统一合流与 Schwartzian 预计算排序
 
     func unifiedTodoItems(for spec: TabSpec) -> [UnifiedTodoItem] {
-        var items: [UnifiedTodoItem] = []
-        if config.obsidian != nil {
-            items.append(contentsOf: obsidian.openTasks.map(UnifiedTodoItem.obsidian))
-        }
+        var items: [UnifiedTodoItem] = obsidian.todoTasks.map(UnifiedTodoItem.obsidian)
         var seen = Set<String>()
         for name in spec.todoListNames {
             for r in reminders.openItems(name) where seen.insert(r.id).inserted {
                 items.append(.reminder(r))
             }
         }
-        return sortedUnifiedTodoItems(items)
+        return sortedUnifiedTodoItems(items, useDoingStatusRank: false)
     }
 
     func unifiedDoingItems() -> [UnifiedTodoItem] {
-        guard config.obsidian != nil else { return [] }
-        return sortedUnifiedTodoItems(obsidian.doingTasks.map(UnifiedTodoItem.obsidian))
+        sortedUnifiedTodoItems(obsidian.doingTasks.map(UnifiedTodoItem.obsidian), useDoingStatusRank: true)
     }
 
-    private func sortedUnifiedTodoItems(_ items: [UnifiedTodoItem]) -> [UnifiedTodoItem] {
+    private func sortedUnifiedTodoItems(_ items: [UnifiedTodoItem], useDoingStatusRank: Bool) -> [UnifiedTodoItem] {
         guard items.count > 1 else { return items }
         let cal = Calendar.current
         let boundary = diaryDayBoundary
         let mode = todoSortMode
+        let kwConfig = obsidian.keywordConfig
         var dayIntervalStarts: [Date: Date] = [:]
 
         func cachedIntervalStart(for logicalDay: Date) -> Date {
@@ -96,10 +93,11 @@ extension AppModel {
                 let logicalDay = cal.startOfDay(for: t.day)
                 let fallbackStart = cachedIntervalStart(for: logicalDay)
                 let ts = boundary.timestamp(forLogicalDay: logicalDay, timePrefix: t.effectiveTimePrefix, intervalStart: fallbackStart, calendar: cal)
-                key = TodoSortKey(isPinned: isPinned, pinnedAt: pinnedAt, priority: t.priority, day: logicalDay, timestamp: ts, obsidianFilePath: t.filePath, obsidianLineIndex: t.lineIndex, stableID: item.id)
+                let rank = useDoingStatusRank ? t.doingSortRank(using: kwConfig) : 0
+                key = TodoSortKey(isPinned: isPinned, pinnedAt: pinnedAt, priority: t.priority, statusRank: rank, day: logicalDay, timestamp: ts, obsidianFilePath: t.filePath, obsidianLineIndex: t.lineIndex, stableID: item.id)
             case .reminder(let r):
                 let logicalDay = boundary.logicalDay(for: r.created, calendar: cal)
-                key = TodoSortKey(isPinned: isPinned, pinnedAt: pinnedAt, priority: r.priority, day: logicalDay, timestamp: r.created, obsidianFilePath: nil, obsidianLineIndex: nil, stableID: item.id)
+                key = TodoSortKey(isPinned: isPinned, pinnedAt: pinnedAt, priority: r.priority, statusRank: 0, day: logicalDay, timestamp: r.created, obsidianFilePath: nil, obsidianLineIndex: nil, stableID: item.id)
             }
             keyed.append((item, key))
         }
@@ -127,7 +125,7 @@ extension AppModel {
         let bounds = boundary.lookbackInterval(days: days, calendar: cal)
 
         var out: [UnifiedDoneItem] = []
-        for task in obsidian.tasks where task.isDone && cal.startOfDay(for: task.day) >= bounds.oldestLogicalDay {
+        for task in obsidian.doneTasks where cal.startOfDay(for: task.day) >= bounds.oldestLogicalDay {
             out.append(.obsidian(task))
         }
 

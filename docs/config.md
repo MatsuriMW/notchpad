@@ -22,7 +22,8 @@
 
 - `language`（可选）：界面语言，`"zh"` 或 `"en"`。不写就跟系统语言走；也可以在内置设置或 **⋯ › 界面语言** 里切换，会自动重启。
 - `hotkey`（可选）：全局唤醒/收起快捷键，默认 **`"option+shift+n"`**（`⌥⇧N`），支持在设置面板点击录制；设为 `""`、`"off"` 或 `"none"` 可关闭全局快捷键。通过全局快捷键唤起时，会自动关闭设置页、切到启用的 `todo` 模块并聚焦输入框（悬停刘海展开则保留上次模块且不抢焦点）。
-- `obsidian`（可选）：Obsidian 日记任务抓取配置，供 `todo` 和 `done` 模块使用。
+- `obsidian`（可选）：Obsidian 日记任务抓取配置，供 `todo`、`doing` 和 `done` 模块使用。未配置时自动改绑 macOS 备忘录按天大纲笔记（见下方 `notesDiary`）。
+- `notesDiary`（可选）：未配置 `obsidian` 时使用的 macOS 备忘录按天笔记配置。
 - `tabs`：从左到右的模块 tab，最多 **8** 个，且至少保留 **1** 个启用（可在内置设置里上下移动顺序和开关）。
 - `panel`（可选）：展开后面板尺寸，支持内置两档 `"size": "small"`（**`620 × 380`**）和 `"size": "large"`（**`740 × 460`**，默认）；可在面板顶栏右上角一键切换，或在 **设置 › 通用** 中切换并自动写回 `config.json`。仍兼容手动指定 `width` / `height` 覆盖尺寸（通过顶栏按钮或设置切回预设后会清理覆盖值）。
 
@@ -40,13 +41,25 @@
 | `doneKeywords` | 无 | 额外补充的已完成任务关键词 |
 | `readLogseqTasksConfig` | `true` | 是否自动合并 `.obsidian/plugins/logseq-style-tasks/data.json` 中的关键词 |
 
-> 读取日记时按文件修改时间（`mtime`）做增量解析缓存，不会高频轮询；自动过滤 `🤖` AI 日志及其子行和 `<!-- ad-turn:` 标记。
+> 读取日记时按文件修改时间（`mtime`）与文件大小做增量解析缓存，并监听当前日记目录与今日文件变化；`Todo` 与 `Done` 自动过滤 `🤖` AI 记录，`Doing` 会收录 Agent Deck 写入的活跃态 `🤖` 记录（如 `DOING`/`PAUSED`/`TOREVIEW`/`NEEDOK`/`DELEGATED`）并支持多层折叠轮次子块。
+
+## macOS 备忘录按天大纲 `notesDiary`（无 Obsidian 自动兜底）
+
+当未配置 `obsidian` 时，刘海记会自动绑定 macOS 备忘录（优先 iCloud 账户），在指定文件夹内按逻辑日创建和读写 Markdown 大纲笔记（例如 `NotchPad / 2026-12-29`），完整支持 `Todo` / `Doing` / `Done`、多行大纲折叠、今天/明天与状态切换。
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `folder` | `"NotchPad"` | 备忘录文件夹名（可在设置页直接修改或挑选已有文件夹） |
+| `dateFormat` | `"YYYY-MM-DD"` | 按天笔记标题日期格式（支持 `YYYY` / `MM` / `DD`） |
+| `days` | `1` | 默认回溯最近几天（`1–90`） |
+| `dayPresets` | `[1, 3, 7]` | 面板上可快速切换的天数档位 |
+| `dayStart` | `"00:00"` | 自定义逻辑日切时间（`HH:MM`，仅影响 `todo`、`doing`、`done`，不影响 `calendar`） |
 
 ## 每个 tab 都有的字段
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `type` | ✓ | 积木类型：`todo`、`calendar`、`github`、`done`、`pipeline`、`sections`、`jots` |
+| `type` | ✓ | 积木类型：`todo`、`doing`、`calendar`、`github`、`done`、`pipeline`、`sections`、`jots` |
 | `title` | ✓ | tab 上显示的名字，越短越好 |
 | `enabled` | | 是否启用，默认 `true`。在内置设置里关闭后会写成 `false` |
 | `color` | | 这个 tab 的强调色，比如 `"#68C28E"`。不写就按顺序用默认低饱和哑光色板（旧版荧光色值会自动柔化） |
@@ -54,7 +67,11 @@
 
 ## 统一待办 `todo`
 
-合并 Obsidian 最近 N 天日记的非 AI 任务与 Apple 提醒事项。支持本地置顶（保存在 `~/Library/Application Support/NotchPad/pinned-todos.json`）和 `A / B / C` 优先级（Obsidian `[#A/#B/#C]` ↔ 提醒事项优先级 `1 / 5 / 9`），按 **置顶 → A → B → C → 普通** 排序。
+合并 Obsidian（或未配置时的 macOS 备忘录）最近 N 天日记中未开始的任务与 Apple 提醒事项；`DOING` / `PAUSE` / `PAUSED` 等进行中或暂停任务只出现在 `doing` 模块，不混入 `todo`。支持本地置顶（保存在 `~/Library/Application Support/NotchPad/pinned-todos.json`）和 `A / B / C` 优先级（`[#A/#B/#C]` ↔ 提醒事项优先级 `1 / 5 / 9`），按 **置顶 → A → B → C → 普通** 排序。
+
+## 进行中 `doing`
+
+专门展示 `DOING`、`NOW`、`IN-PROGRESS`、`PAUSE`、`PAUSED`（以及 Logseq 配置的 `additionalActiveKeywords`）手动任务，并追踪 Obsidian 日记中 Agent Deck 自动写入的活跃态 `🤖` 记录（含 `TOREVIEW`、`NEEDOK`、`DELEGATED`、`HITLIMIT`、`ERRORED` 及可折叠轮次子块）。未配置 Obsidian 时自动读写 macOS 备忘录按天笔记中的进行中/暂停任务。
 
 输入框支持双通道写入：`⏎` 追加到今日 Obsidian 日记；`⌘⏎` 写入 Apple 提醒事项。
 

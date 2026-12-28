@@ -56,21 +56,74 @@ enum Snapshot {
 
             model.showingSettings = false
             model.tabIndex = 0
-            if let richTask = model.obsidian.openTasks.first(where: { $0.rawTitle.contains("Theme.swift") }) {
+            if let richTask = model.obsidian.todoTasks.first(where: { $0.rawTitle.contains("Theme.swift") }) {
                 model.obsidian.beginEdit(richTask)
                 try? await Task.sleep(for: .milliseconds(300))
                 await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
                               to: dir.appendingPathComponent("\(lang)-1-todo-editing.png"))
-                model.obsidian.endEdit(save: false, spec: model.config.obsidian, pins: model.pins)
+                model.obsidian.endEdit(save: false, source: model.diarySource, pins: model.pins)
                 try? await Task.sleep(for: .milliseconds(150))
             }
+            // Capture Todo with recursive outline children expanded (default collapsed sub-block + 1 expanded node)
+            model.fold.expandedTaskChildren.insert("obs:/demo/2026_12_23.md|在 outline sidebar 里补上全局思维链")
+            model.fold.expandedTaskChildren.insert("obs:/demo/2026_12_23.md|Add global thought map in outline sidebar")
+            model.fold.expandedOutlineNodes.insert("obs:/demo/2026_12_23.md|在 outline sidebar 里补上全局思维链#0")
+            model.fold.expandedOutlineNodes.insert("obs:/demo/2026_12_23.md|Add global thought map in outline sidebar#0")
             model.todoSortMode = .wikiLinkGroup
-            model.fold.expandedTaskChildren.insert("obs:/demo/2026_12_23.md:13")
             try? await Task.sleep(for: .milliseconds(300))
             await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
                           to: dir.appendingPathComponent("\(lang)-1-todo-grouped.png"))
             model.todoSortMode = .smart
             model.fold.expandedTaskChildren.removeAll()
+            model.fold.expandedOutlineNodes.removeAll()
+
+            // Capture Doing tab with an Agent Deck 🤖 record expanded showing nested turns
+            if let doingIdx = model.visibleTabs.firstIndex(where: { $0.type == .doing }) {
+                model.tabIndex = doingIdx
+                model.fold.expandedTaskChildren.insert("obs:/demo/2026_12_23.md|notchpad -> Outline Tree & Notes Binding")
+                model.fold.expandedOutlineNodes.insert("obs:/demo/2026_12_23.md|notchpad -> Outline Tree & Notes Binding#0")
+                try? await Task.sleep(for: .milliseconds(300))
+                await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                              to: dir.appendingPathComponent("\(lang)-\(doingIdx + 1)-doing-expanded.png"))
+                model.fold.expandedTaskChildren.removeAll()
+                model.fold.expandedOutlineNodes.removeAll()
+            }
+
+            // Capture Apple Notes fallback mode (no Obsidian configured)
+            let savedConfig = model.config
+            var notesOnlyConfig = savedConfig
+            notesOnlyConfig.obsidian = nil
+            notesOnlyConfig.notesDiary = AppleNotesDiarySpec(folder: "NotchPad", dateFormat: "YYYY-MM-DD", days: 3, dayPresets: [1, 3, 7], dayStart: "07:00")
+            model.setConfig(notesOnlyConfig)
+            model.obsidian.refresh(source: model.diarySource, force: true)
+            model.tabIndex = 0
+            try? await Task.sleep(for: .milliseconds(350))
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-notes-mode-todo.png"))
+            if let notesTask = model.obsidian.todoTasks.first {
+                model.obsidian.beginEdit(notesTask)
+                try? await Task.sleep(for: .milliseconds(250))
+                await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                              to: dir.appendingPathComponent("\(lang)-notes-mode-editing.png"))
+                model.obsidian.endEdit(save: false, source: model.diarySource, pins: model.pins)
+            }
+            if let doingIdx = model.visibleTabs.firstIndex(where: { $0.type == .doing }) {
+                model.tabIndex = doingIdx
+                try? await Task.sleep(for: .milliseconds(250))
+                await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                              to: dir.appendingPathComponent("\(lang)-notes-mode-doing.png"))
+            }
+            model.tabIndex = 0
+            model.showingSettings = true
+            model.settingsSection = .capture
+            try? await Task.sleep(for: .milliseconds(300))
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-notes-mode-settings.png"))
+            model.setConfig(savedConfig)
+            model.obsidian.refresh(source: model.diarySource, force: true)
+            model.showingSettings = false
+            model.tabIndex = 0
+            try? await Task.sleep(for: .milliseconds(250))
 
             model.search.open(scope: .currentTab)
             model.search.queryText = "Outline"

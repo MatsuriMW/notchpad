@@ -99,7 +99,12 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
                     "rawLine mismatch seed=\(seed) iter=\(iter)"
                 )
                 XCTAssertFalse(task.title.isEmpty, "Empty parsed title seed=\(seed) iter=\(iter)")
-                XCTAssertFalse(task.rawTitle.hasPrefix("🤖"), "AI task leaked seed=\(seed) iter=\(iter)")
+                if task.isAgentRecord {
+                    XCTAssertFalse(task.isInTodoLane(), "Agent task leaked into Todo lane seed=\(seed) iter=\(iter)")
+                    XCTAssertFalse(task.isInDoneLane, "Agent task leaked into Done lane seed=\(seed) iter=\(iter)")
+                } else {
+                    XCTAssertFalse(task.rawTitle.hasPrefix("🤖"), "Unmarked AI task leaked seed=\(seed) iter=\(iter)")
+                }
                 XCTAssertFalse(task.rawLine.contains("<!-- ad-turn:"), "ad-turn log leaked seed=\(seed) iter=\(iter)")
                 XCTAssertGreaterThanOrEqual(task.childLineCount, 0, "Negative childLineCount seed=\(seed) iter=\(iter)")
                 XCTAssertLessThan(
@@ -600,6 +605,7 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
                     isPinned: isPinned,
                     pinnedAt: pinnedAt,
                     priority: rng.pick(priorities),
+                    statusRank: rng.nextInt(in: 0...2),
                     day: rng.pick(days),
                     timestamp: baseDate.addingTimeInterval(Double(rng.nextInt(in: 0...4) * 300)),
                     obsidianFilePath: path,
@@ -719,6 +725,69 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
                 XCTAssertEqual(scored, 0, "Empty query must score 0 seed=\(seed) iter=\(iter)")
             }
             XCTAssertEqual(SearchQuery(rawQuery.lowercased()).matches(fields: allFields), matched, "Case invariance violated seed=\(seed) iter=\(iter)")
+        }
+    }
+
+    // MARK: - OutlineTreeBuilder & AppleNotesOutlineCodec
+
+    func testOutlineTreeBuilderAndAppleNotesCodecFuzzInvariants() {
+        let seed = fuzzSeed
+        let iters = fuzzIterations
+        var rng = SplitMix64(seed: seed)
+
+        for iter in 0..<iters {
+            let indents = ["", "  ", "    ", "\t", "      ", "\t\t", "\t  "]
+            let bullets = ["- ", "* ", "1. ", ""]
+            let bodies = ["Task A", "Child [[Note]]", "Sub <tag> & \"q\"", "Note <!-- c --> ^id", "中文子块"]
+            let count = rng.nextInt(in: 0...14)
+            let rawLines = (0..<count).map { _ -> String in
+                if rng.nextBool(trueProbabilityPercent: 12) { return "   " }
+                return rng.pick(indents) + rng.pick(bullets) + rng.pick(bodies)
+            }
+
+            let first = OutlineTreeBuilder.buildTree(from: rawLines)
+            let second = OutlineTreeBuilder.buildTree(from: rawLines)
+            XCTAssertEqual(first, second, "Non-deterministic OutlineTreeBuilder seed=\(seed) iter=\(iter)")
+
+            func verifyNode(_ node: OutlineBlockNode, expectedDepth: Int) {
+                XCTAssertEqual(node.depth, expectedDepth, "Unexpected node depth seed=\(seed) iter=\(iter)")
+                XCTAssertTrue(rawLines.indices.contains(node.lineOffset), "Out-of-bounds lineOffset seed=\(seed) iter=\(iter)")
+                XCTAssertFalse(node.text.isEmpty, "Empty node text seed=\(seed) iter=\(iter)")
+                let computed = node.children.reduce(0) { $0 + 1 + $1.descendantCount }
+                XCTAssertEqual(node.descendantCount, computed, "descendantCount mismatch seed=\(seed) iter=\(iter)")
+                for child in node.children {
+                    verifyNode(child, expectedDepth: expectedDepth + 1)
+                }
+            }
+            for root in first {
+                verifyNode(root, expectedDepth: 0)
+            }
+
+            let title = "2026-12-29"
+            let mdLines = (0..<rng.nextInt(in: 0...8)).map { _ in
+                rng.pick(["", "\t", "\t\t", "  "]) + "- " + rng.pick(["TODO A <1> & 2", "DOING B", "PAUSED C", "子项说明"])
+            }
+            let md = mdLines.joined(separator: "\n")
+            let html = AppleNotesOutlineCodec.encodeHTML(title: title, markdownBody: md)
+            XCTAssertTrue(html.hasPrefix("<div><b>\(title)</b></div>"), "Missing title header seed=\(seed) iter=\(iter)")
+
+            let simulatedPlaintextLines = [title] + (rng.nextBool() ? ["", "\u{00A0}"] : []) + mdLines.map { line in
+                var leading = 0
+                var idx = line.startIndex
+                while idx < line.endIndex {
+                    if line[idx] == "\t" { leading += 4 }
+                    else if line[idx] == " " { leading += 1 }
+                    else { break }
+                    idx = line.index(after: idx)
+                }
+                return String(repeating: "\u{00A0}", count: leading) + String(line[idx...])
+            }
+            let decoded = AppleNotesOutlineCodec.decodePlaintextToMarkdown(
+                plaintext: simulatedPlaintextLines.joined(separator: "\n"),
+                expectedTitle: title
+            )
+            let decodedLines = decoded.isEmpty ? [] : decoded.dropLast().components(separatedBy: "\n")
+            XCTAssertEqual(decodedLines.count, mdLines.count, "Round-trip line count mismatch seed=\(seed) iter=\(iter)")
         }
     }
 

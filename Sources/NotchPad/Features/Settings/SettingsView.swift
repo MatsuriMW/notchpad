@@ -94,7 +94,7 @@ struct SettingsView: View {
     private func sectionTitle(_ section: SettingsSection) -> String {
         switch section {
         case .modules: return L.s("模块", "Modules")
-        case .capture: return L.s("录入与日记", "Capture")
+        case .capture: return model.diarySource.isObsidian ? L.s("录入与日记", "Capture") : L.s("录入与备忘录", "Capture")
         case .sync: return L.s("同步", "Sync")
         case .general: return L.s("通用", "General")
         }

@@ -7,14 +7,14 @@ import NotchPadCore
 
 struct DoneTabView: View {
     let model: AppModel
-    @ObservedObject var obsidian: ObsidianState
+    @ObservedObject var obsidian: DiaryTaskState
     @ObservedObject var reminders: RemindersState
     @ObservedObject var search: SearchState
     @ObservedObject var fold: FoldState
     let spec: TabSpec
     let index: Int
 
-    init(model: AppModel, obsidian: ObsidianState, reminders: RemindersState, search: SearchState, spec: TabSpec, index: Int) {
+    init(model: AppModel, obsidian: DiaryTaskState, reminders: RemindersState, search: SearchState, spec: TabSpec, index: Int) {
         self.model = model
         self.obsidian = obsidian
         self.reminders = reminders
@@ -27,7 +27,7 @@ struct DoneTabView: View {
     var body: some View {
         let accent = model.accent(index)
         let boundary = model.diaryDayBoundary
-        let hasObsidian = model.config.obsidian != nil
+        let hasObsidian = model.diarySource.isObsidian
         let targetReminderList = spec.list ?? model.primaryReminderListName
         let query = search.activeQuery
         let allDoneItems = model.unifiedDoneItems(days: obsidian.diaryDays)
@@ -37,39 +37,33 @@ struct DoneTabView: View {
         let groups = Dictionary(grouping: doneItems, by: { $0.logicalDay(using: boundary) }).sorted { $0.key > $1.key }
 
         VStack(spacing: 8) {
-            if hasObsidian || targetReminderList != nil {
-                QuickCaptureBar(
-                    model: model,
-                    placeholder: resolvedPlaceholder(hasObsidian: hasObsidian, targetList: targetReminderList),
-                    dotColor: hasObsidian ? accent : Theme.taskDone,
-                    showPriority: false,
-                    primaryPillLabel: hasObsidian ? L.s("⏎ DONE 日记", "⏎ Diary DONE") : L.s("⏎ 提醒已完成", "⏎ Rem Done"),
-                    primaryPillColor: Theme.taskDone,
-                    primaryMenuLabel: hasObsidian ? L.s("记入今日日记 DONE", "Log DONE to Today's Diary") : L.s("补记到 Apple 提醒事项", "Log to Apple Reminders"),
-                    secondaryMenuLabel: (hasObsidian && targetReminderList != nil) ? L.s("补记到 Apple 提醒事项", "Log to Apple Reminders") : nil,
-                    onPrimarySubmit: { text, _, showFeedback, restoreDraft in
-                        if hasObsidian {
-                            obsidian.append(text, priority: nil, spec: model.config.obsidian, keyword: "DONE", onSuccess: {
-                                showFeedback(L.s("已记入今日日记 DONE", "Saved as DONE in diary"), Theme.taskDone)
-                            }, onFailure: { msg in
-                                restoreDraft()
-                                showFeedback(msg, Theme.pink)
-                            })
-                        } else if let list = targetReminderList {
-                            reminders.add(text, list: list, completed: true)
-                            showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.taskDone)
-                        }
-                    },
-                    onSecondarySubmit: targetReminderList != nil ? { text, _, showFeedback, _ in
-                        guard let list = targetReminderList else {
-                            showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
-                            return
-                        }
-                        reminders.add(text, list: list, completed: true)
-                        showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.taskDone)
-                    } : nil
-                )
-            }
+            QuickCaptureBar(
+                model: model,
+                placeholder: resolvedPlaceholder(hasObsidian: hasObsidian),
+                dotColor: Theme.taskDone,
+                showPriority: false,
+                primaryPillLabel: hasObsidian ? L.s("⏎ DONE 日记", "⏎ Diary DONE") : L.s("⏎ 备忘录 DONE", "⏎ Note DONE"),
+                primaryPillColor: Theme.taskDone,
+                primaryMenuLabel: hasObsidian ? L.s("记入今日日记 DONE", "Log DONE to Today's Diary") : L.s("记入今日备忘录 DONE", "Log DONE to Today's Note"),
+                secondaryMenuLabel: targetReminderList != nil ? L.s("补记到 Apple 提醒事项", "Log to Apple Reminders") : nil,
+                onPrimarySubmit: { text, _, showFeedback, restoreDraft in
+                    let msg = hasObsidian ? L.s("已记入今日日记 DONE", "Saved as DONE in diary") : L.s("已记入今日备忘录 DONE", "Saved as DONE in note")
+                    obsidian.append(text, priority: nil, source: model.diarySource, keyword: "DONE", onSuccess: {
+                        showFeedback(msg, Theme.taskDone)
+                    }, onFailure: { err in
+                        restoreDraft()
+                        showFeedback(err, Theme.pink)
+                    })
+                },
+                onSecondarySubmit: targetReminderList != nil ? { text, _, showFeedback, _ in
+                    guard let list = targetReminderList else {
+                        showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
+                        return
+                    }
+                    reminders.add(text, list: list, completed: true)
+                    showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.taskDone)
+                } : nil
+            )
 
             if let err = obsidian.writeNotice {
                 InlineNoticeBanner(text: err)
@@ -100,7 +94,7 @@ struct DoneTabView: View {
                      ? L.s("命中 \(doneItems.count) / 共 \(allDoneItems.count)", "\(doneItems.count) / \(allDoneItems.count) matched")
                      : (hasObsidian
                         ? L.s("Obsidian \(obsCount) · 提醒事项 \(remCount)", "Obsidian \(obsCount) · Reminders \(remCount)")
-                        : L.s("已完成 \(remCount) 条", "\(remCount) completed")))
+                        : L.s("备忘录 \(obsCount) · 提醒事项 \(remCount)", "Notes \(obsCount) · Reminders \(remCount)")))
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.dim)
@@ -110,12 +104,16 @@ struct DoneTabView: View {
             if doneItems.isEmpty {
                 if search.isActive {
                     SearchEmptyState(model: model, search: search, accent: accent)
+                } else if !hasObsidian && obsidian.state == .denied {
+                    SourceGate(state: obsidian.state, what: L.s("备忘录", "Notes"), pane: .automation) {
+                        EmptyView()
+                    }
                 } else {
                     Hint(text: hasObsidian
                          ? L.s("最近 \(obsidian.diaryDays) 天还没有已完成的非 AI 任务。",
                                "No completed manual tasks in the last \(obsidian.diaryDays) day(s).")
-                         : L.s("最近 \(obsidian.diaryDays) 天还没有已完成的提醒事项。",
-                               "No completed reminders in the last \(obsidian.diaryDays) day(s)."))
+                         : L.s("最近 \(obsidian.diaryDays) 天还没有已完成的备忘录或提醒任务。",
+                               "No completed Notes or Reminders tasks in the last \(obsidian.diaryDays) day(s)."))
                 }
             } else {
                 ScrollView {
@@ -147,30 +145,37 @@ struct DoneTabView: View {
         }
     }
 
-    private func resolvedPlaceholder(hasObsidian: Bool, targetList: String?) -> String {
+    private func resolvedPlaceholder(hasObsidian: Bool) -> String {
         if let placeholder = spec.placeholder { return placeholder }
         if hasObsidian {
             return L.s("补记一条完成，回车记入今日日记", "Log a done item — press Return")
         }
-        return L.s("补记一条已完成提醒事项，回车保存", "Log a completed reminder — press Return")
+        return L.s("补记一条完成，回车记入今日备忘录", "Log a done item to today's note — press Return")
     }
 
     @ViewBuilder
     private func doneRow(_ entry: UnifiedDoneItem) -> some View {
         switch entry {
         case .obsidian(let task):
+            let isNotes = task.origin == .appleNotes
             DoneItemRow(
                 model: model,
                 obsidian: obsidian,
                 reminders: reminders,
                 fold: fold,
                 entry: entry,
-                badge: L.s("日记", "Diary"),
-                badgeColor: Theme.cyan,
-                onUndo: { obsidian.toggle(task, spec: model.config.obsidian) },
-                onOpen: { model.openLocalOrObsidianFile(task.filePath) },
-                onOpenWikiLink: { link in
-                    obsidian.openWikiLink(link, spec: model.config.obsidian, demo: model.demo, collapse: model.collapse)
+                badge: task.origin.badgeLabel,
+                badgeColor: task.origin.badgeColor,
+                onUndo: { obsidian.toggle(task, source: model.diarySource) },
+                onOpen: {
+                    if isNotes {
+                        obsidian.open(task, source: model.diarySource, demo: model.demo, collapse: model.collapse)
+                    } else {
+                        model.openLocalOrObsidianFile(task.filePath)
+                    }
+                },
+                onOpenWikiLink: isNotes ? nil : { link in
+                    obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
                 }
             )
         case .reminder(let item, let sourceLabel, let color):
@@ -192,7 +197,7 @@ struct DoneTabView: View {
 
 struct DoneItemRow: View {
     let model: AppModel
-    @ObservedObject var obsidian: ObsidianState
+    @ObservedObject var obsidian: DiaryTaskState
     @ObservedObject var reminders: RemindersState
     @ObservedObject var fold: FoldState
     let entry: UnifiedDoneItem
@@ -248,22 +253,22 @@ struct DoneItemRow: View {
             if isEditingObsidian, case .obsidian(let task) = entry {
                 ItemEditorCard(
                     model: model,
-                    sourceLabel: "\(L.s("日记", "Diary")) · \(task.fileName)",
-                    sourceColor: Theme.cyan,
-                    accent: Theme.cyan,
-                    isObsidian: true,
+                    sourceLabel: "\(task.origin.badgeLabel) · \(task.fileName)",
+                    sourceColor: badgeColor,
+                    accent: badgeColor,
+                    source: task.origin == .appleNotes ? .appleNotes : .obsidian,
                     childLineCount: task.childLineCount,
                     isPinned: false,
                     priority: task.priority,
                     draft: $obsidian.editDraft,
-                    onSave: { obsidian.endEdit(save: true, spec: model.config.obsidian, pins: model.pins) },
-                    onCancel: { obsidian.endEdit(save: false, spec: model.config.obsidian, pins: model.pins) },
+                    onSave: { obsidian.endEdit(save: true, source: model.diarySource, pins: model.pins) },
+                    onCancel: { obsidian.endEdit(save: false, source: model.diarySource, pins: model.pins) },
                     onDelete: { includeChildren in
-                        obsidian.delete(task, includeChildren: includeChildren, spec: model.config.obsidian, pins: model.pins)
+                        obsidian.delete(task, includeChildren: includeChildren, source: model.diarySource, pins: model.pins)
                     },
                     onOpenSource: onOpen,
                     onOpenWikiLink: onOpenWikiLink,
-                    contextFilePath: task.filePath
+                    contextFilePath: task.origin == .obsidian ? task.filePath : nil
                 )
             } else if isEditingReminder, case .reminder(let item, let sourceLabel, let color) = entry {
                 ItemEditorCard(
@@ -271,7 +276,7 @@ struct DoneItemRow: View {
                     sourceLabel: "\(sourceLabel) · \(item.list)",
                     sourceColor: color,
                     accent: color,
-                    isObsidian: false,
+                    source: .reminder,
                     childLineCount: 0,
                     isPinned: false,
                     priority: item.priority,
@@ -337,12 +342,12 @@ struct DoneItemRow: View {
                             Button(action: onOpen) {
                                 Image(systemName: "arrow.up.right")
                                     .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(Theme.cyan.opacity(0.85))
+                                    .foregroundStyle(badgeColor.opacity(0.85))
                                     .frame(width: 18, height: 18)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
+                            .help(openSourceLabel)
                         }
 
                         Text(badge)
@@ -355,7 +360,19 @@ struct DoneItemRow: View {
                     }
 
                     if !childLines.isEmpty && fold.isChildrenExpanded(entry.id) {
-                        OutlineChildrenPreview(childLines: childLines, leadingPadding: 28)
+                        OutlineTreeView(
+                            taskKey: entry.id,
+                            rawChildLines: childLines,
+                            fold: fold,
+                            model: model,
+                            contextFilePath: {
+                                if case .obsidian(let task) = entry, task.origin == .obsidian { return task.filePath }
+                                return nil
+                            }(),
+                            allowWikiLinks: onOpenWikiLink != nil,
+                            leadingPadding: 28,
+                            onOpenWikiLink: onOpenWikiLink
+                        )
                     }
 
                     if let count = pendingDeleteChildCount {
@@ -384,13 +401,13 @@ struct DoneItemRow: View {
         Button(L.s("恢复为未完成", "Restore Open"), action: onUndo)
         Button(L.s("编辑", "Edit"), action: beginEdit)
         if let onOpen {
-            Button(L.s("在 Obsidian 中打开", "Open in Obsidian"), action: onOpen)
+            Button(openSourceLabel, action: onOpen)
         }
         EntityActionMenu.items(
             for: entitySourceText,
             model: model,
             contextFilePath: {
-                if case .obsidian(let task) = entry { return task.filePath }
+                if case .obsidian(let task) = entry, task.origin == .obsidian { return task.filePath }
                 return nil
             }(),
             allowWikiLinks: onOpenWikiLink != nil,
@@ -398,6 +415,13 @@ struct DoneItemRow: View {
         )
         Divider()
         Button(L.s("删除", "Delete"), role: .destructive) { requestDelete() }
+    }
+
+    private var openSourceLabel: String {
+        if case .obsidian(let task) = entry {
+            return task.origin.openInAppLabel
+        }
+        return DiaryTaskOrigin.obsidian.openInAppLabel
     }
 
     private func beginEdit() {
@@ -420,7 +444,7 @@ struct DoneItemRow: View {
     private func performDelete(includeChildren: Bool) {
         switch entry {
         case .obsidian(let task):
-            obsidian.delete(task, includeChildren: includeChildren, spec: model.config.obsidian, pins: model.pins) { count in
+            obsidian.delete(task, includeChildren: includeChildren, source: model.diarySource, pins: model.pins) { count in
                 withAnimation(.easeOut(duration: 0.14)) {
                     pendingDeleteChildCount = count
                 }
