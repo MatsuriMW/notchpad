@@ -290,18 +290,22 @@ struct HeaderRight: View {
 
         HStack(spacing: showDiaryBadge ? 7 : 10) {
             if showDiaryBadge {
-                Text(L.s("日记 \(Fmt.shortMonthDay.string(from: logicalToday))",
-                         "Diary \(Fmt.shortMonthDay.string(from: logicalToday))"))
+                let source = model.diarySource
+                let badgeColor = source.accentColor
+                Text("\(source.shortSourceLabel) \(Fmt.shortMonthDay.string(from: logicalToday))")
                     .font(.system(size: 9.5, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.cyan)
+                    .foregroundStyle(badgeColor)
                     .padding(.horizontal, 5.5)
                     .padding(.vertical, 1.5)
-                    .background(Capsule().fill(Theme.cyan.opacity(0.14)))
+                    .background(Capsule().fill(badgeColor.opacity(0.14)))
                     .lineLimit(1)
                     .fixedSize()
-                    .help(L.s("当前处于 \(boundary.formatted) 日切线之前，日记、Doing 与 Done 仍归入上一天",
-                              "Before \(boundary.formatted) cutoff — Diary, Doing, and Done still belong to the previous day"))
+                    .help(source.isObsidian
+                          ? L.s("当前处于 \(boundary.formatted) 日切线之前，日记、Doing 与 Done 仍归入上一天",
+                                "Before \(boundary.formatted) cutoff — Diary, Doing, and Done still belong to the previous day")
+                          : L.s("当前处于 \(boundary.formatted) 日切线之前，备忘录待办、Doing 与 Done 仍归入上一天",
+                                "Before \(boundary.formatted) cutoff — Notes tasks, Doing, and Done still belong to the previous day"))
             }
             SearchHeaderButton(model: model, search: model.search)
             UpdateHeaderButton(model: model, updates: model.updates)

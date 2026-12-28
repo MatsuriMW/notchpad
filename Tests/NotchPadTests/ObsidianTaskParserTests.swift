@@ -692,6 +692,19 @@ final class ObsidianTaskParserTests: XCTestCase {
         let reviewAgent = doingItems.first { $0.keyword == "TOREVIEW" && $0.isAgentRecord }
         XCTAssertEqual(reviewAgent?.doingSortRank(), 1)
 
+        // Agent Deck records must never offer "move back to TODO" (would drop out of Todo/Doing/Done).
+        for agentTask in tasks where agentTask.isAgentRecord {
+            XCTAssertFalse(agentTask.canMoveToTodoLane(), "Agent record \(agentTask.keyword) should not move to TODO")
+        }
+        let manualDoing = doingItems.first { $0.keyword == "DOING" && !$0.isAgentRecord }
+        let manualPaused = doingItems.first { $0.keyword == "PAUSED" && !$0.isAgentRecord }
+        let manualTodo = tasks.first { $0.keyword == "TODO" && !$0.isAgentRecord }
+        let agentDone = tasks.first { $0.keyword == "DONE" && $0.isAgentRecord }
+        XCTAssertEqual(manualDoing?.canMoveToTodoLane(), true)
+        XCTAssertEqual(manualPaused?.canMoveToTodoLane(), true)
+        XCTAssertEqual(manualTodo?.canMoveToTodoLane(), false)
+        XCTAssertEqual(agentDone?.canMoveToTodoLane(), false)
+
         // updateTitle preserves leading 🤖 and inline time range
         if let line = agentDoing?.rawLine {
             guard case .success(let edited) = ObsidianTaskParser.updateTitle(

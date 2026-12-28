@@ -22,17 +22,18 @@ NotchPad is a lightweight native macOS panel tucked into your MacBook's notch. H
 ## What it does
 
 - **Hover or press hotkey to open**: Move your cursor to the notch to expand and move away to close, or press the global shortcut (default **`⌥⇧N`**, customizable or disableable in Settings) to toggle at the top center of the **display under your cursor** — including external monitors without a notch. It stays open while you are typing, editing an item, recording a shortcut, or viewing Settings.
-- **Seven mix-and-match modules** (up to 8 tabs; reorder or toggle them in Settings):
-  - **Todo**: Combines recent Obsidian daily note tasks and Apple Reminders in one list, with pinning and A/B/C priority sorting. Switch between Smart, Latest, and **Group by Keyword** (**compatible with Obsidian `[[WikiLink]]` syntax** — `[[Keyword]]`, `[[Keyword|Alias]]`, and `[[Keyword#Heading]]` automatically group together with right-click open). Toggle Today/Tomorrow diary capture target, lookback window, and custom day-start time, and automatically filter out automated AI log lines. Also works with Apple Reminders alone without Obsidian, with an optional read-only pinned goal card.
+- **Eight mix-and-match modules** (up to 8 tabs; reorder or toggle them in Settings):
+  - **Todo**: Combines recent Obsidian daily note tasks (**automatically falls back to Apple Notes daily outline notes when Obsidian isn't configured**) and Apple Reminders in one list, with pinning and A/B/C priority sorting. Switch between Smart, Latest, and **Group by Keyword** (**compatible with Obsidian `[[WikiLink]]` syntax** — `[[Keyword]]`, `[[Keyword|Alias]]`, and `[[Keyword#Heading]]` automatically group together with right-click open). Toggle Today/Tomorrow capture target, lookback window, and custom day-start time. `DOING` / `PAUSE` / `PAUSED` items live strictly in **Doing** and never clutter Todo.
+  - **Doing**: Dedicated view for active and paused tasks (`DOING`, `NOW`, `IN-PROGRESS`, `PAUSE`, `PAUSED`) plus live Agent Deck `🤖` records with inline time ranges and collapsible nested turn blocks. Automatically binds to Apple Notes daily notes when Obsidian isn't configured.
   - **Calendar**: Shows the macOS Calendar categories you pick in Settings on a clean daily vertical timeline with a live current-time line and all-day items. Switch between Today, 3d, 7d, 30d, or a custom range, and add events inline in natural language (for example `tmr 14:00-15:30 review` or `all day trip`).
   - **PR & Issue**: Reuses your local signed-in `gh` CLI to track open PRs and issues across your whole GitHub account or selected repositories. Highlights items that need attention (external PRs, failing CI, merge conflicts, or pending reviews), lets you collapse and filter by repo, and opens links directly on click or right-click.
-  - **Done**: Groups recently completed Obsidian tasks and Apple Reminders by day. Quickly log already-finished items, undo completion, or edit in place.
+  - **Done**: Groups recently completed Obsidian (or Apple Notes fallback) tasks and Apple Reminders by day. Quickly log already-finished items, undo completion, or edit in place.
   - **Pipeline**: Moves items through sequential stages (such as Ideas → Ready to Film → Filmed). Click the circle to advance or drag across stages.
   - **Sections**: Parallel Apple Reminders checklists (such as quadrants) with an optional read-only pinned card.
   - **Jots**: Saves one-line notes into Apple Notes with a timestamp and optional dictation.
 - **Everyday details**:
   - **Multi-line outline capture**: Todo uses a native outline editor — `⏎` inserts a new indented line, `⇥` / `⇧⇥` indents or outdents lines, `⇧⏎` inserts a soft break (deleted atomically on Backspace), typing delimiters wraps selected text (pressing `[` / `【` twice upgrades to `[[WikiLink]]`), and `⌘⏎` saves to today's or tomorrow's Obsidian diary (auto-collapsing and restoring previous app focus when summoned via hotkey). Lower-frequency actions (save to Apple Reminders, set priority) live in the right-click context menu while preserving the `⇧⌘⏎` shortcut.
-  - **Persistent folding & inline children**: Keyword groups, GitHub repos, Done day groups, Pipeline stages, Sections, Calendar multi-day headers and free days, and the pinned card all remember their collapsed state with one-click collapse/expand all (auto-expanding during search). Obsidian tasks and file-backed pipeline items show a `> N` badge to preview nested child lines inline.
+  - **Persistent folding & recursive outline trees**: Keyword groups, GitHub repos, Done day groups, Pipeline stages, Sections, Calendar multi-day headers and free days, and the pinned card all remember their collapsed state with one-click collapse/expand all (auto-expanding during search). Obsidian / Apple Notes tasks and file-backed pipeline items show a `> N` badge to expand nested outline blocks recursively (collapsed by default).
   - **Release update check**: Checks GitHub Releases periodically; an icon appears in the header only when an update is available, keeping the top bar clean (manual check lives under `⋯ › Check for Updates…` and **Settings › General**).
   - **Global unified search**: Click the header magnifying glass or press `⌘F` to filter all 7 view types in place (keeping your query across tab switches), or switch to **All** for grouped cross-tab results.
   - **Inline editing & safe delete**: Click any item title to edit inline, and right-click to pin, set priority, move to tomorrow's diary, open WikiLinks, or delete. Deleting an Obsidian task that has child lines asks for confirmation first.
@@ -56,7 +57,7 @@ Requires macOS 14 or later.
    |---|---|
    | Reminders | Reads and saves items in Todo, Pipeline, Sections, and Done |
    | Calendars (as needed) | Only requested when enabling the Calendar tab or choosing categories in Settings |
-   | Control "Notes" | Saves Jots as Apple Notes |
+   | Control "Notes" | Saves Jots, and daily outline tasks when Obsidian is unconfigured |
    | Files / Documents folder (as needed) | Only when reading a pinned card or reading/writing your Obsidian vault |
    | Local `gh` CLI (optional) | Only needed for the PR & Issue tab; reuses your `gh auth login` session |
 

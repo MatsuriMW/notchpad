@@ -284,6 +284,47 @@ class LintArchTests(unittest.TestCase):
             self.assertIn(("Sources/NotchPad/State/BadNet.swift", "backend-network-boundary"), pairs)
             self.assertIn(("Sources/NotchPad/Backends/HugeBackend.swift", "file-size-guard"), pairs)
 
+    def test_diary_source_boundary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Todo/BadObsidian.swift",
+                "let o = model.config.obsidian\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Components/BadObsidian.swift",
+                "let o = model.config.obsidian\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Settings/SettingsCaptureCard.swift",
+                "let o = model.config.obsidian\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Doing/AllowedObsidian.swift",
+                "// lint-allow: diary-source-boundary -- explicit vault path inspection\nlet o = model.config.obsidian\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Pipeline/PipelineTabView.swift",
+                "let o = model.config.obsidian\n",
+            )
+            write_file(
+                root,
+                "Sources/NotchPad/Features/Settings/SettingsPipelineCard.swift",
+                "let o = model.config.obsidian\n",
+            )
+            pairs = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
+            self.assertIn(("Sources/NotchPad/Features/Todo/BadObsidian.swift", "diary-source-boundary"), pairs)
+            self.assertIn(("Sources/NotchPad/Components/BadObsidian.swift", "diary-source-boundary"), pairs)
+            self.assertIn(("Sources/NotchPad/Features/Settings/SettingsCaptureCard.swift", "diary-source-boundary"), pairs)
+            self.assertNotIn(("Sources/NotchPad/Features/Doing/AllowedObsidian.swift", "diary-source-boundary"), pairs)
+            self.assertNotIn(("Sources/NotchPad/Features/Pipeline/PipelineTabView.swift", "diary-source-boundary"), pairs)
+            self.assertNotIn(("Sources/NotchPad/Features/Settings/SettingsPipelineCard.swift", "diary-source-boundary"), pairs)
+
     def test_check_staged_files_guard(self) -> None:
         import importlib.util
         import os

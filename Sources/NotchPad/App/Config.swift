@@ -44,7 +44,7 @@ struct AppConfig: Codable, Equatable {
     }
 }
 
-enum DiarySourceConfig: Equatable {
+enum DiarySourceConfig: Equatable, Sendable {
     case obsidian(ObsidianSpec)
     case appleNotes(AppleNotesDiarySpec)
 
@@ -92,7 +92,7 @@ enum DiarySourceConfig: Equatable {
     }
 }
 
-struct AppleNotesDiarySpec: Codable, Equatable {
+struct AppleNotesDiarySpec: Codable, Equatable, Sendable {
     /// Apple 备忘录文件夹名（默认 "NotchPad"，避免切换中英语言拆出两套文件夹）
     var folder: String?
     /// 按天笔记标题日期格式，默认 "YYYY-MM-DD"
@@ -126,7 +126,7 @@ struct PanelSpec: Codable, Equatable {
     var height: Double?
 }
 
-struct ObsidianSpec: Codable, Equatable {
+struct ObsidianSpec: Codable, Equatable, Sendable {
     /// Vault 根目录，支持 ~
     var vault: String
     /// 日记目录（相对于 vault），默认 "日记"

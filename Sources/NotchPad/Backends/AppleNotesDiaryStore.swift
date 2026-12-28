@@ -13,15 +13,22 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
         let plaintext: String
     }
 
-    private struct DayTarget {
+    private struct DayTarget: Sendable {
         let date: Date
         let dayKey: String
         let title: String
         let virtualPath: String
     }
 
+    private struct MutationResult: Sendable {
+        let tasks: [ObsidianTask]
+        let updatedLine: String?
+    }
+
     private actor Cache {
         private var notesByTitle: [String: (folder: String, id: String, markdown: String)] = [:]
+        // Serializes read-modify-write cycles across `await` suspension points to prevent actor reentrancy lost updates.
+        private let mutationGate = AsyncSerialGate()
 
         func load(spec: AppleNotesDiarySpec, days: Int) async -> Result<[ObsidianTask], BackendError> {
             let folder = spec.resolvedFolder
@@ -87,7 +94,7 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             }
         }
 
-        func readMarkdown(folder: String, title: String) async -> Result<(id: String?, markdown: String), ObsidianWriteError> {
+        private func readMarkdown(folder: String, title: String) async -> Result<(id: String?, markdown: String), ObsidianWriteError> {
             let script = """
             function run(argv) {
               const Notes = Application('Notes');
@@ -119,7 +126,7 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             }
         }
 
-        func writeMarkdown(folder: String, title: String, noteID: String?, markdown: String) async -> Result<String, ObsidianWriteError> {
+        private func writeMarkdown(folder: String, title: String, noteID: String?, markdown: String) async -> Result<String, ObsidianWriteError> {
             let html = AppleNotesOutlineCodec.encodeHTML(title: title, markdownBody: markdown)
             let script = """
             function run(argv) {
@@ -158,35 +165,157 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             }
         }
 
+        func appendTask(
+            spec: AppleNotesDiarySpec,
+            title: String,
+            priority: TaskPriority?,
+            keyword: String
+        ) async -> Result<ObsidianTask, ObsidianWriteError> {
+            await mutationGate.run {
+                guard let today = Self.dayTarget(spec: spec, dayOffset: 0) else {
+                    return .failure(.writeFailed(L.s("无法解析今日备忘录", "Couldn't resolve today's note")))
+                }
+                let folder = spec.resolvedFolder
+                let existing: (id: String?, markdown: String)
+                switch await self.readMarkdown(folder: folder, title: today.title) {
+                case .failure(let err): return .failure(err)
+                case .success(let val): existing = val
+                }
+                switch ObsidianTaskParser.appendTask(to: existing.markdown, title: title, priority: priority, keyword: keyword) {
+                case .failure(let err):
+                    return .failure(err)
+                case .success(let appended):
+                    if case .failure(let err) = await self.writeMarkdown(folder: folder, title: today.title, noteID: existing.id, markdown: appended.updatedText) {
+                        return .failure(err)
+                    }
+                    let parsed = ObsidianTaskParser.parse(text: appended.updatedText, filePath: today.virtualPath, day: today.date, dayKey: today.dayKey, keywords: .default, origin: .appleNotes)
+                    if let created = parsed.first(where: { $0.lineIndex == appended.insertedLineIndex }) {
+                        return .success(created)
+                    }
+                    let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    let fallbackKw = kw.isEmpty ? "TODO" : kw
+                    return .success(ObsidianTask(
+                        id: "\(today.virtualPath):\(appended.insertedLineIndex)",
+                        filePath: today.virtualPath,
+                        fileName: today.title,
+                        day: today.date,
+                        dayKey: today.dayKey,
+                        lineIndex: appended.insertedLineIndex,
+                        keyword: fallbackKw,
+                        isCheckbox: false,
+                        isDone: ObsidianKeywordConfig.default.doneSet.contains(fallbackKw),
+                        priority: priority,
+                        title: ObsidianTaskParser.cleanDisplayTitle(title),
+                        rawTitle: ObsidianTaskParser.cleanEditableTitle(title),
+                        timePrefix: nil,
+                        origin: .appleNotes,
+                        rawLine: appended.insertedLine
+                    ))
+                }
+            }
+        }
+
+        func appendOutline(
+            spec: AppleNotesDiarySpec,
+            rawText: String,
+            priority: TaskPriority?,
+            keyword: String,
+            dayOffset: Int
+        ) async -> Result<[ObsidianTask], ObsidianWriteError> {
+            await mutationGate.run {
+                guard let target = Self.dayTarget(spec: spec, dayOffset: dayOffset) else {
+                    return .failure(.writeFailed(L.s("无法解析目标备忘录", "Couldn't resolve target note")))
+                }
+                let lines = OutlineMarkdownFormatter.formatOutlineLines(rawText, defaultKeyword: keyword, priority: priority, keywords: .default)
+                guard !lines.isEmpty else {
+                    return .failure(.writeFailed(L.s("待办内容不能为空", "Task content cannot be empty")))
+                }
+                let folder = spec.resolvedFolder
+                let existing: (id: String?, markdown: String)
+                switch await self.readMarkdown(folder: folder, title: target.title) {
+                case .failure(let err): return .failure(err)
+                case .success(let val): existing = val
+                }
+                switch ObsidianTaskParser.appendLines(to: existing.markdown, lines: lines) {
+                case .failure(let err):
+                    return .failure(err)
+                case .success(let appended):
+                    if case .failure(let err) = await self.writeMarkdown(folder: folder, title: target.title, noteID: existing.id, markdown: appended.updatedText) {
+                        return .failure(err)
+                    }
+                    let parsed = ObsidianTaskParser.parse(text: appended.updatedText, filePath: target.virtualPath, day: target.date, dayKey: target.dayKey, keywords: .default, origin: .appleNotes)
+                    let range = appended.insertedLineIndex..<(appended.insertedLineIndex + appended.insertedLines.count)
+                    return .success(parsed.filter { range.contains($0.lineIndex) })
+                }
+            }
+        }
+
+        func moveToTomorrow(task: ObsidianTask, spec: AppleNotesDiarySpec) async -> Result<ObsidianMoveResult, ObsidianWriteError> {
+            await mutationGate.run {
+                guard let tomorrow = Self.dayTarget(spec: spec, dayOffset: 1) else {
+                    return .failure(.writeFailed(L.s("无法解析明日备忘录", "Couldn't resolve tomorrow's note")))
+                }
+                if task.filePath == tomorrow.virtualPath {
+                    return .failure(.writeFailed(L.s("该任务已在明天的备忘录里", "Task is already in tomorrow's note")))
+                }
+                let folder = spec.resolvedFolder
+                let srcTitle = Self.title(forDayKey: task.dayKey, day: task.day, spec: spec)
+                let srcState: (id: String?, markdown: String)
+                switch await self.readMarkdown(folder: folder, title: srcTitle) {
+                case .failure(let err): return .failure(err)
+                case .success(let val): srcState = val
+                }
+                let dstState: (id: String?, markdown: String)
+                switch await self.readMarkdown(folder: folder, title: tomorrow.title) {
+                case .failure(let err): return .failure(err)
+                case .success(let val): dstState = val
+                }
+                switch ObsidianTaskParser.moveTaskBlock(from: srcState.markdown, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, into: dstState.markdown) {
+                case .failure(let err): return .failure(err)
+                case .success(let moved):
+                    // Write destination first so a failure never loses the task block.
+                    if case .failure(let err) = await self.writeMarkdown(folder: folder, title: tomorrow.title, noteID: dstState.id, markdown: moved.updatedTarget) {
+                        return .failure(err)
+                    }
+                    if case .failure(let err) = await self.writeMarkdown(folder: folder, title: srcTitle, noteID: srcState.id, markdown: moved.updatedSource) {
+                        return .failure(err)
+                    }
+                    return .success(ObsidianMoveResult(movedLineCount: moved.movedLineCount, targetFilePath: tomorrow.virtualPath))
+                }
+            }
+        }
+
         func mutateLine(
             task: ObsidianTask,
             spec: AppleNotesDiarySpec,
-            transform: (String) -> Result<(updatedText: String, updatedLine: String?), ObsidianWriteError>
-        ) async -> Result<(tasks: [ObsidianTask], updatedLine: String?), ObsidianWriteError> {
-            let folder = spec.resolvedFolder
-            let title = Self.title(forDayKey: task.dayKey, day: task.day, spec: spec)
-            let existing: (id: String?, markdown: String)
-            switch await readMarkdown(folder: folder, title: title) {
-            case .failure(let err): return .failure(err)
-            case .success(let val): existing = val
+            transform: @escaping @Sendable (String) -> Result<(updatedText: String, updatedLine: String?), ObsidianWriteError>
+        ) async -> Result<MutationResult, ObsidianWriteError> {
+            await mutationGate.run {
+                let folder = spec.resolvedFolder
+                let title = Self.title(forDayKey: task.dayKey, day: task.day, spec: spec)
+                let existing: (id: String?, markdown: String)
+                switch await self.readMarkdown(folder: folder, title: title) {
+                case .failure(let err): return .failure(err)
+                case .success(let val): existing = val
+                }
+                let transformed: (updatedText: String, updatedLine: String?)
+                switch transform(existing.markdown) {
+                case .failure(let err): return .failure(err)
+                case .success(let val): transformed = val
+                }
+                if case .failure(let err) = await self.writeMarkdown(folder: folder, title: title, noteID: existing.id, markdown: transformed.updatedText) {
+                    return .failure(err)
+                }
+                let parsed = ObsidianTaskParser.parse(
+                    text: transformed.updatedText,
+                    filePath: task.filePath,
+                    day: task.day,
+                    dayKey: task.dayKey,
+                    keywords: .default,
+                    origin: .appleNotes
+                )
+                return .success(MutationResult(tasks: parsed, updatedLine: transformed.updatedLine))
             }
-            let transformed: (updatedText: String, updatedLine: String?)
-            switch transform(existing.markdown) {
-            case .failure(let err): return .failure(err)
-            case .success(let val): transformed = val
-            }
-            guard case .success = await writeMarkdown(folder: folder, title: title, noteID: existing.id, markdown: transformed.updatedText) else {
-                return .failure(.writeFailed(L.s("写入 macOS 备忘录失败", "Couldn't update Apple Note")))
-            }
-            let parsed = ObsidianTaskParser.parse(
-                text: transformed.updatedText,
-                filePath: task.filePath,
-                day: task.day,
-                dayKey: task.dayKey,
-                keywords: .default,
-                origin: .appleNotes
-            )
-            return .success((tasks: parsed, updatedLine: transformed.updatedLine))
         }
 
         func cachedNoteID(folder: String, title: String) -> String? {
@@ -245,106 +374,18 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
     }
 
     func appendTask(source: DiarySourceConfig, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
-        guard let spec = source.notesSpec, let today = Cache.dayTarget(spec: spec, dayOffset: 0) else {
-            return .failure(.writeFailed(L.s("无法解析今日备忘录", "Couldn't resolve today's note")))
-        }
-        let folder = spec.resolvedFolder
-        let existing: (id: String?, markdown: String)
-        switch await cache.readMarkdown(folder: folder, title: today.title) {
-        case .failure(let err): return .failure(err)
-        case .success(let val): existing = val
-        }
-        switch ObsidianTaskParser.appendTask(to: existing.markdown, title: title, priority: priority, keyword: keyword) {
-        case .failure(let err):
-            return .failure(err)
-        case .success(let appended):
-            if case .failure(let err) = await cache.writeMarkdown(folder: folder, title: today.title, noteID: existing.id, markdown: appended.updatedText) {
-                return .failure(err)
-            }
-            let parsed = ObsidianTaskParser.parse(text: appended.updatedText, filePath: today.virtualPath, day: today.date, dayKey: today.dayKey, keywords: .default, origin: .appleNotes)
-            if let created = parsed.first(where: { $0.lineIndex == appended.insertedLineIndex }) {
-                return .success(created)
-            }
-            let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            let fallbackKw = kw.isEmpty ? "TODO" : kw
-            return .success(ObsidianTask(
-                id: "\(today.virtualPath):\(appended.insertedLineIndex)",
-                filePath: today.virtualPath,
-                fileName: today.title,
-                day: today.date,
-                dayKey: today.dayKey,
-                lineIndex: appended.insertedLineIndex,
-                keyword: fallbackKw,
-                isCheckbox: false,
-                isDone: ObsidianKeywordConfig.default.doneSet.contains(fallbackKw),
-                priority: priority,
-                title: ObsidianTaskParser.cleanDisplayTitle(title),
-                rawTitle: ObsidianTaskParser.cleanEditableTitle(title),
-                timePrefix: nil,
-                origin: .appleNotes,
-                rawLine: appended.insertedLine
-            ))
-        }
+        guard let spec = source.notesSpec else { return .failure(.writeFailed(L.s("无法解析今日备忘录", "Couldn't resolve today's note"))) }
+        return await cache.appendTask(spec: spec, title: title, priority: priority, keyword: keyword)
     }
 
     func appendOutline(source: DiarySourceConfig, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError> {
-        guard let spec = source.notesSpec, let target = Cache.dayTarget(spec: spec, dayOffset: dayOffset) else {
-            return .failure(.writeFailed(L.s("无法解析目标备忘录", "Couldn't resolve target note")))
-        }
-        let lines = OutlineMarkdownFormatter.formatOutlineLines(rawText, defaultKeyword: keyword, priority: priority, keywords: .default)
-        guard !lines.isEmpty else {
-            return .failure(.writeFailed(L.s("待办内容不能为空", "Task content cannot be empty")))
-        }
-        let folder = spec.resolvedFolder
-        let existing: (id: String?, markdown: String)
-        switch await cache.readMarkdown(folder: folder, title: target.title) {
-        case .failure(let err): return .failure(err)
-        case .success(let val): existing = val
-        }
-        switch ObsidianTaskParser.appendLines(to: existing.markdown, lines: lines) {
-        case .failure(let err):
-            return .failure(err)
-        case .success(let appended):
-            if case .failure(let err) = await cache.writeMarkdown(folder: folder, title: target.title, noteID: existing.id, markdown: appended.updatedText) {
-                return .failure(err)
-            }
-            let parsed = ObsidianTaskParser.parse(text: appended.updatedText, filePath: target.virtualPath, day: target.date, dayKey: target.dayKey, keywords: .default, origin: .appleNotes)
-            let range = appended.insertedLineIndex..<(appended.insertedLineIndex + appended.insertedLines.count)
-            return .success(parsed.filter { range.contains($0.lineIndex) })
-        }
+        guard let spec = source.notesSpec else { return .failure(.writeFailed(L.s("无法解析目标备忘录", "Couldn't resolve target note"))) }
+        return await cache.appendOutline(spec: spec, rawText: rawText, priority: priority, keyword: keyword, dayOffset: dayOffset)
     }
 
     func moveToTomorrow(task: ObsidianTask, source: DiarySourceConfig) async -> Result<ObsidianMoveResult, ObsidianWriteError> {
-        guard let spec = source.notesSpec, let tomorrow = Cache.dayTarget(spec: spec, dayOffset: 1) else {
-            return .failure(.writeFailed(L.s("无法解析明日备忘录", "Couldn't resolve tomorrow's note")))
-        }
-        if task.filePath == tomorrow.virtualPath {
-            return .failure(.writeFailed(L.s("该任务已在明天的备忘录里", "Task is already in tomorrow's note")))
-        }
-        let folder = spec.resolvedFolder
-        let srcTitle = Cache.title(forDayKey: task.dayKey, day: task.day, spec: spec)
-        let srcState: (id: String?, markdown: String)
-        switch await cache.readMarkdown(folder: folder, title: srcTitle) {
-        case .failure(let err): return .failure(err)
-        case .success(let val): srcState = val
-        }
-        let dstState: (id: String?, markdown: String)
-        switch await cache.readMarkdown(folder: folder, title: tomorrow.title) {
-        case .failure(let err): return .failure(err)
-        case .success(let val): dstState = val
-        }
-        switch ObsidianTaskParser.moveTaskBlock(from: srcState.markdown, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, into: dstState.markdown) {
-        case .failure(let err): return .failure(err)
-        case .success(let moved):
-            // Write destination first so a failure never loses the task block.
-            if case .failure(let err) = await cache.writeMarkdown(folder: folder, title: tomorrow.title, noteID: dstState.id, markdown: moved.updatedTarget) {
-                return .failure(err)
-            }
-            if case .failure(let err) = await cache.writeMarkdown(folder: folder, title: srcTitle, noteID: srcState.id, markdown: moved.updatedSource) {
-                return .failure(err)
-            }
-            return .success(ObsidianMoveResult(movedLineCount: moved.movedLineCount, targetFilePath: tomorrow.virtualPath))
-        }
+        guard let spec = source.notesSpec else { return .failure(.writeFailed(L.s("无法解析明日备忘录", "Couldn't resolve tomorrow's note"))) }
+        return await cache.moveToTomorrow(task: task, spec: spec)
     }
 
     private static func matchMutatedTask(

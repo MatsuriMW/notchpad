@@ -3,13 +3,19 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// 统一条目行内编辑卡片：用于 Obsidian 日记任务与 Apple 提醒事项的精细编辑、双链预览与安全删除。
+/// 统一条目行内编辑卡片：用于 Obsidian 日记任务、macOS 备忘录条目与 Apple 提醒事项的精细编辑、实体预览与安全删除。
+enum EditorItemSource {
+    case obsidian
+    case appleNotes
+    case reminder
+}
+
 struct ItemEditorCard: View {
     let model: AppModel
     let sourceLabel: String
     let sourceColor: Color
     let accent: Color
-    let isObsidian: Bool
+    let source: EditorItemSource
     let childLineCount: Int
     let isPinned: Bool
     let priority: TaskPriority?
@@ -31,8 +37,10 @@ struct ItemEditorCard: View {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var supportsWikiLinks: Bool { source == .obsidian }
+
     private var entities: [InlineActionEntity] {
-        InlineEntityParser.extractActions(from: draft)
+        InlineEntityParser.filterActionEntities(from: draft, allowWikiLinks: supportsWikiLinks)
     }
 
     var body: some View {
@@ -90,7 +98,7 @@ struct ItemEditorCard: View {
                     .help(isPinned ? L.s("取消置顶", "Unpin") : L.s("置顶", "Pin"))
                 }
 
-                if isObsidian, let onOpenSource {
+                if source != .reminder, let onOpenSource {
                     Button(action: onOpenSource) {
                         Image(systemName: "arrow.up.right")
                             .font(.system(size: 9.5, weight: .bold))
@@ -100,7 +108,9 @@ struct ItemEditorCard: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(L.s("在 Obsidian 中打开原文件", "Open source file in Obsidian"))
+                    .help(source == .obsidian
+                        ? DiaryTaskOrigin.obsidian.openSourceHelpLabel
+                        : DiaryTaskOrigin.appleNotes.openSourceHelpLabel)
                 }
             }
 
@@ -108,9 +118,7 @@ struct ItemEditorCard: View {
             TextField(
                 "",
                 text: $draft,
-                prompt: Text(isObsidian
-                    ? L.s("编辑任务（支持 [[双链]] 与 [[笔记|别名]]）", "Edit task (supports [[WikiLink]] and [[Note|Alias]])")
-                    : L.s("编辑提醒事项内容", "Edit reminder title"))
+                prompt: Text(editorPrompt)
                     .foregroundColor(Theme.faint),
                 axis: .vertical
             )
@@ -265,7 +273,7 @@ struct ItemEditorCard: View {
             }
             .buttonStyle(.plain)
             .disabled(onOpenWikiLink == nil)
-            .help(isObsidian
+            .help(supportsWikiLinks
                 ? L.s("在 Obsidian 中打开「\(link.obsidianTarget)」", "Open “\(link.obsidianTarget)” in Obsidian")
                 : link.raw)
 
@@ -329,6 +337,17 @@ struct ItemEditorCard: View {
             }
             .buttonStyle(.plain)
             .help(fn.raw)
+        }
+    }
+
+    private var editorPrompt: String {
+        switch source {
+        case .obsidian:
+            return L.s("编辑任务（支持 [[双链]] 与 [[笔记|别名]]）", "Edit task (supports [[WikiLink]] and [[Note|Alias]])")
+        case .appleNotes:
+            return L.s("编辑备忘录条目内容", "Edit note item")
+        case .reminder:
+            return L.s("编辑提醒事项内容", "Edit reminder title")
         }
     }
 }

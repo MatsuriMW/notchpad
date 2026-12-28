@@ -73,7 +73,7 @@ class VerifyLoopTests(unittest.TestCase):
         )
         self.assertEqual(
             [s["id"] for s in ui_plan["steps"]],
-            ["test-lint-arch", "test-verify-loop", "lint-arch", "swift-test"],
+            ["test-lint-arch", "test-verify-loop", "lint-arch", "swift-test", "swift-build"],
         )
         self.assertTrue(ui_plan["flags"]["visual_inspect_required"])
         self.assertTrue(ui_plan["flags"]["dual_build_required"])
@@ -131,7 +131,7 @@ class VerifyLoopTests(unittest.TestCase):
         )
         self.assertEqual(
             [s["id"] for s in plan["steps"]],
-            ["test-lint-arch", "test-verify-loop", "lint-arch", "swift-test", "build-app", "snapshot", "git-diff-check", "git-diff-cached-check"],
+            ["test-lint-arch", "test-verify-loop", "lint-arch", "swift-test", "swift-build", "build-app", "snapshot", "git-diff-check", "check-staged-files", "git-diff-cached-check"],
         )
 
     def test_prune_old_verify_dirs_keeps_newest(self) -> None:
@@ -202,7 +202,7 @@ class VerifyLoopTests(unittest.TestCase):
         self.assertFalse(backend_plan["flags"]["visual_inspect_required"])
 
         demo_plan = verify_loop.plan_verification(
-            changed_files=["Sources/NotchPad/Backends/Demo/DemoObsidianBackend.swift"],
+            changed_files=["Sources/NotchPad/Backends/Demo/DemoDiaryBackend.swift"],
             mode="fast",
         )
         self.assertTrue(demo_plan["flags"]["visual_inspect_required"])
@@ -230,6 +230,7 @@ class VerifyLoopTests(unittest.TestCase):
             "scripts/test-verify-loop.py",
             "scripts/lint-arch.py",
             "swift test",
+            "swift build",
             "./build.sh",
             "build/NotchPad.app/Contents/MacOS/NotchPad",
             "build/NotchPad.app/Contents/Resources/LICENSE",

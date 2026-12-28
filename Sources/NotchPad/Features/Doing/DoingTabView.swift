@@ -31,9 +31,9 @@ struct DoingTabView: View {
                     ? (targetDay == .tomorrow ? L.s("记入明日日记 DOING", "Save DOING to Tomorrow") : L.s("记入今日日记 DOING", "Save DOING to Today"))
                     : (targetDay == .tomorrow ? L.s("记入明日备忘录 DOING", "Save DOING to Tomorrow's Note") : L.s("记入今日备忘录 DOING", "Save DOING to Today's Note")),
                 onPrimarySubmit: { rawText, priority, showFeedback, restoreDraft in
-                    let label = targetDay == .tomorrow
-                        ? L.s("已记入明日 DOING", "Saved DOING to tomorrow")
-                        : L.s("已记入 DOING", "Saved as DOING")
+                    let label = isObsidian
+                        ? (targetDay == .tomorrow ? L.s("已记入明日日记 DOING", "Saved DOING to tomorrow's diary") : L.s("已记入今日日记 DOING", "Saved DOING to today's diary"))
+                        : (targetDay == .tomorrow ? L.s("已记入明日备忘录 DOING", "Saved DOING to tomorrow's note") : L.s("已记入今日备忘录 DOING", "Saved DOING to today's note"))
                     let color = targetDay == .tomorrow ? Theme.amber : Theme.taskDoing
                     model.obsidian.appendOutline(rawText, priority: priority, targetDay: targetDay, source: model.diarySource, keyword: "DOING") { result in
                         switch result {
@@ -165,7 +165,7 @@ private struct DoingTaskList: View {
                                 countText: "\(group.items.count)",
                                 titleColor: titleColor,
                                 collapsed: collapsed,
-                                helpText: group.key.isUngrouped
+                                helpText: (group.key.isUngrouped || !hasObsidian)
                                     ? L.s("左键折叠", "Click to collapse")
                                     : L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
                                 onRightClick: (group.key.isUngrouped || !hasObsidian) ? nil : {
@@ -289,10 +289,7 @@ private struct DoingTaskList: View {
             onMoveToTomorrow: obsTask.map { task in {
                 obsidian.moveToTomorrow(task, source: model.diarySource, pins: pins) { result in
                     if case .success = result {
-                        let msg = task.origin == .appleNotes
-                            ? L.s("已移到明天备忘录", "Moved to tomorrow's note")
-                            : L.s("已移到明天日记", "Moved to tomorrow's diary")
-                        CaptureToastHUD.shared.show(msg)
+                        CaptureToastHUD.shared.show(task.origin.movedToTomorrowToast)
                     }
                 }
             } },

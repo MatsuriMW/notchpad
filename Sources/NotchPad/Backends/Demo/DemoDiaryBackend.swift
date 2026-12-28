@@ -134,18 +134,27 @@ final class DemoDiaryBackend: DiaryTaskBackend {
                 id: t.id, filePath: AppleNotesOutlineCodec.noteVirtualPath(folder: source.notesSpec?.resolvedFolder ?? "NotchPad", dayKey: t.dayKey),
                 fileName: t.dayKey, day: t.day, dayKey: t.dayKey, lineIndex: t.lineIndex,
                 keyword: t.keyword, isCheckbox: t.isCheckbox, isDone: t.isDone, priority: t.priority,
-                title: t.title, rawTitle: t.rawTitle, childLineCount: t.childLineCount, childLines: t.childLines,
+                title: t.title, rawTitle: Self.stripWikiLinks(t.rawTitle), childLineCount: t.childLineCount, childLines: t.childLines,
                 timePrefix: t.timePrefix, effectiveTimePrefix: t.effectiveTimePrefix,
                 isAgentRecord: t.isAgentRecord, timeRangeText: t.timeRangeText, origin: .appleNotes, rawLine: t.rawLine
             )
         })
     }
 
+    private static func stripWikiLinks(_ text: String) -> String {
+        WikiLinkParser.parse(text).map { segment in
+            switch segment {
+            case .plain(let chunk): return chunk
+            case .wikiLink(let link): return link.displayText
+            }
+        }.joined()
+    }
+
     func activeKeywordConfig(source: DiarySourceConfig) async -> ObsidianKeywordConfig { .default }
 
     func appendTask(source: DiarySourceConfig, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .failure(.writeFailed("待办内容不能为空")) }
+        guard !trimmed.isEmpty else { return .failure(.writeFailed(L.s("待办内容不能为空", "Task content cannot be empty"))) }
         let normalizedKw = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let kw = normalizedKw.isEmpty ? "TODO" : normalizedKw
         let isDone = ObsidianKeywordConfig.default.doneSet.contains(kw)
@@ -168,7 +177,7 @@ final class DemoDiaryBackend: DiaryTaskBackend {
 
     func appendOutline(source: DiarySourceConfig, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError> {
         let formatted = OutlineMarkdownFormatter.formatOutlineLines(rawText, defaultKeyword: keyword, priority: priority)
-        guard !formatted.isEmpty else { return .failure(.writeFailed("待办内容不能为空")) }
+        guard !formatted.isEmpty else { return .failure(.writeFailed(L.s("待办内容不能为空", "Task content cannot be empty"))) }
         let baseDay = source.resolvedDayBoundary.logicalDay(for: Date())
         let targetDay = Calendar.current.date(byAdding: .day, value: dayOffset, to: baseDay) ?? baseDay
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
@@ -211,7 +220,7 @@ final class DemoDiaryBackend: DiaryTaskBackend {
 
     func setKeyword(task: ObsidianTask, keyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         let normalized = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard ObsidianLineScanner.isValidKeyword(normalized) else { return .failure(.writeFailed("无效的任务关键词")) }
+        guard ObsidianLineScanner.isValidKeyword(normalized) else { return .failure(.writeFailed(L.s("无效的任务关键词", "Invalid task keyword"))) }
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
         let old = tasks[i]
         let updated = ObsidianTask(
@@ -237,7 +246,7 @@ final class DemoDiaryBackend: DiaryTaskBackend {
 
     func updateTitle(task: ObsidianTask, newTitle: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .failure(.writeFailed("标题不能为空")) }
+        guard !trimmed.isEmpty else { return .failure(.writeFailed(L.s("标题不能为空", "Title cannot be empty"))) }
         guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
         tasks[i].title = ObsidianTaskParser.cleanDisplayTitle(trimmed)
         tasks[i].rawTitle = ObsidianTaskParser.cleanEditableTitle(trimmed)

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 #if canImport(NotchPadCore)
 import NotchPadCore
 #endif
@@ -48,5 +49,91 @@ enum Fmt {
         f.locale = locale
         f.dateFormat = format
         return f
+    }
+}
+
+extension DiarySourceConfig {
+    var shortSourceLabel: String {
+        isObsidian ? L.s("日记", "Diary") : L.s("备忘录", "Notes")
+    }
+
+    var fullSourceLabel: String {
+        isObsidian ? L.s("Obsidian 日记", "Obsidian diary") : L.s("macOS 备忘录", "Apple Notes")
+    }
+
+    var targetDayMenuTitle: String {
+        isObsidian ? L.s("目标日记", "Target Diary") : L.s("目标备忘录", "Target Note")
+    }
+
+    var accentColor: Color {
+        isObsidian ? Theme.cyan : Theme.green
+    }
+}
+
+extension DiaryTaskOrigin {
+    var badgeLabel: String {
+        switch self {
+        case .obsidian: return L.s("日记", "Diary")
+        case .appleNotes: return L.s("备忘录", "Notes")
+        }
+    }
+
+    var badgeColor: Color {
+        switch self {
+        case .obsidian: return Theme.cyan
+        case .appleNotes: return Theme.green
+        }
+    }
+
+    var openInAppLabel: String {
+        switch self {
+        case .obsidian: return L.s("在 Obsidian 中打开", "Open in Obsidian")
+        case .appleNotes: return L.s("在备忘录中打开", "Open in Notes")
+        }
+    }
+
+    var openSourceHelpLabel: String {
+        switch self {
+        case .obsidian: return L.s("在 Obsidian 中打开原文件", "Open source file in Obsidian")
+        case .appleNotes: return L.s("在备忘录中打开原笔记", "Open source note in Apple Notes")
+        }
+    }
+
+    var markDoneHelpLabel: String {
+        switch self {
+        case .obsidian: return L.s("写回日记：标记 DONE", "Mark DONE in diary")
+        case .appleNotes: return L.s("写回备忘录：标记 DONE", "Mark DONE in note")
+        }
+    }
+
+    var moveToTomorrowMenuLabel: String {
+        switch self {
+        case .obsidian: return L.s("移到明天日记", "Move to Tomorrow's Diary")
+        case .appleNotes: return L.s("移到明天备忘录", "Move to Tomorrow's Note")
+        }
+    }
+
+    var movedToTomorrowToast: String {
+        switch self {
+        case .obsidian: return L.s("已移到明天日记", "Moved to tomorrow's diary")
+        case .appleNotes: return L.s("已移到明天备忘录", "Moved to tomorrow's note")
+        }
+    }
+}
+
+extension ObsidianWriteError {
+    func displayMessage(for source: DiarySourceConfig) -> String {
+        switch self {
+        case .lineChanged:
+            return L.s("原文已变更，未写入", "Line changed — nothing was written")
+        case .hasChildren(let count):
+            return L.s("该条目下有 \(count) 行子内容，需确认后删除", "Confirm deletion including \(count) child line(s)")
+        case .fileUnreadable(let detail):
+            return source.isObsidian
+                ? L.s("读不到日记文件：\(detail)", "Couldn't read diary file: \(detail)")
+                : L.s("读不到备忘录：\(detail)", "Couldn't read note: \(detail)")
+        case .writeFailed(let detail):
+            return L.s("写入失败：\(detail)", "Write failed: \(detail)")
+        }
     }
 }

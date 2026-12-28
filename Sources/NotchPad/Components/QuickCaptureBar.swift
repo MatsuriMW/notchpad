@@ -73,6 +73,7 @@ struct QuickCaptureBar: View {
                     showPriorityMenu: showPriority,
                     onSelectPriority: { draftPriority = $0 },
                     targetDay: targetDay?.wrappedValue,
+                    targetDayMenuTitle: model.diarySource.targetDayMenuTitle,
                     onSelectTargetDay: targetDay != nil ? { targetDay?.wrappedValue = $0 } : nil,
                     onPrimarySubmit: triggerPrimary,
                     onSecondarySubmit: onSecondarySubmit != nil ? triggerSecondary : nil
@@ -170,7 +171,7 @@ struct QuickCaptureBar: View {
             }
         }
         if let targetDay {
-            Menu(L.s("目标日记", "Target Diary")) {
+            Menu(model.diarySource.targetDayMenuTitle) {
                 Button {
                     targetDay.wrappedValue = .today
                 } label: {
@@ -196,7 +197,7 @@ struct QuickCaptureBar: View {
     private func targetDayToggle(_ binding: Binding<CaptureTargetDay>) -> some View {
         let isTomorrow = binding.wrappedValue == .tomorrow
         return HStack(spacing: 2) {
-            dayChip(title: L.s("今天", "Today"), selected: !isTomorrow, activeColor: Theme.cyan) {
+            dayChip(title: L.s("今天", "Today"), selected: !isTomorrow, activeColor: model.diarySource.accentColor) {
                 binding.wrappedValue = .today
             }
             dayChip(title: L.s("明天", "Tomorrow"), selected: isTomorrow, activeColor: Theme.amber) {

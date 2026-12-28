@@ -122,7 +122,7 @@ private struct UnifiedTodoList: View {
         let focusedCount = items.filter(isFocused).count
         let grouped = model.todoSortMode == .wikiLinkGroup ? model.groupedTodoItems(from: items) : []
         let groupIDs = grouped.map(\.key.id)
-        let showReminderInlineError = hasObsidian && !listNames.isEmpty && (reminders.state == .denied || isFailed(reminders.state))
+        let showReminderInlineError = !listNames.isEmpty && (reminders.state == .denied || isFailed(reminders.state))
 
         VStack(spacing: 6) {
             HStack(spacing: 7) {
@@ -176,10 +176,6 @@ private struct UnifiedTodoList: View {
 
             if !hasObsidian && obsidian.state == .denied {
                 SourceGate(state: obsidian.state, what: L.s("备忘录", "Notes"), pane: .automation) {
-                    listContent(items: items, grouped: grouped, focusedCount: focusedCount)
-                }
-            } else if !hasObsidian && !listNames.isEmpty && reminders.state == .denied {
-                SourceGate(state: reminders.state, what: L.s("提醒事项", "Reminders"), pane: .reminders) {
                     listContent(items: items, grouped: grouped, focusedCount: focusedCount)
                 }
             } else {
@@ -295,9 +291,9 @@ private struct UnifiedTodoList: View {
         if items.isEmpty {
             if search.isActive {
                 SearchEmptyState(model: model, search: search, accent: accent)
-            } else if hasObsidian, case .failed(let msg) = obsidian.state {
+            } else if case .failed(let msg) = obsidian.state {
                 EmptyLine(text: msg)
-            } else if (hasObsidian && obsidian.state == .idle) || (!listNames.isEmpty && reminders.state == .idle) {
+            } else if obsidian.state == .idle || (!listNames.isEmpty && reminders.state == .idle) {
                 EmptyLine(text: L.s("正在读取待办…", "Loading tasks…"))
             } else {
                 EmptyLine(text: L.s("暂无未完成待办", "No open tasks"))
@@ -315,7 +311,7 @@ private struct UnifiedTodoList: View {
                                 countText: "\(group.items.count)",
                                 titleColor: titleColor,
                                 collapsed: collapsed,
-                                helpText: group.key.isUngrouped
+                                helpText: (group.key.isUngrouped || !hasObsidian)
                                     ? L.s("左键折叠", "Click to collapse")
                                     : L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
                                 onRightClick: (group.key.isUngrouped || !hasObsidian) ? nil : {
@@ -418,10 +414,7 @@ private struct UnifiedTodoList: View {
         return {
             obsidian.moveToTomorrow(task, source: model.diarySource, pins: pins) { result in
                 if case .success = result {
-                    let msg = task.origin == .appleNotes
-                        ? L.s("已移到明天备忘录", "Moved to tomorrow's note")
-                        : L.s("已移到明天日记", "Moved to tomorrow's diary")
-                    CaptureToastHUD.shared.show(msg)
+                    CaptureToastHUD.shared.show(task.origin.movedToTomorrowToast)
                 }
             }
         }

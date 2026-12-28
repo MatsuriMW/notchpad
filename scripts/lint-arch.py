@@ -36,10 +36,24 @@ EVENT_STORE_RE = re.compile(r"\bEKEventStore\s*\(")
 PROCESS_INIT_RE = re.compile(r"\bProcess\s*\(")
 COLOR_HEX_RE = re.compile(r"\bColor\s*\(\s*hex\s*:")
 CONFIG_TABS_RE = re.compile(r"\.config\.tabs\b")
+CONFIG_OBSIDIAN_RE = re.compile(r"\.config\.obsidian\b")
 EDITING_ASSIGN_RE = re.compile(r"\.editing\s*=(?!=)")
 FOLD_STATE_RE = re.compile(r"@State\s+(?:private\s+)?var\s+(?:collapsed|expanded)[A-Za-z0-9_]*\b")
 FOCUS_OWNER_RE = re.compile(r"\b(?:NSApp\.activate\s*\(|frontmostApplication\b)")
 URL_SESSION_RE = re.compile(r"\bURLSession\b")
+
+DIARY_SOURCE_RESTRICTED_PREFIXES = (
+    "Sources/NotchPad/Features/Todo/",
+    "Sources/NotchPad/Features/Doing/",
+    "Sources/NotchPad/Features/Done/",
+    "Sources/NotchPad/Features/Shell/",
+    "Sources/NotchPad/Components/",
+)
+DIARY_SOURCE_RESTRICTED_FILES = {
+    "Sources/NotchPad/Features/Settings/SettingsView.swift",
+    "Sources/NotchPad/Features/Settings/SettingsCaptureCard.swift",
+    "Sources/NotchPad/Features/Settings/SettingsModulesCard.swift",
+}
 
 MAX_UI_LINES = 560
 MAX_STATE_LINES = 350
@@ -373,6 +387,18 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
                     rel,
                     ln,
                     "use model.visibleTabs instead of .config.tabs outside Settings/",
+                ))
+
+    # 7b. diary-source-boundary (keep Apple Notes fallback unified behind model.diarySource)
+    if rel.startswith(DIARY_SOURCE_RESTRICTED_PREFIXES) or rel in DIARY_SOURCE_RESTRICTED_FILES:
+        for m in CONFIG_OBSIDIAN_RE.finditer(code):
+            ln = line_number_at(code, m.start())
+            if "diary-source-boundary" not in allowed.get(ln, set()):
+                violations.append(Violation(
+                    "diary-source-boundary",
+                    rel,
+                    ln,
+                    "use model.diarySource instead of .config.obsidian so Apple Notes fallback stays consistent",
                 ))
 
     # 8. no-raw-editing-write

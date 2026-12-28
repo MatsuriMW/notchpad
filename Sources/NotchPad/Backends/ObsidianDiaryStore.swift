@@ -34,7 +34,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
             }
 
             var perTarget: [[ObsidianTask]?] = Array(repeating: nil, count: targets.count)
-            var misses: [(index: Int, target: (date: Date, dayKey: String, path: String), mtime: Date)] = []
+            var misses: [(index: Int, target: (date: Date, dayKey: String, path: String), mtime: Date, size: UInt64)] = []
             for (idx, target) in targets.enumerated() {
                 guard let attrs = try? fm.attributesOfItem(atPath: target.path) else {
                     entries.removeValue(forKey: target.path)
@@ -45,7 +45,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
                 if let cached = entries[target.path], cached.mtime == mtime, cached.size == size {
                     perTarget[idx] = cached.tasks
                 } else {
-                    misses.append((idx, target, mtime))
+                    misses.append((idx, target, mtime, size))
                 }
             }
 
@@ -53,25 +53,25 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
                 let m = misses[0]
                 if let text = try? String(contentsOfFile: m.target.path, encoding: .utf8) {
                     let parsed = ObsidianTaskParser.parse(text: text, filePath: m.target.path, day: m.target.date, dayKey: m.target.dayKey, keywords: keywords)
-                    entries[m.target.path] = (mtime: m.mtime, size: Self.fileSize(at: m.target.path), tasks: parsed)
+                    entries[m.target.path] = (mtime: m.mtime, size: m.size, tasks: parsed)
                     perTarget[m.index] = parsed
                 }
             } else if misses.count > 1 {
-                let parsedResults = await withTaskGroup(of: (Int, String, Date, [ObsidianTask])?.self) { group in
+                let parsedResults = await withTaskGroup(of: (Int, String, Date, UInt64, [ObsidianTask])?.self) { group in
                     for m in misses {
-                        let (path, day, dayKey, mtime, idx, kw) = (m.target.path, m.target.date, m.target.dayKey, m.mtime, m.index, keywords)
+                        let (path, day, dayKey, mtime, size, idx, kw) = (m.target.path, m.target.date, m.target.dayKey, m.mtime, m.size, m.index, keywords)
                         group.addTask {
                             guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
-                            return (idx, path, mtime, ObsidianTaskParser.parse(text: text, filePath: path, day: day, dayKey: dayKey, keywords: kw))
+                            return (idx, path, mtime, size, ObsidianTaskParser.parse(text: text, filePath: path, day: day, dayKey: dayKey, keywords: kw))
                         }
                     }
-                    var collected: [(Int, String, Date, [ObsidianTask])] = []
+                    var collected: [(Int, String, Date, UInt64, [ObsidianTask])] = []
                     collected.reserveCapacity(misses.count)
                     for await item in group { if let item { collected.append(item) } }
                     return collected
                 }
-                for (idx, path, mtime, tasks) in parsedResults {
-                    entries[path] = (mtime: mtime, size: Self.fileSize(at: path), tasks: tasks)
+                for (idx, path, mtime, size, tasks) in parsedResults {
+                    entries[path] = (mtime: mtime, size: size, tasks: tasks)
                     perTarget[idx] = tasks
                 }
             }
@@ -85,10 +85,6 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
 
         func activeKeywordConfig(spec: ObsidianSpec) -> ObsidianKeywordConfig {
             resolveKeywords(spec: spec, fm: .default)
-        }
-
-        private static func fileSize(at path: String) -> UInt64 {
-            ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.uint64Value ?? 0
         }
 
         private func updateCachedTask(filePath: String, replacing taskID: String, with updated: ObsidianTask) {

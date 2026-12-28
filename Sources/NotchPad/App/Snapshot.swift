@@ -100,6 +100,20 @@ enum Snapshot {
             try? await Task.sleep(for: .milliseconds(350))
             await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
                           to: dir.appendingPathComponent("\(lang)-notes-mode-todo.png"))
+            if let notesTask = model.obsidian.todoTasks.first {
+                model.obsidian.beginEdit(notesTask)
+                try? await Task.sleep(for: .milliseconds(250))
+                await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                              to: dir.appendingPathComponent("\(lang)-notes-mode-editing.png"))
+                model.obsidian.endEdit(save: false, source: model.diarySource, pins: model.pins)
+            }
+            if let doingIdx = model.visibleTabs.firstIndex(where: { $0.type == .doing }) {
+                model.tabIndex = doingIdx
+                try? await Task.sleep(for: .milliseconds(250))
+                await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                              to: dir.appendingPathComponent("\(lang)-notes-mode-doing.png"))
+            }
+            model.tabIndex = 0
             model.showingSettings = true
             model.settingsSection = .capture
             try? await Task.sleep(for: .milliseconds(300))

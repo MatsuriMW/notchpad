@@ -68,6 +68,9 @@ if (( SNAPSHOT_ONLY == 0 )); then
   echo "▶ Running unit tests…"
   swift test
 
+  echo "▶ Building SwiftPM app target…"
+  swift build
+
   if (( FAST_MODE == 1 )); then
     echo "✓ Fast verification gates passed (skipped build.sh)."
     exit 0

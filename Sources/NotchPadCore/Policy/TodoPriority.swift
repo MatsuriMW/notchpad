@@ -92,7 +92,7 @@ public struct TodoSortKey: Equatable, Sendable {
 }
 
 public enum TodoOrdering {
-    /// Strict weak ordering: pinned > priority (A > B > C > none) > pinnedAt desc > day desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
+    /// Strict weak ordering: pinned > priority (A > B > C > none) > statusRank asc > pinnedAt desc > day desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
     public static func isBefore(_ lhs: TodoSortKey, _ rhs: TodoSortKey) -> Bool {
         if lhs.isPinned != rhs.isPinned {
             return lhs.isPinned

@@ -8,16 +8,45 @@ import NotchPadCore
 /// (e.g. from Agent Deck) refresh Doing/Todo/Done promptly with atomic-replace recovery.
 @MainActor
 final class ObsidianDiaryWatcher {
+    private final class WatchHandles: @unchecked Sendable {
+        var dirSource: DispatchSourceFileSystemObject?
+        var fileSource: DispatchSourceFileSystemObject?
+        var debounceTask: Task<Void, Never>?
+
+        func cancelDir() {
+            dirSource?.cancel()
+            dirSource = nil
+        }
+
+        func cancelFile() {
+            fileSource?.cancel()
+            fileSource = nil
+        }
+
+        func cancelAll() {
+            debounceTask?.cancel()
+            debounceTask = nil
+            cancelDir()
+            cancelFile()
+        }
+
+        deinit {
+            cancelAll()
+        }
+    }
+
     private let queue = DispatchQueue(label: "io.github.jianing1117.notchpad.diary-watcher", qos: .utility)
-    private var dirSource: DispatchSourceFileSystemObject?
-    private var fileSource: DispatchSourceFileSystemObject?
+    private let handles = WatchHandles()
     private var watchedDirPath: String?
     private var watchedFilePath: String?
-    private var debounceTask: Task<Void, Never>?
     private var onChange: () -> Void
 
     init(onChange: @escaping () -> Void) {
         self.onChange = onChange
+    }
+
+    deinit {
+        handles.cancelAll()
     }
 
     func update(spec: ObsidianSpec?) {
@@ -37,9 +66,9 @@ final class ObsidianDiaryWatcher {
         )?.path
 
         if dirPath != watchedDirPath {
-            stopDirectory()
+            handles.cancelDir()
             watchedDirPath = dirPath
-            dirSource = makeSource(path: dirPath) { [weak self] needsReopen in
+            handles.dirSource = makeSource(path: dirPath) { [weak self] needsReopen in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if needsReopen {
@@ -53,10 +82,10 @@ final class ObsidianDiaryWatcher {
         }
 
         if filePath != watchedFilePath {
-            stopFile()
+            handles.cancelFile()
             watchedFilePath = filePath
             if let filePath {
-                fileSource = makeSource(path: filePath) { [weak self] needsReopen in
+                handles.fileSource = makeSource(path: filePath) { [weak self] needsReopen in
                     Task { @MainActor [weak self] in
                         guard let self else { return }
                         if needsReopen {
@@ -70,18 +99,15 @@ final class ObsidianDiaryWatcher {
     }
 
     func stop() {
-        debounceTask?.cancel()
-        debounceTask = nil
-        stopDirectory()
-        stopFile()
+        handles.cancelAll()
         watchedDirPath = nil
         watchedFilePath = nil
     }
 
     private func reopenDirectory() {
         guard let path = watchedDirPath else { return }
-        stopDirectory()
-        dirSource = makeSource(path: path) { [weak self] needsReopen in
+        handles.cancelDir()
+        handles.dirSource = makeSource(path: path) { [weak self] needsReopen in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if needsReopen { self.reopenDirectory() }
@@ -93,8 +119,8 @@ final class ObsidianDiaryWatcher {
 
     private func reopenFile() {
         guard let path = watchedFilePath else { return }
-        stopFile()
-        fileSource = makeSource(path: path) { [weak self] needsReopen in
+        handles.cancelFile()
+        handles.fileSource = makeSource(path: path) { [weak self] needsReopen in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if needsReopen { self.reopenFile() }
@@ -103,19 +129,9 @@ final class ObsidianDiaryWatcher {
         }
     }
 
-    private func stopDirectory() {
-        dirSource?.cancel()
-        dirSource = nil
-    }
-
-    private func stopFile() {
-        fileSource?.cancel()
-        fileSource = nil
-    }
-
     private func scheduleNotify() {
-        debounceTask?.cancel()
-        debounceTask = Task { @MainActor [weak self] in
+        handles.debounceTask?.cancel()
+        handles.debounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, let self else { return }
             self.onChange()
@@ -130,7 +146,8 @@ final class ObsidianDiaryWatcher {
         guard fd >= 0 else { return nil }
         let mask: DispatchSource.FileSystemEvent = [.write, .rename, .delete, .extend, .attrib]
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: mask, queue: queue)
-        source.setEventHandler {
+        source.setEventHandler { [weak source] in
+            guard let source else { return }
             let flags = source.data
             let replaced = flags.contains(.rename) || flags.contains(.delete)
             handler(replaced)

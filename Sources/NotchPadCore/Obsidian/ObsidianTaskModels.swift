@@ -142,6 +142,10 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
         !isDone && !isAgentRecord && !isInDoingLane(using: keywords)
     }
 
+    public func canMoveToTodoLane(using keywords: ObsidianKeywordConfig = .default) -> Bool {
+        !isAgentRecord && !isInTodoLane(using: keywords)
+    }
+
     public var isInDoneLane: Bool {
         isDone && !isAgentRecord
     }

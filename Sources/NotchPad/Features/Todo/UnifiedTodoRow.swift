@@ -56,7 +56,7 @@ struct UnifiedTodoRow: View {
     private var sourceLabel: String {
         switch entry {
         case .obsidian(let t):
-            let base = t.origin == .appleNotes ? L.s("备忘录", "Notes") : L.s("日记", "Diary")
+            let base = t.origin.badgeLabel
             return showObsidianDay ? "\(base) · \(Fmt.dayLabel(t.day, boundary: model.diaryDayBoundary))" : base
         case .reminder:
             return L.s("提醒", "Reminder")
@@ -65,7 +65,7 @@ struct UnifiedTodoRow: View {
 
     private var sourceColor: Color {
         switch entry {
-        case .obsidian(let t): return t.origin == .appleNotes ? Theme.green : Theme.cyan
+        case .obsidian(let t): return t.origin.badgeColor
         case .reminder: return accent
         }
     }
@@ -79,7 +79,7 @@ struct UnifiedTodoRow: View {
     }
 
     private var openSourceHelpText: String {
-        isAppleNotesEntry ? L.s("在备忘录中打开", "Open in Notes") : L.s("在 Obsidian 中打开", "Open in Obsidian")
+        entry.obsidianTask?.origin.openInAppLabel ?? DiaryTaskOrigin.obsidian.openInAppLabel
     }
 
     private var childLineCount: Int {
@@ -98,10 +98,10 @@ struct UnifiedTodoRow: View {
             if isEditingObsidian, case .obsidian(let task) = entry {
                 ItemEditorCard(
                     model: model,
-                    sourceLabel: "\(task.origin == .appleNotes ? L.s("备忘录", "Notes") : L.s("日记", "Diary")) · \(task.fileName)",
+                    sourceLabel: "\(task.origin.badgeLabel) · \(task.fileName)",
                     sourceColor: sourceColor,
                     accent: sourceColor,
-                    isObsidian: task.origin == .obsidian,
+                    source: task.origin == .appleNotes ? .appleNotes : .obsidian,
                     childLineCount: task.childLineCount,
                     isPinned: isPinned,
                     priority: task.priority,
@@ -123,7 +123,7 @@ struct UnifiedTodoRow: View {
                     sourceLabel: "\(L.s("提醒", "Reminder")) · \(item.list)",
                     sourceColor: accent,
                     accent: accent,
-                    isObsidian: false,
+                    source: .reminder,
                     childLineCount: 0,
                     isPinned: isPinned,
                     priority: item.priority,
@@ -192,7 +192,7 @@ struct UnifiedTodoRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(entryIsObsidian ? L.s("写回日记：标记 DONE", "Mark DONE in diary") : L.s("标记完成", "Mark done"))
+            .help(entry.obsidianTask?.origin.markDoneHelpLabel ?? L.s("标记完成", "Mark done"))
 
             if isPinned {
                 Button(action: onTogglePin) {
@@ -230,7 +230,7 @@ struct UnifiedTodoRow: View {
                     .padding(.vertical, 1)
                     .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(statusColor.opacity(0.14)))
                     .padding(.top, 2)
-                if isInDoing, !t.isAgentRecord, let onSetKeyword {
+                if isInDoing, t.canMoveToTodoLane(using: obsidian.keywordConfig), let onSetKeyword {
                     Button { onSetKeyword("TODO") } label: { badge }
                         .buttonStyle(.plain)
                         .help(L.s("点一下移回 TODO", "Click to move back to TODO"))
@@ -343,7 +343,7 @@ struct UnifiedTodoRow: View {
         Divider()
         if case .obsidian(let task) = entry, let onSetKeyword {
             Menu(L.s("状态", "Status")) {
-                if !task.isInTodoLane(using: obsidian.keywordConfig) {
+                if task.canMoveToTodoLane(using: obsidian.keywordConfig) {
                     Button(L.s("移回 TODO", "Move to TODO")) { onSetKeyword("TODO") }
                 }
                 if !task.isActive(using: obsidian.keywordConfig) {
@@ -358,7 +358,7 @@ struct UnifiedTodoRow: View {
         }
         Button(L.s("编辑", "Edit"), action: onBeginEdit)
         if let onMoveToTomorrow {
-            Button(isAppleNotesEntry ? L.s("移到明天备忘录", "Move to Tomorrow's Note") : L.s("移到明天日记", "Move to Tomorrow's Diary"), action: onMoveToTomorrow)
+            Button(entry.obsidianTask?.origin.moveToTomorrowMenuLabel ?? DiaryTaskOrigin.obsidian.moveToTomorrowMenuLabel, action: onMoveToTomorrow)
         }
         if let onOpenSource {
             Button(openSourceHelpText, action: onOpenSource)

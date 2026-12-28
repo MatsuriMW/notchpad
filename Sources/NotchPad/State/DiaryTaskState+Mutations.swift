@@ -25,7 +25,7 @@ extension DiaryTaskState {
                     }
                 }
             case .failure(let err):
-                writeNotice = err.localizedMessage
+                writeNotice = err.displayMessage(for: source)
                 refresh(source: source, force: true)
             }
         }
@@ -44,7 +44,7 @@ extension DiaryTaskState {
                     }
                 }
             case .failure(let err):
-                writeNotice = err.localizedMessage
+                writeNotice = err.displayMessage(for: source)
                 refresh(source: source, force: true)
             }
         }
@@ -62,7 +62,7 @@ extension DiaryTaskState {
                     }
                 }
             case .failure(let err):
-                writeNotice = err.localizedMessage
+                writeNotice = err.displayMessage(for: source)
                 refresh(source: source, force: true)
             }
         }
@@ -88,7 +88,7 @@ extension DiaryTaskState {
                 refresh(source: source, force: true)
                 onSuccess?()
             case .failure(let err):
-                let msg = err.localizedMessage
+                let msg = err.displayMessage(for: source)
                 writeNotice = msg
                 onFailure?(msg)
             }
@@ -128,7 +128,7 @@ extension DiaryTaskState {
                     onResult?(.success(created.count))
                 }
             case .failure(let err):
-                let msg = err.localizedMessage
+                let msg = err.displayMessage(for: source)
                 writeNotice = msg
                 onResult?(.failure(BackendError(message: msg)))
             }
@@ -158,7 +158,7 @@ extension DiaryTaskState {
                 refresh(source: source, force: true)
                 onResult?(.success(moved.movedLineCount))
             case .failure(let err):
-                let msg = err.localizedMessage
+                let msg = err.displayMessage(for: source)
                 writeNotice = msg
                 refresh(source: source, force: true)
                 onResult?(.failure(BackendError(message: msg)))
@@ -197,7 +197,7 @@ extension DiaryTaskState {
                     }
                 }
             case .failure(let err):
-                writeNotice = err.localizedMessage
+                writeNotice = err.displayMessage(for: source)
                 refresh(source: source, force: true)
             }
         }
@@ -227,7 +227,7 @@ extension DiaryTaskState {
             case .failure(.hasChildren(let count)):
                 onNeedsChildrenConfirm?(count)
             case .failure(let err):
-                writeNotice = err.localizedMessage
+                writeNotice = err.displayMessage(for: source)
                 refresh(source: source, force: true)
             }
         }

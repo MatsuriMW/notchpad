@@ -104,12 +104,16 @@ struct DoneTabView: View {
             if doneItems.isEmpty {
                 if search.isActive {
                     SearchEmptyState(model: model, search: search, accent: accent)
+                } else if !hasObsidian && obsidian.state == .denied {
+                    SourceGate(state: obsidian.state, what: L.s("备忘录", "Notes"), pane: .automation) {
+                        EmptyView()
+                    }
                 } else {
                     Hint(text: hasObsidian
                          ? L.s("最近 \(obsidian.diaryDays) 天还没有已完成的非 AI 任务。",
                                "No completed manual tasks in the last \(obsidian.diaryDays) day(s).")
-                         : L.s("最近 \(obsidian.diaryDays) 天还没有已完成的提醒事项。",
-                               "No completed reminders in the last \(obsidian.diaryDays) day(s)."))
+                         : L.s("最近 \(obsidian.diaryDays) 天还没有已完成的备忘录或提醒任务。",
+                               "No completed Notes or Reminders tasks in the last \(obsidian.diaryDays) day(s)."))
                 }
             } else {
                 ScrollView {
@@ -160,8 +164,8 @@ struct DoneTabView: View {
                 reminders: reminders,
                 fold: fold,
                 entry: entry,
-                badge: isNotes ? L.s("备忘录", "Notes") : L.s("日记", "Diary"),
-                badgeColor: isNotes ? Theme.green : Theme.cyan,
+                badge: task.origin.badgeLabel,
+                badgeColor: task.origin.badgeColor,
                 onUndo: { obsidian.toggle(task, source: model.diarySource) },
                 onOpen: {
                     if isNotes {
@@ -249,10 +253,10 @@ struct DoneItemRow: View {
             if isEditingObsidian, case .obsidian(let task) = entry {
                 ItemEditorCard(
                     model: model,
-                    sourceLabel: "\(task.origin == .appleNotes ? L.s("备忘录", "Notes") : L.s("日记", "Diary")) · \(task.fileName)",
+                    sourceLabel: "\(task.origin.badgeLabel) · \(task.fileName)",
                     sourceColor: badgeColor,
                     accent: badgeColor,
-                    isObsidian: task.origin == .obsidian,
+                    source: task.origin == .appleNotes ? .appleNotes : .obsidian,
                     childLineCount: task.childLineCount,
                     isPinned: false,
                     priority: task.priority,
@@ -272,7 +276,7 @@ struct DoneItemRow: View {
                     sourceLabel: "\(sourceLabel) · \(item.list)",
                     sourceColor: color,
                     accent: color,
-                    isObsidian: false,
+                    source: .reminder,
                     childLineCount: 0,
                     isPinned: false,
                     priority: item.priority,
@@ -338,12 +342,12 @@ struct DoneItemRow: View {
                             Button(action: onOpen) {
                                 Image(systemName: "arrow.up.right")
                                     .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(Theme.cyan.opacity(0.85))
+                                    .foregroundStyle(badgeColor.opacity(0.85))
                                     .frame(width: 18, height: 18)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help(L.s("在 Obsidian 中打开", "Open in Obsidian"))
+                            .help(openSourceLabel)
                         }
 
                         Text(badge)
@@ -397,13 +401,13 @@ struct DoneItemRow: View {
         Button(L.s("恢复为未完成", "Restore Open"), action: onUndo)
         Button(L.s("编辑", "Edit"), action: beginEdit)
         if let onOpen {
-            Button(L.s("在 Obsidian 中打开", "Open in Obsidian"), action: onOpen)
+            Button(openSourceLabel, action: onOpen)
         }
         EntityActionMenu.items(
             for: entitySourceText,
             model: model,
             contextFilePath: {
-                if case .obsidian(let task) = entry { return task.filePath }
+                if case .obsidian(let task) = entry, task.origin == .obsidian { return task.filePath }
                 return nil
             }(),
             allowWikiLinks: onOpenWikiLink != nil,
@@ -411,6 +415,13 @@ struct DoneItemRow: View {
         )
         Divider()
         Button(L.s("删除", "Delete"), role: .destructive) { requestDelete() }
+    }
+
+    private var openSourceLabel: String {
+        if case .obsidian(let task) = entry {
+            return task.origin.openInAppLabel
+        }
+        return DiaryTaskOrigin.obsidian.openInAppLabel
     }
 
     private func beginEdit() {
