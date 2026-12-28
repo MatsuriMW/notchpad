@@ -136,6 +136,7 @@ private struct GlobalSearchHitRow: View {
                     if parsedSub.count == 1, case .fileName(let fn) = parsedSub[0] {
                         PathDisplayLabel(
                             rawPath: fn.name,
+                            lineSuffix: fn.lineSuffix,
                             fontSize: 10.5,
                             directoryColor: Theme.faint,
                             fileColor: Theme.dim.opacity(0.88)
@@ -143,6 +144,7 @@ private struct GlobalSearchHitRow: View {
                     } else if parsedSub.count == 1, case .filePath(let fp) = parsedSub[0] {
                         PathDisplayLabel(
                             rawPath: fp.path,
+                            lineSuffix: fp.lineSuffix,
                             fontSize: 10.5,
                             directoryColor: Theme.faint,
                             fileColor: Theme.dim.opacity(0.88)

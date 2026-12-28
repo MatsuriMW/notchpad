@@ -74,11 +74,13 @@ struct GitHubItemRow: View {
                                 .font(.system(size: 9.5, weight: .medium))
                                 .foregroundStyle(Theme.faint)
                         }
-                        Text(item.title)
-                            .font(.system(size: 12.5, weight: highlightAttention ? .medium : .regular))
-                            .foregroundStyle(item.isHandledPR ? Theme.text.opacity(0.88) : Theme.text)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        RichEntityText(
+                            text: item.title,
+                            fontSize: 12.5,
+                            weight: highlightAttention ? .medium : .regular,
+                            color: item.isHandledPR ? Theme.text.opacity(0.88) : Theme.text,
+                            lineLimit: 1
+                        )
                     }
 
                     HStack(spacing: 6) {

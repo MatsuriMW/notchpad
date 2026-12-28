@@ -23,10 +23,13 @@ struct CalendarAllDayStrip: View {
                             RoundedRectangle(cornerRadius: 1.5)
                                 .fill(color)
                                 .frame(width: 3, height: 10)
-                            Text(event.title)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Theme.text.opacity(0.9))
-                                .lineLimit(1)
+                            RichEntityText(
+                                text: event.title,
+                                fontSize: 11,
+                                weight: .medium,
+                                color: Theme.text.opacity(0.9),
+                                lineLimit: 1
+                            )
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3.5)
@@ -135,6 +138,7 @@ struct CalendarGapRow: View {
 }
 
 struct CalendarEventRow: View {
+    let model: AppModel
     let event: CalendarEvent
     let status: CalendarEventStatus
     let isOverlapping: Bool
@@ -166,6 +170,12 @@ struct CalendarEventRow: View {
             location: event.location,
             notes: event.notesPreview
         )
+    }
+
+    private var eventEntityText: String {
+        [event.title, event.location, event.notesPreview, event.urlString]
+            .compactMap { $0?.isEmpty == false ? $0 : nil }
+            .joined(separator: "\n")
     }
 
     var body: some View {
@@ -228,11 +238,13 @@ struct CalendarEventRow: View {
                         .fill(isPast ? Theme.faint : eventColor)
                         .frame(width: 3, height: 13)
 
-                    Text(event.title)
-                        .font(.system(size: 12.5, weight: isOngoing ? .semibold : .medium))
-                        .foregroundStyle(isPast ? Theme.dim : Theme.text)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    RichEntityText(
+                        text: event.title,
+                        fontSize: 12.5,
+                        weight: isOngoing ? .semibold : .medium,
+                        color: isPast ? Theme.dim : Theme.text,
+                        lineLimit: 1
+                    )
 
                     if isOverlapping {
                         Text(L.s("重叠", "Overlap"))
@@ -274,8 +286,12 @@ struct CalendarEventRow: View {
                             HStack(spacing: 3) {
                                 Image(systemName: "mappin.and.ellipse")
                                     .font(.system(size: 8.5))
-                                Text(location)
-                                    .lineLimit(1)
+                                RichEntityText(
+                                    text: location,
+                                    fontSize: 10.5,
+                                    color: Theme.dim,
+                                    lineLimit: 1
+                                )
                             }
                             .font(.system(size: 10.5))
                             .foregroundStyle(Theme.dim)
@@ -297,10 +313,12 @@ struct CalendarEventRow: View {
                             .buttonStyle(.plain)
                             .help(url.absoluteString)
                         } else if let notes = event.notesPreview, event.location == nil {
-                            Text(notes)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(Theme.faint)
-                                .lineLimit(1)
+                            RichEntityText(
+                                text: notes,
+                                fontSize: 10.5,
+                                color: Theme.faint,
+                                lineLimit: 1
+                            )
                         }
                         Spacer(minLength: 0)
                     }
@@ -339,6 +357,12 @@ struct CalendarEventRow: View {
             if let url = meetingURL {
                 Button(L.s("打开会议链接", "Open Meeting Link")) { onOpenURL(url) }
             }
+            EntityActionMenu.items(
+                for: eventEntityText,
+                model: model,
+                allowWikiLinks: false,
+                excludedURLStrings: meetingURL.map { [$0.absoluteString] } ?? []
+            )
             Divider()
             Button(L.s("复制标题", "Copy Title")) {
                 NSPasteboard.general.clearContents()

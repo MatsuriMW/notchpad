@@ -18,7 +18,7 @@ final class DemoGitHub: GitHubBackend {
             ),
             GitHubItem(
                 id: "own-fail", repo: "MatsuriMW/goblin-translator", kind: .pr, number: 1,
-                title: "refactor: 哥布林语翻译器 Shift Left 下沉重构与评测门禁升级",
+                title: "fix: harden `WikiLinkParser.swift` and `config.json` loading",
                 url: "https://github.com/MatsuriMW/goblin-translator/pull/1", author: "MatsuriMW",
                 isExternal: false, isBot: false, isDraft: false, ciState: .failure,
                 commentCount: 1, createdAt: now.addingTimeInterval(-900), updatedAt: now.addingTimeInterval(-600),

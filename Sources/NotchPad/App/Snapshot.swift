@@ -56,6 +56,14 @@ enum Snapshot {
 
             model.showingSettings = false
             model.tabIndex = 0
+            if let richTask = model.obsidian.openTasks.first(where: { $0.rawTitle.contains("Theme.swift") }) {
+                model.obsidian.beginEdit(richTask)
+                try? await Task.sleep(for: .milliseconds(300))
+                await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                              to: dir.appendingPathComponent("\(lang)-1-todo-editing.png"))
+                model.obsidian.endEdit(save: false, spec: model.config.obsidian, pins: model.pins)
+                try? await Task.sleep(for: .milliseconds(150))
+            }
             model.todoSortMode = .wikiLinkGroup
             model.fold.expandedTaskChildren.insert("obs:/demo/2026_12_23.md:13")
             try? await Task.sleep(for: .milliseconds(300))

@@ -164,7 +164,16 @@ struct RemindersSectionsList: View {
                                                     }
                                                 }
                                             }
-                                            if multiple { Divider() }
+                                            EntityActionMenu.items(
+                                                for: item.title,
+                                                model: model,
+                                                allowWikiLinks: false,
+                                                leadingDivider: multiple,
+                                                trailingDivider: true
+                                            )
+                                            if multiple && InlineEntityParser.filterActionEntities(from: item.title, allowWikiLinks: false).isEmpty {
+                                                Divider()
+                                            }
                                             Button(L.s("删除", "Delete"), role: .destructive) { reminders.delete(item) }
                                         }
                                     }

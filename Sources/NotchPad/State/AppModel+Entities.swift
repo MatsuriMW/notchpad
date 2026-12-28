@@ -47,7 +47,7 @@ extension AppModel {
         }
         copyEntityText(
             fp.copyableText,
-            label: L.s("未找到本地路径，已复制：\(fp.copyableText)", "Path not found locally — copied")
+            label: L.s("未找到本地路径，已复制：\(fp.copyableText)", "Path not found locally — copied: \(fp.copyableText)")
         )
     }
 
@@ -67,7 +67,7 @@ extension AppModel {
         guard let resolved = resolveExistingFilePath(for: fp.path, contextFilePath: contextFilePath) else {
             copyEntityText(
                 fp.copyableText,
-                label: L.s("未找到本地路径，已复制：\(fp.copyableText)", "Path not found locally — copied")
+                label: L.s("未找到本地路径，已复制：\(fp.copyableText)", "Path not found locally — copied: \(fp.copyableText)")
             )
             return
         }
