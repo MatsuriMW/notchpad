@@ -54,19 +54,21 @@ final class CalendarStore: CalendarBackend {
     }
 
     func fetchEvents(calendarSelectors: [String], start: Date, end: Date) async -> [CalendarEvent] {
-        let available = availableCalendars()
-        let matched = CalendarTimelineBuilder.filterCalendars(available, selectedSelectors: calendarSelectors)
+        let normalized = Set(
+            calendarSelectors
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        )
         // Never pass `nil` to predicateForEvents (which would query every calendar).
-        guard !matched.isEmpty else { return [] }
-        let matchedIDs = Set(matched.map(\.id))
-        let ekCalendars = store.calendars(for: .event).filter { matchedIDs.contains($0.calendarIdentifier) }
+        guard !normalized.isEmpty else { return [] }
+        let ekCalendars = store.calendars(for: .event).filter { cal in
+            normalized.contains(cal.calendarIdentifier)
+                || normalized.contains(cal.title.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
         guard !ekCalendars.isEmpty else { return [] }
 
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: ekCalendars)
-        let rawEvents = store.events(matching: predicate)
-        return rawEvents.map { ev in
-            mapEvent(ev)
-        }
+        return store.events(matching: predicate).map(mapEvent)
     }
 
     func addEvent(_ draft: CalendarEventDraft, calendarID: String?) async -> Result<CalendarEvent, BackendError> {

@@ -27,7 +27,10 @@ final class DemoTodos: TodoBackend {
     var authorized: Bool { true }
     func start(onChange: @escaping () -> Void) async -> SourceState { .ready }
     func ensureLists(_ lists: [(name: String, color: Color)]) {}
-    func items(list: String, doneSince: Date) async -> [TodoItem] { data[list] ?? [] }
+    func items(list: String, doneSince: Date, includeDone: Bool) async -> [TodoItem] {
+        let all = data[list] ?? []
+        return includeDone ? all : all.filter { !$0.done }
+    }
 
     func add(_ title: String, list: String, priority: TaskPriority? = nil, completed: Bool = false) async -> TodoItem? {
         let now = Date()

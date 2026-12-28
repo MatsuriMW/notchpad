@@ -12,7 +12,7 @@ final class ObsidianDiaryStore: ObsidianBackend {
         private var entries: [String: (mtime: Date, tasks: [ObsidianTask])] = [:]
         private var keywordCache: (vault: String, mtime: Date?, config: ObsidianKeywordConfig)?
 
-        func load(spec: ObsidianSpec, days: Int) -> Result<[ObsidianTask], BackendError> {
+        func load(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError> {
             let fm = FileManager.default
             let vault = spec.resolvedVaultPath
             guard fm.fileExists(atPath: vault) else {
@@ -33,26 +33,82 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 entries = entries.filter { validPaths.contains($0.key) }
             }
 
-            var all: [ObsidianTask] = []
-            for target in targets {
-                guard fm.fileExists(atPath: target.path) else { continue }
-                let mtime = (try? fm.attributesOfItem(atPath: target.path))?[.modificationDate] as? Date ?? .distantPast
-                if let cached = entries[target.path], cached.mtime == mtime {
-                    all.append(contentsOf: cached.tasks)
+            var perTarget: [[ObsidianTask]?] = Array(repeating: nil, count: targets.count)
+            var misses: [(index: Int, target: (date: Date, dayKey: String, path: String), mtime: Date)] = []
+            for (idx, target) in targets.enumerated() {
+                guard let attrs = try? fm.attributesOfItem(atPath: target.path) else {
+                    entries.removeValue(forKey: target.path)
                     continue
                 }
-                guard let text = try? String(contentsOfFile: target.path, encoding: .utf8) else { continue }
-                let parsed = ObsidianTaskParser.parse(
-                    text: text,
-                    filePath: target.path,
-                    day: target.date,
-                    dayKey: target.dayKey,
-                    keywords: keywords
-                )
-                entries[target.path] = (mtime: mtime, tasks: parsed)
-                all.append(contentsOf: parsed)
+                let mtime = attrs[.modificationDate] as? Date ?? .distantPast
+                if let cached = entries[target.path], cached.mtime == mtime {
+                    perTarget[idx] = cached.tasks
+                } else {
+                    misses.append((idx, target, mtime))
+                }
+            }
+
+            if misses.count == 1 {
+                let m = misses[0]
+                if let text = try? String(contentsOfFile: m.target.path, encoding: .utf8) {
+                    let parsed = ObsidianTaskParser.parse(text: text, filePath: m.target.path, day: m.target.date, dayKey: m.target.dayKey, keywords: keywords)
+                    entries[m.target.path] = (mtime: m.mtime, tasks: parsed)
+                    perTarget[m.index] = parsed
+                }
+            } else if misses.count > 1 {
+                let parsedResults = await withTaskGroup(of: (Int, String, Date, [ObsidianTask])?.self) { group in
+                    for m in misses {
+                        let (path, day, dayKey, mtime, idx, kw) = (m.target.path, m.target.date, m.target.dayKey, m.mtime, m.index, keywords)
+                        group.addTask {
+                            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+                            return (idx, path, mtime, ObsidianTaskParser.parse(text: text, filePath: path, day: day, dayKey: dayKey, keywords: kw))
+                        }
+                    }
+                    var collected: [(Int, String, Date, [ObsidianTask])] = []
+                    collected.reserveCapacity(misses.count)
+                    for await item in group { if let item { collected.append(item) } }
+                    return collected
+                }
+                for (idx, path, mtime, tasks) in parsedResults {
+                    entries[path] = (mtime: mtime, tasks: tasks)
+                    perTarget[idx] = tasks
+                }
+            }
+
+            var all: [ObsidianTask] = []
+            for tasks in perTarget {
+                if let tasks { all.append(contentsOf: tasks) }
             }
             return .success(all)
+        }
+
+        func activeKeywordConfig(spec: ObsidianSpec) -> ObsidianKeywordConfig {
+            resolveKeywords(spec: spec, fm: .default)
+        }
+
+        private func updateCachedTask(filePath: String, replacing taskID: String, with updated: ObsidianTask) {
+            guard let mtime = (try? FileManager.default.attributesOfItem(atPath: filePath))?[.modificationDate] as? Date,
+                  var cached = entries[filePath]
+            else {
+                entries.removeValue(forKey: filePath)
+                return
+            }
+            if let idx = cached.tasks.firstIndex(where: { $0.id == taskID }) {
+                cached.tasks[idx] = updated
+                entries[filePath] = (mtime: mtime, tasks: cached.tasks)
+            } else {
+                entries.removeValue(forKey: filePath)
+            }
+        }
+
+        private func replaceCachedTasks(filePath: String, text: String, day: Date, dayKey: String, keywords: ObsidianKeywordConfig) -> [ObsidianTask] {
+            let parsed = ObsidianTaskParser.parse(text: text, filePath: filePath, day: day, dayKey: dayKey, keywords: keywords)
+            if let mtime = (try? FileManager.default.attributesOfItem(atPath: filePath))?[.modificationDate] as? Date {
+                entries[filePath] = (mtime: mtime, tasks: parsed)
+            } else {
+                entries.removeValue(forKey: filePath)
+            }
+            return parsed
         }
 
         func toggleDone(task: ObsidianTask, restoreKeyword: String) -> Result<ObsidianTask, ObsidianWriteError> {
@@ -80,11 +136,59 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 } catch {
                     return .failure(.writeFailed(error.localizedDescription))
                 }
-                entries.removeValue(forKey: task.filePath)
                 var copy = task
                 copy.isDone = targetDone
                 copy.keyword = targetDone ? "DONE" : restoreKeyword.uppercased()
                 copy.rawLine = updated.updatedLine
+                updateCachedTask(filePath: task.filePath, replacing: task.id, with: copy)
+                return .success(copy)
+            }
+        }
+
+        func setKeyword(task: ObsidianTask, keyword: String, spec: ObsidianSpec?) -> Result<ObsidianTask, ObsidianWriteError> {
+            let url = URL(fileURLWithPath: task.filePath)
+            let text: String
+            do {
+                text = try String(contentsOf: url, encoding: .utf8)
+            } catch {
+                return .failure(.fileUnreadable(error.localizedDescription))
+            }
+
+            switch ObsidianTaskParser.setKeyword(
+                in: text,
+                lineIndex: task.lineIndex,
+                expectedRawLine: task.rawLine,
+                to: keyword
+            ) {
+            case .failure(let err):
+                return .failure(err)
+            case .success(let updated):
+                do {
+                    try updated.updatedText.write(to: url, atomically: true, encoding: .utf8)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                let kwCfg = spec.map { resolveKeywords(spec: $0, fm: .default) } ?? keywordCache?.config ?? .default
+                let copy = ObsidianTask(
+                    id: task.id,
+                    filePath: task.filePath,
+                    fileName: task.fileName,
+                    day: task.day,
+                    dayKey: task.dayKey,
+                    lineIndex: task.lineIndex,
+                    keyword: updated.normalizedKeyword,
+                    isCheckbox: false,
+                    isDone: kwCfg.doneSet.contains(updated.normalizedKeyword),
+                    priority: task.priority,
+                    title: task.title,
+                    rawTitle: task.rawTitle,
+                    childLineCount: task.childLineCount,
+                    childLines: task.childLines,
+                    timePrefix: task.timePrefix,
+                    effectiveTimePrefix: task.effectiveTimePrefix,
+                    rawLine: updated.updatedLine
+                )
+                updateCachedTask(filePath: task.filePath, replacing: task.id, with: copy)
                 return .success(copy)
             }
         }
@@ -112,10 +216,10 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 } catch {
                     return .failure(.writeFailed(error.localizedDescription))
                 }
-                entries.removeValue(forKey: task.filePath)
                 var copy = task
                 copy.priority = priority
                 copy.rawLine = updated.updatedLine
+                updateCachedTask(filePath: task.filePath, replacing: task.id, with: copy)
                 return .success(copy)
             }
         }
@@ -166,15 +270,8 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 } catch {
                     return .failure(.writeFailed(error.localizedDescription))
                 }
-                entries.removeValue(forKey: today.path)
                 let keywords = resolveKeywords(spec: spec, fm: fm)
-                let parsed = ObsidianTaskParser.parse(
-                    text: appended.updatedText,
-                    filePath: today.path,
-                    day: today.date,
-                    dayKey: today.dayKey,
-                    keywords: keywords
-                )
+                let parsed = replaceCachedTasks(filePath: today.path, text: appended.updatedText, day: today.date, dayKey: today.dayKey, keywords: keywords)
                 if let created = parsed.first(where: { $0.lineIndex == appended.insertedLineIndex }) {
                     return .success(created)
                 }
@@ -268,14 +365,7 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 } catch {
                     return .failure(.writeFailed(error.localizedDescription))
                 }
-                entries.removeValue(forKey: target.path)
-                let parsed = ObsidianTaskParser.parse(
-                    text: appended.updatedText,
-                    filePath: target.path,
-                    day: target.date,
-                    dayKey: target.dayKey,
-                    keywords: keywords
-                )
+                let parsed = replaceCachedTasks(filePath: target.path, text: appended.updatedText, day: target.date, dayKey: target.dayKey, keywords: keywords)
                 let insertedRange = appended.insertedLineIndex..<(appended.insertedLineIndex + appended.insertedLines.count)
                 return .success(parsed.filter { insertedRange.contains($0.lineIndex) })
             }
@@ -370,11 +460,11 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 } catch {
                     return .failure(.writeFailed(error.localizedDescription))
                 }
-                entries.removeValue(forKey: task.filePath)
                 var copy = task
                 copy.title = updated.cleanTitle
                 copy.rawTitle = updated.rawTitle
                 copy.rawLine = updated.updatedLine
+                updateCachedTask(filePath: task.filePath, replacing: task.id, with: copy)
                 return .success(copy)
             }
         }
@@ -426,7 +516,8 @@ final class ObsidianDiaryStore: ObsidianBackend {
             if spec.openKeywords != nil || spec.doneKeywords != nil {
                 cfg = ObsidianKeywordConfig(
                     openKeywords: cfg.openKeywords + (spec.openKeywords ?? []),
-                    doneKeywords: cfg.doneKeywords + (spec.doneKeywords ?? [])
+                    doneKeywords: cfg.doneKeywords + (spec.doneKeywords ?? []),
+                    activeKeywords: cfg.activeKeywords
                 )
             }
             return cfg
@@ -439,8 +530,16 @@ final class ObsidianDiaryStore: ObsidianBackend {
         await cache.load(spec: spec, days: days)
     }
 
+    func activeKeywordConfig(spec: ObsidianSpec) async -> ObsidianKeywordConfig {
+        await cache.activeKeywordConfig(spec: spec)
+    }
+
     func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
         await cache.toggleDone(task: task, restoreKeyword: restoreKeyword)
+    }
+
+    func setKeyword(task: ObsidianTask, keyword: String, spec: ObsidianSpec?) async -> Result<ObsidianTask, ObsidianWriteError> {
+        await cache.setKeyword(task: task, keyword: keyword, spec: spec)
     }
 
     func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {
@@ -472,25 +571,17 @@ final class ObsidianDiaryStore: ObsidianBackend {
         components.scheme = "obsidian"
         components.host = "open"
         components.queryItems = [URLQueryItem(name: "path", value: filePath)]
-        if let url = components.url {
-            NSWorkspace.shared.open(url)
-        }
+        if let url = components.url { NSWorkspace.shared.open(url) }
     }
 
     func openWikiLink(_ link: WikiLink, vaultPath: String) {
         let target = link.obsidianTarget
         guard !target.isEmpty else { return }
-        let expandedVault = NSString(string: vaultPath).expandingTildeInPath
-        let vaultName = URL(fileURLWithPath: expandedVault, isDirectory: true).lastPathComponent
+        let vaultName = URL(fileURLWithPath: NSString(string: vaultPath).expandingTildeInPath, isDirectory: true).lastPathComponent
         var components = URLComponents()
         components.scheme = "obsidian"
         components.host = "open"
-        components.queryItems = [
-            URLQueryItem(name: "vault", value: vaultName),
-            URLQueryItem(name: "file", value: target),
-        ]
-        if let url = components.url {
-            NSWorkspace.shared.open(url)
-        }
+        components.queryItems = [URLQueryItem(name: "vault", value: vaultName), URLQueryItem(name: "file", value: target)]
+        if let url = components.url { NSWorkspace.shared.open(url) }
     }
 }

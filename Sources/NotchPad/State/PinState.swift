@@ -60,6 +60,6 @@ final class PinState: ObservableObject {
     }
 
     private func persist() {
-        cache?.save(pinnedAt)
+        cache?.saveAsync(pinnedAt)
     }
 }

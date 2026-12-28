@@ -36,7 +36,7 @@ final class AppModel: ObservableObject {
             case .jots: notes.refresh(folder: tab.folderName)
             case .github: github.refreshIfStale(spec: githubTabSpec)
             case .calendar: calendar.refresh()
-            case .todo, .done: obsidian.refresh(spec: config.obsidian)
+            case .todo, .doing, .done: obsidian.refresh(spec: config.obsidian)
             case .pipeline: refreshPipelineFile(for: tab)
             default: break
             }
@@ -54,6 +54,7 @@ final class AppModel: ObservableObject {
     /// 仅供 NotchController（AppKit 悬停判断）读取，无需 @Published，避免输入框聚焦/失焦触发整树重绘。
     private(set) var editing = false
     var pickingFile = false
+    @Published var pendingMissingFile: MissingFilePrompt?
     var commandReturnHandler: (id: UUID, action: () -> Void)? {
         get { interaction.commandReturnHandler }
         set { interaction.commandReturnHandler = newValue }
@@ -128,7 +129,7 @@ final class AppModel: ObservableObject {
     }
 
     var isInteractionActive: Bool {
-        editing || search.isPresented || reminders.titleDragActive || pipelineFiles.titleDragActive || todoProgress.isDragging || hasActiveInlineEdit || recordingHotKey || pickingFile
+        editing || search.isPresented || reminders.titleDragActive || pipelineFiles.titleDragActive || todoProgress.isDragging || hasActiveInlineEdit || recordingHotKey || pickingFile || pendingMissingFile != nil
     }
 
     var activeHotKey: HotKeyShortcut? {
@@ -233,7 +234,7 @@ final class AppModel: ObservableObject {
             }
         }
         switch tab.type {
-        case .todo, .done:
+        case .todo, .doing, .done:
             obsidian.refresh(spec: config.obsidian)
         case .github:
             github.refreshIfStale(spec: githubTabSpec, maxAge: 60)

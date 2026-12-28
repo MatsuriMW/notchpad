@@ -671,4 +671,30 @@ final class GitHubModelsTests: XCTestCase {
         }
         XCTAssertEqual(decoded.items.map { "\($0.repo)#\($0.number)" }, ["org/alpha#8", "org/alpha#2", "org/beta#3"])
     }
+
+    func testFastISO8601DateParserMatchesFoundationFormatter() {
+        let samples = [
+            "2026-12-29T03:51:05Z",
+            "2026-12-20T10:15:30.123Z",
+            "2024-02-29T23:59:59Z",
+            "2026-07-04T12:00:00+08:00",
+            "2026-07-04T12:00:00-05:30",
+            "2026-01-01T00:00:00.500+00:00",
+        ]
+        let frac = ISO8601DateFormatter()
+        frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+
+        for s in samples {
+            let expected = frac.date(from: s) ?? plain.date(from: s)
+            XCTAssertNotNil(expected, "Formatter failed for \(s)")
+            let actual = GitHubDateParser.parse(s)
+            XCTAssertNotNil(actual, "Fast parser failed for \(s)")
+            XCTAssertEqual(actual!.timeIntervalSince1970, expected!.timeIntervalSince1970, accuracy: 0.001, "Mismatch for \(s)")
+        }
+        XCTAssertNil(GitHubDateParser.parse("2025-02-29T00:00:00Z"))
+        XCTAssertNil(GitHubDateParser.parse("not-a-date"))
+        XCTAssertNil(GitHubDateParser.parse(nil))
+    }
 }

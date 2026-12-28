@@ -53,4 +53,29 @@ final class DiskSnapshotCacheTests: XCTestCase {
         XCTAssertEqual(reloaded?.savedAt, t2)
         XCTAssertEqual(reloaded?.value, [])
     }
+
+    func testSaveAsyncOrderedBeforeSubsequentSaveAndClear() {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchpad-serial-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let cache = DiskSnapshotCache<SamplePayload>(fileURL: tmp)
+        let t1 = Date(timeIntervalSince1970: 1_798_000_000)
+        let t2 = Date(timeIntervalSince1970: 1_798_000_060)
+
+        for i in 0..<40 {
+            cache.saveAsync(SamplePayload(title: "stale-\(i)", count: i), at: t1)
+        }
+        cache.save(SamplePayload(title: "latest", count: 999), at: t2)
+
+        let afterSave = cache.load()
+        XCTAssertEqual(afterSave?.value, SamplePayload(title: "latest", count: 999))
+        XCTAssertEqual(afterSave?.savedAt, t2)
+
+        for i in 0..<40 {
+            cache.saveAsync(SamplePayload(title: "resurrect-\(i)", count: i), at: t1)
+        }
+        cache.clear()
+        XCTAssertNil(cache.load())
+    }
 }

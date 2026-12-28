@@ -26,22 +26,73 @@ public struct DayBoundary: Equatable, Hashable, Sendable {
 
     /// Parses `"HH:mm"`, `"H:mm"`, or `"H"` (accepts fullwidth colon `：`).
     public init?(timeString: String) {
-        let normalized = timeString
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "：", with: ":")
-        guard !normalized.isEmpty else { return nil }
+        let utf8 = timeString.utf8
+        var start = utf8.startIndex
+        var end = utf8.endIndex
+        while start < end && (utf8[start] == 0x20 || utf8[start] == 0x09 || utf8[start] == 0x0A || utf8[start] == 0x0D) {
+            start = utf8.index(after: start)
+        }
+        while end > start {
+            let prev = utf8.index(before: end)
+            let b = utf8[prev]
+            if b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D {
+                end = prev
+            } else {
+                break
+            }
+        }
+        guard start < end else { return nil }
 
-        let parts = normalized.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 1 || parts.count == 2 else { return nil }
-        guard let h = Int(parts[0]), (0...23).contains(h) else { return nil }
+        // Parse hour digits
+        var i = start
+        var h = 0
+        var hDigits = 0
+        while i < end {
+            let b = utf8[i]
+            if b >= 0x30 && b <= 0x39 {
+                h = h * 10 + Int(b - 0x30)
+                hDigits += 1
+                if hDigits > 2 && h > 23 { return nil }
+                i = utf8.index(after: i)
+            } else {
+                break
+            }
+        }
+        guard hDigits >= 1, (0...23).contains(h) else { return nil }
 
+        if i == end {
+            self.cutoffMinutes = h * 60
+            return
+        }
+
+        // Expect ASCII ':' or fullwidth '：' (EF BC 9A)
+        if utf8[i] == 0x3A {
+            i = utf8.index(after: i)
+        } else if utf8[i] == 0xEF {
+            let i1 = utf8.index(after: i)
+            guard i1 < end, utf8[i1] == 0xBC else { return nil }
+            let i2 = utf8.index(after: i1)
+            guard i2 < end, utf8[i2] == 0x9A else { return nil }
+            i = utf8.index(after: i2)
+        } else {
+            return nil
+        }
+
+        // Expect 1 or 2 minute digits
         var m = 0
-        if parts.count == 2 {
-            guard parts[1].count <= 2, let parsedM = Int(parts[1]), (0...59).contains(parsedM) else {
+        var mDigits = 0
+        while i < end {
+            let b = utf8[i]
+            if b >= 0x30 && b <= 0x39 {
+                m = m * 10 + Int(b - 0x30)
+                mDigits += 1
+                if mDigits > 2 { return nil }
+                i = utf8.index(after: i)
+            } else {
                 return nil
             }
-            m = parsedM
         }
+        guard mDigits >= 1, mDigits <= 2, (0...59).contains(m) else { return nil }
         self.cutoffMinutes = h * 60 + m
     }
 
@@ -103,17 +154,28 @@ public struct DayBoundary: Equatable, Hashable, Sendable {
     public func timestamp(
         forLogicalDay day: Date,
         timePrefix: String?,
+        intervalStart: Date? = nil,
         calendar: Calendar = .current
     ) -> Date {
+        let fallback = { intervalStart ?? self.interval(forLogicalDay: day, calendar: calendar).start }
         guard let raw = timePrefix, let parsed = DayBoundary(timeString: raw) else {
-            return interval(forLogicalDay: day, calendar: calendar).start
+            return fallback()
         }
         let baseDay = calendar.startOfDay(for: day)
         let targetDay: Date
         if cutoffMinutes > 0 && parsed.cutoffMinutes < cutoffMinutes {
-            targetDay = calendar.date(byAdding: .day, value: 1, to: baseDay) ?? baseDay
+            let nextCandidate = baseDay.addingTimeInterval(86_400)
+            if calendar.timeZone.secondsFromGMT(for: baseDay) == calendar.timeZone.secondsFromGMT(for: nextCandidate) {
+                targetDay = nextCandidate
+            } else {
+                targetDay = calendar.date(byAdding: .day, value: 1, to: baseDay) ?? baseDay
+            }
         } else {
             targetDay = baseDay
+        }
+        let direct = targetDay.addingTimeInterval(Double(parsed.cutoffMinutes * 60))
+        if calendar.timeZone.secondsFromGMT(for: targetDay) == calendar.timeZone.secondsFromGMT(for: direct) {
+            return direct
         }
         return calendar.date(
             bySettingHour: parsed.hour,
@@ -122,7 +184,7 @@ public struct DayBoundary: Equatable, Hashable, Sendable {
             of: targetDay,
             matchingPolicy: .nextTime,
             repeatedTimePolicy: .first
-        ) ?? interval(forLogicalDay: day, calendar: calendar).start
+        ) ?? fallback()
     }
 
     private func cutoffDate(on dayStart: Date, calendar: Calendar) -> Date {

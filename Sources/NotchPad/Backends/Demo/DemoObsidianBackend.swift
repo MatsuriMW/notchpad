@@ -57,6 +57,13 @@ final class DemoObsidian: ObsidianBackend {
                 timePrefix: nil, rawLine: "- DONE 规划 12.31~1.1 行程安排"
             ),
             ObsidianTask(
+                id: "/demo/2026_12_23.md:20", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
+                lineIndex: 20, keyword: "DOING", isCheckbox: false, isDone: false, priority: .b,
+                title: L.s("跟进多平台发布脚本性能优化", "Follow up multi-platform publish perf"),
+                rawTitle: L.s("跟进多平台发布脚本性能优化（参考 scripts/verify-loop.py）", "Follow up multi-platform publish perf (see scripts/verify-loop.py)"),
+                timePrefix: "10:30", rawLine: "- **10:30** DOING [#B] 跟进多平台发布脚本性能优化"
+            ),
+            ObsidianTask(
                 id: "/demo/2026_12_22.md:40", filePath: "/demo/2026_12_22.md", fileName: "2026_12_22.md", day: yesterday, dayKey: key(yesterday),
                 lineIndex: 40, keyword: "DONE", isCheckbox: false, isDone: true,
                 title: L.s("整理 2026 做的项目的总结", "Summarize 2026 projects"),
@@ -76,6 +83,10 @@ final class DemoObsidian: ObsidianBackend {
     func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError> {
         let bounds = spec.resolvedDayBoundary.lookbackInterval(days: days)
         return .success(tasks.filter { $0.day >= bounds.oldestLogicalDay })
+    }
+
+    func activeKeywordConfig(spec: ObsidianSpec) async -> ObsidianKeywordConfig {
+        .default
     }
 
     func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
@@ -159,6 +170,27 @@ final class DemoObsidian: ObsidianBackend {
         tasks[i].isDone.toggle()
         tasks[i].keyword = tasks[i].isDone ? "DONE" : restoreKeyword.uppercased()
         return .success(tasks[i])
+    }
+
+    func setKeyword(task: ObsidianTask, keyword: String, spec: ObsidianSpec?) async -> Result<ObsidianTask, ObsidianWriteError> {
+        let normalized = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard ObsidianLineScanner.isValidKeyword(normalized) else {
+            return .failure(.writeFailed("无效的任务关键词"))
+        }
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        let old = tasks[i]
+        let updated = ObsidianTask(
+            id: old.id, filePath: old.filePath, fileName: old.fileName,
+            day: old.day, dayKey: old.dayKey, lineIndex: old.lineIndex,
+            keyword: normalized, isCheckbox: false,
+            isDone: ObsidianKeywordConfig.default.doneSet.contains(normalized),
+            priority: old.priority, title: old.title, rawTitle: old.rawTitle,
+            childLineCount: old.childLineCount, childLines: old.childLines,
+            timePrefix: old.timePrefix, effectiveTimePrefix: old.effectiveTimePrefix,
+            rawLine: old.rawLine
+        )
+        tasks[i] = updated
+        return .success(updated)
     }
 
     func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError> {

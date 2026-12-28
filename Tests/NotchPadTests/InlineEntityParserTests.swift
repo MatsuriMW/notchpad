@@ -373,4 +373,71 @@ final class InlineEntityParserTests: XCTestCase {
             XCTAssertNil(resolve(missing.name))
         } else { XCTFail("Expected missing.swift fileName") }
     }
+
+    func testPreferredCreationPathAndFastPathConsistency() {
+        XCTAssertEqual(
+            InlineEntityFormatter.preferredCreationPath(
+                for: "~/notes/new.md",
+                contextFilePath: "/vault/日记/2026_12_29.md",
+                vaultPath: "/vault",
+                diaryFolder: "日记",
+                homeDirectory: "/Users/test"
+            ),
+            "/Users/test/notes/new.md"
+        )
+        XCTAssertEqual(
+            InlineEntityFormatter.preferredCreationPath(
+                for: "missing.md",
+                contextFilePath: "/vault/日记/2026_12_29.md",
+                vaultPath: "/vault",
+                diaryFolder: "日记",
+                homeDirectory: "/Users/test"
+            ),
+            "/vault/日记/missing.md"
+        )
+        XCTAssertEqual(
+            InlineEntityFormatter.preferredCreationPath(
+                for: "Specs/design.md",
+                contextFilePath: nil,
+                vaultPath: "/vault",
+                diaryFolder: "日记",
+                homeDirectory: "/Users/test"
+            ),
+            "/vault/Specs/design.md"
+        )
+        // Relative path traversing within vault is allowed; escaping vault or home returns nil.
+        XCTAssertEqual(
+            InlineEntityFormatter.preferredCreationPath(
+                for: "../docs/new.md",
+                contextFilePath: "/vault/日记/2026_12_29.md",
+                vaultPath: "/vault",
+                diaryFolder: "日记",
+                homeDirectory: "/Users/test"
+            ),
+            "/vault/docs/new.md"
+        )
+        XCTAssertNil(
+            InlineEntityFormatter.preferredCreationPath(
+                for: "../../outside.md",
+                contextFilePath: "/vault/日记/2026_12_29.md",
+                vaultPath: "/vault",
+                diaryFolder: "日记",
+                homeDirectory: "/Users/test"
+            )
+        )
+        XCTAssertNil(
+            InlineEntityFormatter.preferredCreationPath(
+                for: "~/../escape.md",
+                contextFilePath: "/vault/日记/2026_12_29.md",
+                vaultPath: "/vault",
+                diaryFolder: "日记",
+                homeDirectory: "/Users/test"
+            )
+        )
+
+        // Plain strings without any entity trigger bytes hit the fast path consistently.
+        let plain = "纯文本待办 没有路径也没有链接"
+        XCTAssertEqual(InlineEntityParser.parse(plain), [.plain(plain)])
+        XCTAssertEqual(InlineEntityParser.parse(plain), [.plain(plain)])
+    }
 }

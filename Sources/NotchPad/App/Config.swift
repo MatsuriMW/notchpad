@@ -73,6 +73,8 @@ struct TabSpec: Codable, Equatable {
     enum Kind: String, Codable {
         /// 统一待办：Obsidian 最近 N 天日记的非 AI 任务 + Apple 提醒事项分段
         case todo
+        /// 进行中：Obsidian 最近 N 天日记的 DOING / NOW / IN-PROGRESS 及 Logseq active 关键词任务
+        case doing
         /// macOS 日历分类追踪与纵向时间轴（按自然日）
         case calendar
         /// GitHub 追踪仓库的 PR & Issue

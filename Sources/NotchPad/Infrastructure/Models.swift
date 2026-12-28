@@ -53,6 +53,21 @@ struct PinnedState: Equatable {
     var error: String?
 }
 
+enum MissingFileSourceKind: Equatable {
+    case generic
+    case pinned(heading: String)
+    case pipeline(stages: [String], doneTitle: String, showDone: Bool)
+}
+
+struct MissingFilePrompt: Identifiable, Equatable {
+    let id = UUID()
+    let targetPath: String
+    let displayLabel: String
+    let copyText: String?
+    let isDirectory: Bool
+    let sourceKind: MissingFileSourceKind
+}
+
 /// Todo Tab 里的统一未完成条目（Obsidian 日记任务或 Apple 提醒事项）
 enum UnifiedTodoItem: Identifiable, Equatable {
     case obsidian(ObsidianTask)
@@ -205,7 +220,7 @@ protocol TodoBackend: AnyObject {
     var authorized: Bool { get }
     func start(onChange: @escaping () -> Void) async -> SourceState
     func ensureLists(_ lists: [(name: String, color: Color)])
-    func items(list: String, doneSince: Date) async -> [TodoItem]
+    func items(list: String, doneSince: Date, includeDone: Bool) async -> [TodoItem]
     func add(_ title: String, list: String, priority: TaskPriority?, completed: Bool) async -> TodoItem?
     func setDone(id: String, _ done: Bool) async
     func setPriority(id: String, _ priority: TaskPriority?) async
@@ -225,10 +240,12 @@ protocol JotBackend: AnyObject {
 @MainActor
 protocol ObsidianBackend: AnyObject {
     func loadTasks(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError>
+    func activeKeywordConfig(spec: ObsidianSpec) async -> ObsidianKeywordConfig
     func appendTask(spec: ObsidianSpec, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
     func appendOutline(spec: ObsidianSpec, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError>
     func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) async -> Result<ObsidianMoveResult, ObsidianWriteError>
     func toggleDone(task: ObsidianTask, restoreKeyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
+    func setKeyword(task: ObsidianTask, keyword: String, spec: ObsidianSpec?) async -> Result<ObsidianTask, ObsidianWriteError>
     func setPriority(task: ObsidianTask, priority: TaskPriority?) async -> Result<ObsidianTask, ObsidianWriteError>
     func updateTitle(task: ObsidianTask, newTitle: String) async -> Result<ObsidianTask, ObsidianWriteError>
     func delete(task: ObsidianTask, includeChildren: Bool) async -> Result<Void, ObsidianWriteError>

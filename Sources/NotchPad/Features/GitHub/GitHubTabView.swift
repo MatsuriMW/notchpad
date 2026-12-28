@@ -76,10 +76,13 @@ struct GitHubTabView: View {
         let attentionCount = openItems.filter(\.needsAttention).count
         let prCount = openItems.filter { $0.kind == .pr }.count
         let issueCount = openItems.filter { $0.kind == .issue }.count
-        let activeScopeItems = (filter == .handledToday) ? handledToday : openItems
-        let allRepoGroups = GitHubGraphQL.groupByRepo(activeScopeItems, configuredRepos: configuredRepos)
         let openRepoGroups = GitHubGraphQL.groupByRepo(openItems, configuredRepos: configuredRepos)
-        let displayGroups = GitHubGraphQL.groupByRepo(filtered, configuredRepos: configuredRepos)
+        let allRepoGroups = (filter == .handledToday)
+            ? GitHubGraphQL.groupByRepo(handledToday, configuredRepos: configuredRepos)
+            : openRepoGroups
+        let displayGroups = (filter == .all && selectedRepo == nil && search.activeQuery.isEmpty)
+            ? openRepoGroups
+            : GitHubGraphQL.groupByRepo(filtered, configuredRepos: configuredRepos)
         let trackedRepoCount = isAccountMode ? max(github.trackedRepoCount, openRepoGroups.count) : configuredRepos.count
         let emptyRepoCount = max(0, trackedRepoCount - openRepoGroups.count)
 

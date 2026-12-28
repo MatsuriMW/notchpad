@@ -19,9 +19,39 @@ public enum InlineEntityParser {
         ".", ",", ";", ":", "!", "?", "\"", "'",
     ]
 
+    private static let cache = InlineEntityParseCache()
+
     public static func parse(_ text: String) -> [InlineRichSegment] {
         guard !text.isEmpty else { return [] }
 
+        let shouldCache = text.utf8.count <= 512
+        if shouldCache, let cached = cache.get(text) {
+            return cached
+        }
+
+        // Single-pass UTF-8 pre-scan: plain prose without any trigger byte skips full scanner.
+        var hasBracket = false
+        var hasBacktick = false
+        var hasSlash = false
+        var hasDot = false
+        var hasColon = false
+        for byte in text.utf8 {
+            switch byte {
+            case 0x5B: hasBracket = true   // [
+            case 0x60: hasBacktick = true  // `
+            case 0x2F: hasSlash = true     // /
+            case 0x2E: hasDot = true       // .
+            case 0x3A: hasColon = true     // :
+            default: break
+            }
+        }
+        if !hasBracket && !hasBacktick && !hasSlash && !hasDot && !hasColon {
+            let plain: [InlineRichSegment] = [.plain(text)]
+            if shouldCache { cache.set(text, value: plain) }
+            return plain
+        }
+
+        let mayHaveURL = hasColon || hasDot
         var segments: [InlineRichSegment] = []
         var cursor = text.startIndex
         var plainStart = text.startIndex
@@ -41,7 +71,7 @@ public enum InlineEntityParser {
             let ch = text[cursor]
 
             // 1. [[WikiLink]]
-            if ch == "[", let next = nextIndex(in: text, after: cursor), text[next] == "[" {
+            if hasBracket, ch == "[", let next = nextIndex(in: text, after: cursor), text[next] == "[" {
                 if let match = matchWikiLink(in: text, from: cursor) {
                     flushPlain(upTo: cursor)
                     segments.append(.wikiLink(match.link))
@@ -52,7 +82,7 @@ public enum InlineEntityParser {
             }
 
             // 2. Backtick span `...`
-            if ch == "`" {
+            if hasBacktick, ch == "`" {
                 if let match = matchBacktickSpan(in: text, from: cursor) {
                     flushPlain(upTo: cursor)
                     segments.append(match.segment)
@@ -63,7 +93,7 @@ public enum InlineEntityParser {
             }
 
             // 3. Markdown link [label](destination)
-            if ch == "[" {
+            if hasBracket, ch == "[" {
                 if let match = matchMarkdownLink(in: text, from: cursor) {
                     flushPlain(upTo: cursor)
                     segments.append(match.segment)
@@ -74,7 +104,7 @@ public enum InlineEntityParser {
             }
 
             // 4. Bare URL / custom URI
-            if ch == "h" || ch == "H" || ch == "w" || ch == "W" || ch == "o" || ch == "O" || ch == "f" || ch == "F" || ch == "m" || ch == "M" {
+            if mayHaveURL, (ch == "h" || ch == "H" || ch == "w" || ch == "W" || ch == "o" || ch == "O" || ch == "f" || ch == "F" || ch == "m" || ch == "M") {
                 if isValidURLLeftBoundary(in: text, at: cursor),
                    let match = matchBareURL(in: text, from: cursor) {
                     flushPlain(upTo: cursor)
@@ -86,7 +116,7 @@ public enum InlineEntityParser {
             }
 
             // 5. Bare file path (prefixed ~/ ./ ../ / or unprefixed multi-segment dir/file.ext or dir/)
-            if let match = matchBareFilePath(in: text, from: cursor) {
+            if hasSlash, let match = matchBareFilePath(in: text, from: cursor) {
                 flushPlain(upTo: cursor)
                 segments.append(.filePath(match.path))
                 cursor = match.end
@@ -95,7 +125,7 @@ public enum InlineEntityParser {
             }
 
             // 6. Bare filename (known dotfile or stem.ext with optional :line[:col])
-            if let match = matchBareFileName(in: text, from: cursor) {
+            if hasDot, let match = matchBareFileName(in: text, from: cursor) {
                 flushPlain(upTo: cursor)
                 segments.append(.fileName(match.fileName))
                 cursor = match.end
@@ -107,6 +137,7 @@ public enum InlineEntityParser {
         }
 
         flushPlain(upTo: text.endIndex)
+        if shouldCache { cache.set(text, value: segments) }
         return segments
     }
 
@@ -405,5 +436,26 @@ public enum InlineEntityParser {
     private static func hasPrefixCaseInsensitive(_ text: String, at start: String.Index, prefix: String) -> Bool {
         guard let end = text.index(start, offsetBy: prefix.count, limitedBy: text.endIndex) else { return false }
         return text[start..<end].lowercased() == prefix
+    }
+}
+
+private final class InlineEntityParseCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private let maxEntries = 512
+    private var storage: [String: [InlineRichSegment]] = [:]
+
+    func get(_ key: String) -> [InlineRichSegment]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage[key]
+    }
+
+    func set(_ key: String, value: [InlineRichSegment]) {
+        lock.lock()
+        defer { lock.unlock() }
+        if storage.count >= maxEntries {
+            storage.removeAll(keepingCapacity: true)
+        }
+        storage[key] = value
     }
 }

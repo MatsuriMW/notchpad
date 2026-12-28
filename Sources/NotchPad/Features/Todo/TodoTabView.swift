@@ -367,6 +367,7 @@ private struct UnifiedTodoList: View {
             onToggleDone: { toggleDone(entry) },
             onTogglePin: { pins.toggle(entry.pinKey) },
             onSetPriority: { p in setPriority(entry, to: p) },
+            onSetKeyword: setKeywordAction(entry),
             onBeginEdit: { beginEdit(entry) },
             onOpenSource: openSourceAction(entry),
             onOpenWikiLink: { link in
@@ -403,7 +404,12 @@ private struct UnifiedTodoList: View {
 
     private func openSourceAction(_ entry: UnifiedTodoItem) -> (() -> Void)? {
         guard case .obsidian(let task) = entry else { return nil }
-        return { obsidian.open(task, demo: model.demo, collapse: model.collapse) }
+        return { model.openLocalOrObsidianFile(task.filePath) }
+    }
+
+    private func setKeywordAction(_ entry: UnifiedTodoItem) -> ((String) -> Void)? {
+        guard case .obsidian(let task) = entry else { return nil }
+        return { kw in obsidian.setKeyword(task, to: kw, spec: model.config.obsidian) }
     }
 
     private func moveToTomorrowAction(_ entry: UnifiedTodoItem) -> (() -> Void)? {

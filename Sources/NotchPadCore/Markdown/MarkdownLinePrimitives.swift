@@ -19,8 +19,15 @@ public struct MarkdownSplitLines: Equatable, Sendable {
 
 /// Shared Markdown line-level primitives used by ObsidianTaskParser, MarkdownPipelineParser, and PinnedMarkdownParser.
 public enum MarkdownLinePrimitives {
+    private static let trailingMetadataRegex = try! NSRegularExpression(
+        pattern: #"(?:[ \t]+(?:<!--(?:[^-]|-(?!->))*-->|\^[A-Za-z0-9_-]+))+[ \t]*$"#
+    )
+    private static let htmlCommentRegex = try! NSRegularExpression(pattern: #"<!--.*?-->"#)
+    private static let wikiAliasRegex = try! NSRegularExpression(pattern: #"\[\[[^\]|]+\|([^\]]+)\]\]"#)
+    private static let wikiPlainRegex = try! NSRegularExpression(pattern: #"\[\[([^\]]+)\]\]"#)
+
     public static func splitLines(_ text: String) -> MarkdownSplitLines {
-        let sep = text.contains("\r\n") ? "\r\n" : "\n"
+        let sep = (text.utf8.contains(0x0D) && text.contains("\r\n")) ? "\r\n" : "\n"
         var hasTrailing = false
         var body = text
         if body.hasSuffix(sep) {
@@ -126,41 +133,97 @@ public enum MarkdownLinePrimitives {
     }
 
     public static func matchHeading(_ line: String) -> (level: Int, text: String)? {
-        guard let range = line.range(of: #"^(#{1,6})[ \t]+(.+)$"#, options: .regularExpression) else {
-            return nil
+        let utf8 = line.utf8
+        guard let first = utf8.first, first == 0x23 /* # */ else { return nil }
+        var i = utf8.startIndex
+        var level = 0
+        while i < utf8.endIndex && utf8[i] == 0x23 {
+            level += 1
+            if level > 6 { return nil }
+            i = utf8.index(after: i)
         }
-        let matched = String(line[range])
-        let level = matched.prefix(while: { $0 == "#" }).count
-        let afterHashes = matched.dropFirst(level).trimmingCharacters(in: .whitespaces)
-        let cleaned = afterHashes.replacingOccurrences(of: #"[ \t]+#+$"#, with: "", options: .regularExpression)
-        guard !cleaned.isEmpty else { return nil }
-        return (level, cleaned)
+        guard i < utf8.endIndex, utf8[i] == 0x20 || utf8[i] == 0x09 else { return nil }
+        while i < utf8.endIndex && (utf8[i] == 0x20 || utf8[i] == 0x09) {
+            i = utf8.index(after: i)
+        }
+        var end = utf8.endIndex
+        while end > i {
+            let prev = utf8.index(before: end)
+            if utf8[prev] == 0x20 || utf8[prev] == 0x09 {
+                end = prev
+            } else {
+                break
+            }
+        }
+        guard i < end else { return nil }
+        // Strip optional ATX closing hashes preceded by space/tab: `[ \t]+#+$`
+        var trimEnd = end
+        while trimEnd > i && utf8[utf8.index(before: trimEnd)] == 0x23 {
+            trimEnd = utf8.index(before: trimEnd)
+        }
+        if trimEnd < end && trimEnd > i {
+            var beforeHashes = trimEnd
+            while beforeHashes > i && (utf8[utf8.index(before: beforeHashes)] == 0x20 || utf8[utf8.index(before: beforeHashes)] == 0x09) {
+                beforeHashes = utf8.index(before: beforeHashes)
+            }
+            if beforeHashes < trimEnd {
+                end = beforeHashes
+            }
+        }
+        guard i < end else { return nil }
+        return (level, String(decoding: utf8[i..<end], as: UTF8.self))
     }
 
     public static func matchBullet(_ line: String) -> (prefix: String, body: String)? {
-        guard let range = line.range(of: #"^[ \t]*[-*][ \t]+"#, options: .regularExpression) else {
-            return nil
+        let utf8 = line.utf8
+        var i = utf8.startIndex
+        while i < utf8.endIndex && (utf8[i] == 0x20 || utf8[i] == 0x09) {
+            i = utf8.index(after: i)
         }
-        return (String(line[range]), String(line[range.upperBound...]))
+        guard i < utf8.endIndex else { return nil }
+        let bullet = utf8[i]
+        guard bullet == 0x2D /* - */ || bullet == 0x2A /* * */ else { return nil }
+        i = utf8.index(after: i)
+        guard i < utf8.endIndex, utf8[i] == 0x20 || utf8[i] == 0x09 else { return nil }
+        while i < utf8.endIndex && (utf8[i] == 0x20 || utf8[i] == 0x09) {
+            i = utf8.index(after: i)
+        }
+        let prefix = String(decoding: utf8[utf8.startIndex..<i], as: UTF8.self)
+        let body = String(decoding: utf8[i..<utf8.endIndex], as: UTF8.self)
+        return (prefix, body)
     }
 
     public static func matchCheckbox(_ body: String) -> (done: Bool, remainder: String)? {
-        guard let range = body.range(of: #"^\[([ xX])\](?=[ \t]|$)"#, options: .regularExpression) else {
-            return nil
+        let utf8 = body.utf8
+        guard utf8.count >= 3 else { return nil }
+        let i0 = utf8.startIndex
+        let i1 = utf8.index(after: i0)
+        let i2 = utf8.index(after: i1)
+        guard utf8[i0] == 0x5B /* [ */, utf8[i2] == 0x5D /* ] */ else { return nil }
+        let done: Bool
+        switch utf8[i1] {
+        case 0x20: done = false
+        case 0x78, 0x58: done = true
+        default: return nil
         }
-        let token = body[range]
-        let done = token.contains("x") || token.contains("X")
-        return (done, String(body[range.upperBound...]))
+        let after = utf8.index(after: i2)
+        if after < utf8.endIndex {
+            let next = utf8[after]
+            guard next == 0x20 || next == 0x09 else { return nil }
+        }
+        return (done, String(decoding: utf8[after..<utf8.endIndex], as: UTF8.self))
     }
 
     /// Preserves contiguous trailing HTML comments (e.g. `<!-- ... -->`) and Obsidian block IDs (`^id`).
     public static func extractTrailingMetadata(from content: String) -> String {
-        guard let range = content.range(
-            of: #"(?:[ \t]+(?:<!--(?:[^-]|-(?!->))*-->|\^[A-Za-z0-9_-]+))+[ \t]*$"#,
-            options: .regularExpression
-        ) else {
+        let utf8 = content.utf8
+        guard utf8.contains(0x5E /* ^ */) || content.contains("-->") else {
             return ""
         }
+        let ns = content as NSString
+        guard let m = trailingMetadataRegex.firstMatch(in: content, range: NSRange(location: 0, length: ns.length)),
+              let range = Range(m.range, in: content)
+        else { return "" }
         return String(content[range])
     }
 
@@ -180,11 +243,27 @@ public enum MarkdownLinePrimitives {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public static func cleanDisplayTitle(_ raw: String) -> String {
-        var s = cleanEditableTitle(raw)
-        s = s.replacingOccurrences(of: #"<!--.*?-->"#, with: "", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"\[\[[^\]|]+\|([^\]]+)\]\]"#, with: "$1", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"\[\[([^\]]+)\]\]"#, with: "$1", options: .regularExpression)
+    public static func cleanDisplayTitle(fromEditable editable: String) -> String {
+        let hasComment = editable.contains("<!--")
+        let hasWiki = editable.contains("[[")
+        if !hasComment && !hasWiki {
+            return editable
+        }
+        var s = editable
+        if hasComment {
+            let ns = s as NSString
+            s = htmlCommentRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        }
+        if hasWiki {
+            let ns1 = s as NSString
+            s = wikiAliasRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: ns1.length), withTemplate: "$1")
+            let ns2 = s as NSString
+            s = wikiPlainRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: ns2.length), withTemplate: "$1")
+        }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func cleanDisplayTitle(_ raw: String) -> String {
+        cleanDisplayTitle(fromEditable: cleanEditableTitle(raw))
     }
 }

@@ -209,6 +209,56 @@ public enum InlineEntityFormatter {
         return result
     }
 
+    /// Returns the preferred absolute path for creating a missing file referenced inline.
+    /// Rejects relative or `~/` paths whose standardized target escapes their owning root.
+    public static func preferredCreationPath(
+        for rawPath: String,
+        contextFilePath: String?,
+        vaultPath: String?,
+        diaryFolder: String?,
+        homeDirectory: String
+    ) -> String? {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        guard let candidate = candidateFilePaths(
+            for: trimmed,
+            contextFilePath: contextFilePath,
+            vaultPath: vaultPath,
+            diaryFolder: diaryFolder,
+            homeDirectory: homeDirectory
+        ).first else {
+            return nil
+        }
+
+        if trimmed == "~" || trimmed.hasPrefix("~/") {
+            return isWithinRoot(candidate, root: homeDirectory) ? candidate : nil
+        }
+        if trimmed.hasPrefix("/") {
+            return candidate
+        }
+
+        // Relative paths must stay inside the configured vault when present, or the context file's parent directory.
+        var allowedRoots: [String] = []
+        if let vaultPath, !vaultPath.isEmpty {
+            allowedRoots.append(vaultPath)
+        }
+        if let contextFilePath, !contextFilePath.isEmpty {
+            allowedRoots.append(URL(fileURLWithPath: contextFilePath).deletingLastPathComponent().path)
+        }
+        guard !allowedRoots.isEmpty else { return nil }
+        return allowedRoots.contains(where: { isWithinRoot(candidate, root: $0) }) ? candidate : nil
+    }
+
+    private static func isWithinRoot(_ candidatePath: String, root: String) -> Bool {
+        let standardizedRoot = URL(fileURLWithPath: root).standardizedFileURL.path
+        let standardizedCandidate = URL(fileURLWithPath: candidatePath).standardizedFileURL.path
+        if standardizedRoot == "/" {
+            return standardizedCandidate.hasPrefix("/")
+        }
+        return standardizedCandidate == standardizedRoot || standardizedCandidate.hasPrefix(standardizedRoot + "/")
+    }
+
     private static func truncateEnd(_ text: String, maxLength: Int) -> String {
         let limit = max(4, maxLength)
         guard text.count > limit else { return text }

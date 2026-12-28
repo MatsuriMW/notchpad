@@ -7,6 +7,7 @@ import NotchPadCore
 @MainActor
 final class ObsidianState: ObservableObject {
     @Published var tasks: [ObsidianTask] = []
+    @Published private(set) var keywordConfig: ObsidianKeywordConfig = .default
     @Published var state: SourceState = .idle
     @Published var writeNotice: String?
     @Published var editingTaskID: String?
@@ -38,6 +39,10 @@ final class ObsidianState: ObservableObject {
         tasks.filter { !$0.isDone }
     }
 
+    var doingTasks: [ObsidianTask] {
+        tasks.filter { $0.isActive(using: keywordConfig) }
+    }
+
     init(backend: ObsidianBackend, initialDays: Int, presets: [Int]) {
         self.backend = backend
         let saved = UserDefaults.standard.integer(forKey: "diaryDays")
@@ -66,9 +71,13 @@ final class ObsidianState: ObservableObject {
         gate.recordLoaded()
         let days = max(diaryDays, 1)
         Task {
-            switch await backend.loadTasks(spec: spec, days: days) {
+            async let kwTask = backend.activeKeywordConfig(spec: spec)
+            let result = await backend.loadTasks(spec: spec, days: days)
+            let kwConfig = await kwTask
+            switch result {
             case .success(let loaded):
-                withAnimation(.easeOut(duration: 0.18)) {
+                withAnimation(.easeOut(duration: 0.12)) {
+                    if keywordConfig != kwConfig { keywordConfig = kwConfig }
                     tasks = loaded
                     state = .ready
                 }
@@ -94,6 +103,25 @@ final class ObsidianState: ObservableObject {
             switch await backend.toggleDone(task: task, restoreKeyword: restoreKw) {
             case .success(let updated):
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
+                        tasks[idx] = updated
+                    }
+                }
+            case .failure(let err):
+                writeNotice = err.localizedMessage
+                refresh(spec: spec, force: true)
+            }
+        }
+    }
+
+    func setKeyword(_ task: ObsidianTask, to keyword: String, spec: ObsidianSpec?) {
+        let normalized = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !normalized.isEmpty, (task.isCheckbox || task.keyword != normalized) else { return }
+        writeNotice = nil
+        Task {
+            switch await backend.setKeyword(task: task, keyword: normalized, spec: spec) {
+            case .success(let updated):
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
                     if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
                         tasks[idx] = updated
                     }

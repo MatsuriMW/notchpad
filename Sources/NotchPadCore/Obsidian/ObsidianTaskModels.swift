@@ -1,28 +1,38 @@
 import Foundation
 
 public struct ObsidianKeywordConfig: Equatable, Sendable {
+    public static let defaultActiveKeywords = ["DOING", "NOW", "IN-PROGRESS"]
+
     public var openKeywords: [String]
     public var doneKeywords: [String]
+    public var activeKeywords: [String]
 
-    public init(openKeywords: [String], doneKeywords: [String]) {
+    public init(
+        openKeywords: [String],
+        doneKeywords: [String],
+        activeKeywords: [String] = ObsidianKeywordConfig.defaultActiveKeywords
+    ) {
         self.openKeywords = Self.normalize(openKeywords)
         self.doneKeywords = Self.normalize(doneKeywords)
+        self.activeKeywords = Self.normalize(activeKeywords)
     }
 
     public static let `default` = ObsidianKeywordConfig(
         openKeywords: [
-            "TODO", "DOING", "NOW", "LATER", "WAITING",
+            "TODO", "DOING", "NOW", "IN-PROGRESS", "LATER", "WAITING",
             "PAUSED", "TOREVIEW", "NEEDOK", "HITLIMIT",
             "ERRORED", "QUEUED", "DELEGATED", "SUSPENDED", "MAYBE",
             "TODOFORAI", "TODO4AI", "TODO2AI", "TODOTOAI",
         ],
         doneKeywords: [
             "DONE", "CANCELED", "CANCELLED", "FAILED",
-        ]
+        ],
+        activeKeywords: defaultActiveKeywords
     )
 
     public var openSet: Set<String> { Set(openKeywords) }
     public var doneSet: Set<String> { Set(doneKeywords) }
+    public var activeSet: Set<String> { Set(activeKeywords) }
 
     /// Merge custom keywords from `.obsidian/plugins/logseq-style-tasks/data.json`.
     /// Generic YES/NO completed keywords are excluded to avoid false positives in notes.
@@ -37,10 +47,14 @@ public struct ObsidianKeywordConfig: Equatable, Sendable {
             return base
         }
         let excludedDone: Set<String> = ["YES", "NO"]
+        let extraActive = parsed.additionalActiveKeywords ?? []
         var open = base.openKeywords
         open.append(contentsOf: parsed.additionalInactiveKeywords ?? [])
-        open.append(contentsOf: parsed.additionalActiveKeywords ?? [])
+        open.append(contentsOf: extraActive)
         open.append(contentsOf: parsed.additionalWaitingKeywords ?? [])
+
+        var active = base.activeKeywords
+        active.append(contentsOf: extraActive)
 
         var done = base.doneKeywords
         for kw in parsed.additionalCompletedKeywords ?? [] {
@@ -49,7 +63,7 @@ public struct ObsidianKeywordConfig: Equatable, Sendable {
                 done.append(up)
             }
         }
-        return ObsidianKeywordConfig(openKeywords: open, doneKeywords: done)
+        return ObsidianKeywordConfig(openKeywords: open, doneKeywords: done, activeKeywords: active)
     }
 
     private static func normalize(_ list: [String]) -> [String] {
@@ -90,6 +104,10 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
 
     public var pinKey: String {
         Self.makePinKey(filePath: filePath, title: title)
+    }
+
+    public func isActive(using keywords: ObsidianKeywordConfig = .default) -> Bool {
+        !isDone && !isCheckbox && (keywords.activeSet.contains(keyword) || TaskKeywordPalette.category(for: keyword) == .doing)
     }
 
     public init(

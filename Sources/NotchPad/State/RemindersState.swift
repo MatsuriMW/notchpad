@@ -19,7 +19,7 @@ final class RemindersState: ObservableObject {
     var onEditingChanged: (Bool) -> Void = { _ in }
     var onBeginEdit: () -> Void = {}
     var onItemKeyRemoved: (String) -> Void = { _ in }
-    var planProvider: () -> [(name: String, color: Color, doneSince: Date)] = { [] }
+    var planProvider: () -> [(name: String, color: Color, doneSince: Date, includeDone: Bool)] = { [] }
 
     private let backend: TodoBackend
     private var gate = RefreshGate(minInterval: 15)
@@ -60,7 +60,7 @@ final class RemindersState: ObservableObject {
     func scheduleReload() {
         reloadTask?.cancel()
         reloadTask = Task {
-            try? await Task.sleep(for: .milliseconds(800))
+            try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             await reload()
         }
@@ -70,11 +70,20 @@ final class RemindersState: ObservableObject {
         guard state == .ready else { return }
         gate.recordLoaded()
         let plan = planProvider()
+        let backendRef = backend
         var result: [String: [TodoItem]] = [:]
-        for entry in plan {
-            result[entry.name] = sorted(await backend.items(list: entry.name, doneSince: entry.doneSince))
+        await withTaskGroup(of: (String, [TodoItem]).self) { group in
+            for entry in plan {
+                group.addTask {
+                    let items = await backendRef.items(list: entry.name, doneSince: entry.doneSince, includeDone: entry.includeDone)
+                    return (entry.name, items)
+                }
+            }
+            for await (name, items) in group {
+                result[name] = sorted(items)
+            }
         }
-        withAnimation(.easeOut(duration: 0.2)) { lists = result }
+        withAnimation(.easeOut(duration: 0.14)) { lists = result }
     }
 
     func items(_ list: String) -> [TodoItem] { lists[list] ?? [] }
@@ -118,8 +127,8 @@ final class RemindersState: ObservableObject {
         }
         Task { await backend.setDone(id: item.id, done) }
         Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+            try? await Task.sleep(for: .milliseconds(240))
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
                 lists[item.list] = sorted(lists[item.list] ?? [])
             }
         }

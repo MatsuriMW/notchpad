@@ -100,6 +100,20 @@ enum Snapshot {
             await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
                           to: dir.appendingPathComponent("\(lang)-settings-general.png"))
 
+            model.showingSettings = false
+            model.tabIndex = 0
+            model.pendingMissingFile = MissingFilePrompt(
+                targetPath: "~/Documents/DemoVault/Specs/new-note.md",
+                displayLabel: "Specs/new-note.md",
+                copyText: "Specs/new-note.md",
+                isDirectory: false,
+                sourceKind: .generic
+            )
+            try? await Task.sleep(for: .milliseconds(250))
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-missing-file-prompt.png"))
+            model.pendingMissingFile = nil
+
             let originalConfig = model.config
             var smallConfig = originalConfig
             smallConfig.panel = PanelSpec(size: .small, width: nil, height: nil)

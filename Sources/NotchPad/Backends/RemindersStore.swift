@@ -43,13 +43,16 @@ final class RemindersStore: TodoBackend {
         for list in lists { _ = calendar(named: list.name, color: list.color) }
     }
 
-    func items(list: String, doneSince: Date) async -> [TodoItem] {
+    func items(list: String, doneSince: Date, includeDone: Bool) async -> [TodoItem] {
         guard let cal = calendar(named: list) else { return [] }
         let open = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: [cal])
+        guard includeDone else {
+            return await fetch(open, list: list)
+        }
         let done = store.predicateForCompletedReminders(withCompletionDateStarting: doneSince, ending: nil, calendars: [cal])
-        let a = await fetch(open, list: list)
-        let b = await fetch(done, list: list)
-        return a + b
+        async let a = fetch(open, list: list)
+        async let b = fetch(done, list: list)
+        return await a + b
     }
 
     func add(_ title: String, list: String, priority: TaskPriority? = nil, completed: Bool = false) async -> TodoItem? {

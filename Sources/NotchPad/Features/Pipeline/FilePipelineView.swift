@@ -29,6 +29,9 @@ struct FilePipelineView: View {
     private var doneTitle: String { spec.resolvedDoneTitle }
     private var showDone: Bool { spec.showDone ?? true }
     private var fileName: String { (filePath as NSString).lastPathComponent }
+    private var missingFileSourceKind: MissingFileSourceKind {
+        .pipeline(stages: stages.map(\.title), doneTitle: doneTitle, showDone: showDone)
+    }
 
     var body: some View {
         let accent = model.accent(index)
@@ -103,7 +106,7 @@ struct FilePipelineView: View {
 
     private func fileToolbar(accent: Color) -> some View {
         HStack(spacing: 6) {
-            Button { model.openLocalOrObsidianFile(filePath) } label: {
+            Button { model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName) } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "doc.text")
                         .font(.system(size: 9.5, weight: .semibold))
@@ -197,7 +200,7 @@ struct FilePipelineView: View {
                         store.place(item, toStageIndex: nil, toDone: true, spec: spec)
                     }
                     Button(L.s("打开绑定文件", "Open bound file")) {
-                        model.openLocalOrObsidianFile(filePath)
+                        model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName)
                     }
                     EntityActionMenu.items(
                         for: item.rawTitle,
@@ -250,7 +253,7 @@ struct FilePipelineView: View {
                         }
                     }
                     Button(L.s("打开绑定文件", "Open bound file")) {
-                        model.openLocalOrObsidianFile(filePath)
+                        model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName)
                     }
                     EntityActionMenu.items(
                         for: item.rawTitle,

@@ -546,4 +546,86 @@ final class ObsidianTaskParserTests: XCTestCase {
         XCTAssertEqual(targetParsed.map(\.title), ["子任务"])
         XCTAssertEqual(targetParsed[0].childLines, ["\t- 孙行说明"])
     }
+
+    func testSetKeywordAndActiveKeywordConfig() {
+        let doc = "\t- **09:30** TODO [#A] 写方案 [[刘海记]] <!-- note --> ^blk-1\r\n- [ ] 买咖啡\r\n- TOREVIEW 审查 PR\r\n"
+
+        guard case .success(let toDoing) = ObsidianTaskParser.setKeyword(
+            in: doc,
+            lineIndex: 0,
+            expectedRawLine: "\t- **09:30** TODO [#A] 写方案 [[刘海记]] <!-- note --> ^blk-1",
+            to: "doing"
+        ) else {
+            return XCTFail("Expected TODO -> DOING success")
+        }
+        XCTAssertEqual(toDoing.normalizedKeyword, "DOING")
+        XCTAssertEqual(toDoing.updatedLine, "\t- **09:30** DOING [#A] 写方案 [[刘海记]] <!-- note --> ^blk-1")
+        XCTAssertTrue(toDoing.updatedText.contains("\r\n"))
+
+        guard case .success(let backToTodo) = ObsidianTaskParser.setKeyword(
+            in: toDoing.updatedText,
+            lineIndex: 0,
+            expectedRawLine: toDoing.updatedLine,
+            to: "TODO"
+        ) else {
+            return XCTFail("Expected DOING -> TODO success")
+        }
+        XCTAssertEqual(backToTodo.updatedText, doc)
+
+        guard case .success(let boxToDoing) = ObsidianTaskParser.setKeyword(
+            in: doc,
+            lineIndex: 1,
+            expectedRawLine: "- [ ] 买咖啡",
+            to: "DOING"
+        ) else {
+            return XCTFail("Expected checkbox -> DOING success")
+        }
+        XCTAssertEqual(boxToDoing.updatedLine, "- DOING 买咖啡")
+
+        guard case .success(let reviewToDoing) = ObsidianTaskParser.setKeyword(
+            in: doc,
+            lineIndex: 2,
+            expectedRawLine: "- TOREVIEW 审查 PR",
+            to: "DOING"
+        ) else {
+            return XCTFail("Expected TOREVIEW -> DOING success")
+        }
+        XCTAssertEqual(reviewToDoing.updatedLine, "- DOING 审查 PR")
+
+        let invalid = ObsidianTaskParser.setKeyword(in: doc, lineIndex: 2, expectedRawLine: "- TOREVIEW 审查 PR", to: "   ")
+        guard case .failure(.writeFailed) = invalid else {
+            return XCTFail("Expected invalid keyword rejection")
+        }
+
+        let stale = ObsidianTaskParser.setKeyword(in: doc, lineIndex: 2, expectedRawLine: "- TOREVIEW 过期", to: "DOING")
+        guard case .failure(.lineChanged) = stale else {
+            return XCTFail("Expected .lineChanged")
+        }
+
+        let dup = "- TODO 重复\n- TODO 重复\n"
+        let dupRes = ObsidianTaskParser.setKeyword(in: dup, lineIndex: 4, expectedRawLine: "- TODO 重复", to: "DOING")
+        guard case .failure(.lineChanged) = dupRes else {
+            return XCTFail("Expected .lineChanged on duplicate")
+        }
+
+        // Active keyword config merges Logseq additionalActiveKeywords and flags active tasks.
+        let json = """
+        { "additionalActiveKeywords": ["WORKING", "FOCUS"] }
+        """.data(using: .utf8)!
+        let kwConfig = ObsidianKeywordConfig.mergingLogseqData(json)
+        XCTAssertTrue(kwConfig.activeSet.contains("DOING"))
+        XCTAssertTrue(kwConfig.activeSet.contains("NOW"))
+        XCTAssertTrue(kwConfig.activeSet.contains("IN-PROGRESS"))
+        XCTAssertTrue(kwConfig.activeSet.contains("WORKING"))
+        XCTAssertTrue(kwConfig.openSet.contains("WORKING"))
+
+        let parsed = ObsidianTaskParser.parse(
+            text: "- DOING 进行中\n- NOW 现在\n- IN-PROGRESS 推进中\n- WORKING 定制活跃词\n- TODO 待办\n- [ ] 复选框\n- DONE 完成\n",
+            filePath: "/v/2026_12_29.md",
+            day: sampleDay,
+            dayKey: "2026-12-29",
+            keywords: kwConfig
+        )
+        XCTAssertEqual(parsed.filter { $0.isActive(using: kwConfig) }.map(\.keyword), ["DOING", "NOW", "IN-PROGRESS", "WORKING"])
+    }
 }
