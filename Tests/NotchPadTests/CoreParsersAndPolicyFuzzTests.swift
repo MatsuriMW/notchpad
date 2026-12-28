@@ -1076,4 +1076,77 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - InlineEntityParser
+
+    func testInlineEntityParserFuzzInvariants() {
+        let seed = fuzzSeed
+        let iters = fuzzIterations
+        var rng = SplitMix64(seed: seed)
+        let tokens = [
+            "中文", "参考", "打开", " ", "，", "。", "(", ")", "[", "]", "`", "[[", "]]",
+            "[[刘海记]]", "[[a/b.md|别名]]", "[[broken",
+            "`swift test`", "`~/Library/Application Support/NotchPad/config.json`", "`main.c:12`", "`unclosed",
+            "[HIG](https://developer.apple.com/design/human-interface-guidelines/typography)",
+            "[doc](specs/SPEC.md)",
+            "[Swift](https://en.wikipedia.org/wiki/Swift_(programming_language))",
+            "https://github.com/MatsuriMW/notchpad/pull/26?tab=files&w=1",
+            "www.apple.com/macos",
+            "obsidian://open?vault=Main&file=SPEC.md",
+            "file:///Users/demo/a.md",
+            "mailto:hi@example.com",
+            "https://",
+            "~/claude/notchpad/build.sh",
+            "/Users/chenchen/Sources/Theme.swift:18:4",
+            "./scripts/verify-loop.py",
+            "Sources/NotchPad/",
+            "日记/2026_12_23.md",
+            "SPEC.md",
+            "config.json",
+            "README.en.md",
+            ".gitignore",
+            "/plan",
+            "/swarm",
+            "A/B",
+            "CI/CD",
+            "12/25",
+            "今天/明天",
+            "Theme.cyan",
+            "v1.9.0",
+            "console.log(1)",
+            "github.com",
+            "\n",
+        ]
+
+        for iter in 0..<iters {
+            let count = rng.nextInt(in: 1...14)
+            let input = (0..<count).map { _ in rng.pick(tokens) }.joined()
+            let segments = InlineEntityParser.parse(input)
+            XCTAssertEqual(segments, InlineEntityParser.parse(input), "Non-deterministic InlineEntity parse seed=\(seed) iter=\(iter)")
+
+            var prevWasPlain = false
+            for seg in segments {
+                switch seg {
+                case .plain(let text):
+                    XCTAssertFalse(text.isEmpty, "Empty plain segment seed=\(seed) iter=\(iter)")
+                    XCTAssertFalse(prevWasPlain, "Consecutive plain segments seed=\(seed) iter=\(iter)")
+                    prevWasPlain = true
+                case .webLink(let web):
+                    XCTAssertFalse(InlineEntityFormatter.formatWebLink(web).displayText.isEmpty, "Empty web display seed=\(seed) iter=\(iter)")
+                    prevWasPlain = false
+                case .filePath(let fp):
+                    XCTAssertFalse(InlineEntityFormatter.formatFilePath(fp).fullCompactText.isEmpty, "Empty path display seed=\(seed) iter=\(iter)")
+                    prevWasPlain = false
+                case .fileName(let fn):
+                    XCTAssertFalse(fn.displayText.isEmpty, "Empty filename display seed=\(seed) iter=\(iter)")
+                    prevWasPlain = false
+                case .wikiLink, .inlineCode:
+                    prevWasPlain = false
+                }
+            }
+
+            let actions = InlineEntityParser.extractActions(from: input)
+            XCTAssertEqual(Set(actions).count, actions.count, "Duplicate extracted actions seed=\(seed) iter=\(iter)")
+        }
+    }
 }

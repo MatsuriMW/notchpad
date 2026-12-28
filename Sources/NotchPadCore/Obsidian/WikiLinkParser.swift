@@ -110,7 +110,7 @@ public enum WikiLinkParser {
         return result
     }
 
-    private static func parseLink(inner: String, raw: String) -> WikiLink? {
+    internal static func parseLink(inner: String, raw: String) -> WikiLink? {
         let pipeParts = inner.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
         let targetPart = String(pipeParts[0]).trimmingCharacters(in: .whitespaces)
         let aliasPart: String? = pipeParts.count > 1
