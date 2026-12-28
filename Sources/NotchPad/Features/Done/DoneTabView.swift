@@ -41,23 +41,23 @@ struct DoneTabView: View {
                 QuickCaptureBar(
                     model: model,
                     placeholder: resolvedPlaceholder(hasObsidian: hasObsidian, targetList: targetReminderList),
-                    dotColor: hasObsidian ? accent : Theme.pink,
+                    dotColor: hasObsidian ? accent : Theme.taskDone,
                     showPriority: false,
                     primaryPillLabel: hasObsidian ? L.s("⏎ DONE 日记", "⏎ Diary DONE") : L.s("⏎ 提醒已完成", "⏎ Rem Done"),
-                    primaryPillColor: hasObsidian ? Theme.cyan : Theme.pink,
+                    primaryPillColor: Theme.taskDone,
                     primaryMenuLabel: hasObsidian ? L.s("记入今日日记 DONE", "Log DONE to Today's Diary") : L.s("补记到 Apple 提醒事项", "Log to Apple Reminders"),
                     secondaryMenuLabel: (hasObsidian && targetReminderList != nil) ? L.s("补记到 Apple 提醒事项", "Log to Apple Reminders") : nil,
                     onPrimarySubmit: { text, _, showFeedback, restoreDraft in
                         if hasObsidian {
                             obsidian.append(text, priority: nil, spec: model.config.obsidian, keyword: "DONE", onSuccess: {
-                                showFeedback(L.s("已记入今日日记 DONE", "Saved as DONE in diary"), Theme.cyan)
+                                showFeedback(L.s("已记入今日日记 DONE", "Saved as DONE in diary"), Theme.taskDone)
                             }, onFailure: { msg in
                                 restoreDraft()
                                 showFeedback(msg, Theme.pink)
                             })
                         } else if let list = targetReminderList {
                             reminders.add(text, list: list, completed: true)
-                            showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.pink)
+                            showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.taskDone)
                         }
                     },
                     onSecondarySubmit: targetReminderList != nil ? { text, _, showFeedback, _ in
@@ -66,7 +66,7 @@ struct DoneTabView: View {
                             return
                         }
                         reminders.add(text, list: list, completed: true)
-                        showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.pink)
+                        showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.taskDone)
                     } : nil
                 )
             }
@@ -229,6 +229,13 @@ struct DoneItemRow: View {
         return 0
     }
 
+    private var statusColor: Color {
+        if case .obsidian(let task) = entry {
+            return Theme.taskKeywordColor(task.keyword, fallback: Theme.taskDone)
+        }
+        return Theme.taskDone
+    }
+
     private var entitySourceText: String {
         guard !childLines.isEmpty else {
             return entry.richTitle
@@ -278,10 +285,12 @@ struct DoneItemRow: View {
                     HStack(alignment: .top, spacing: 8) {
                         Button(action: onUndo) {
                             ZStack {
-                                Circle().strokeBorder(Theme.faint, lineWidth: 1.3)
+                                Circle()
+                                    .fill(statusColor.opacity(0.14))
+                                    .overlay(Circle().strokeBorder(statusColor.opacity(0.75), lineWidth: 1.3))
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 7, weight: .black))
-                                    .foregroundStyle(Theme.dim)
+                                    .foregroundStyle(statusColor)
                             }
                             .frame(width: 14, height: 14)
                             .frame(width: 20, height: 18)
@@ -289,6 +298,16 @@ struct DoneItemRow: View {
                         }
                         .buttonStyle(.plain)
                         .help(L.s("点一下恢复为未完成", "Click to undo"))
+
+                        if case .obsidian(let task) = entry, !task.isCheckbox && task.keyword != "DONE" {
+                            Text(task.keyword)
+                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(statusColor)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(statusColor.opacity(0.14)))
+                                .padding(.top, 2)
+                        }
 
                         RichEntityText(
                             text: entry.richTitle,

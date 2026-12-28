@@ -44,12 +44,12 @@ struct UnifiedTodoRow: View {
         return false
     }
 
-    private var ringColor: Color {
-        if let p = entry.priority { return priorityColor(p) }
+    /// Status circle and semantic task tint, independent of `[A][B][C]` priority badges.
+    private var statusColor: Color {
         if case .obsidian(let t) = entry {
-            return obsidianKeywordColor(t.keyword, fallback: accent)
+            return Theme.taskKeywordColor(t.keyword, fallback: Theme.taskTodo)
         }
-        return accent
+        return Theme.taskTodo
     }
 
     private var sourceLabel: String {
@@ -148,6 +148,7 @@ struct UnifiedTodoRow: View {
                         progress: progress,
                         isPinned: isPinned,
                         isHovered: hover,
+                        activeColor: statusColor,
                         isHandleHovered: progressHandleHover,
                         isDragging: progressHandleDragging
                     )
@@ -176,7 +177,7 @@ struct UnifiedTodoRow: View {
         HStack(alignment: .top, spacing: 7) {
             Button(action: onToggleDone) {
                 Circle()
-                    .strokeBorder(ringColor, lineWidth: 1.35)
+                    .strokeBorder(statusColor, lineWidth: 1.35)
                     .frame(width: 14, height: 14)
                     .frame(width: 20, height: 18)
                     .contentShape(Rectangle())
@@ -212,13 +213,12 @@ struct UnifiedTodoRow: View {
             }
 
             if case .obsidian(let t) = entry, !t.isCheckbox && t.keyword != "TODO" {
-                let kc = obsidianKeywordColor(t.keyword, fallback: accent)
                 Text(t.keyword)
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(kc)
+                    .foregroundStyle(statusColor)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(kc.opacity(0.14)))
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(statusColor.opacity(0.14)))
                     .padding(.top, 2)
             }
 
@@ -238,6 +238,7 @@ struct UnifiedTodoRow: View {
             if let progress = todoProgress.progress(for: entry.pinKey) {
                 TodoProgressBadge(
                     progress: progress,
+                    activeColor: statusColor,
                     isDragging: progressHandleDragging
                 ) { value in
                     todoProgress.setProgress(value, for: entry.pinKey)
@@ -336,15 +337,5 @@ struct UnifiedTodoRow: View {
     private var entryIsObsidian: Bool {
         if case .obsidian = entry { return true }
         return false
-    }
-}
-
-private func obsidianKeywordColor(_ keyword: String, fallback: Color) -> Color {
-    switch keyword {
-    case "DOING", "NOW": return Theme.green
-    case "TOREVIEW": return Theme.cyan
-    case "PAUSED", "WAITING", "SUSPENDED", "MAYBE": return Theme.amber
-    case "DONE", "CANCELED", "CANCELLED", "FAILED": return Theme.faint
-    default: return fallback
     }
 }

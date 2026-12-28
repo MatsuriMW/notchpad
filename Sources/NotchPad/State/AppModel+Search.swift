@@ -181,6 +181,7 @@ extension AppModel {
                 guard let s = SearchMatcher.score(todo: entry, query: query) else { continue }
                 let pinnedFlag = pins.isPinned(entry.pinKey)
                 let badge = entry.priority?.label ?? (entry.obsidianTask != nil ? L.s("日记", "Diary") : L.s("提醒", "Rem"))
+                let statusColor = entry.obsidianTask.map { Theme.taskKeywordColor($0.keyword, fallback: Theme.taskTodo) } ?? Theme.taskTodo
                 let badgeColor = entry.priority.map(priorityColor) ?? (entry.obsidianTask != nil ? Theme.cyan : accent)
                 let sub: String? = entry.obsidianTask.map { "\($0.fileName)" } ?? entry.reminderItem?.list
                 let ext: (() -> Void)? = entry.obsidianTask.map { task in { [weak self] in
@@ -189,7 +190,7 @@ extension AppModel {
                 } }
                 push(GlobalSearchHit(
                     id: "todo:\(index):\(entry.id)", tabIndex: index, icon: pinnedFlag ? "pin.fill" : "circle",
-                    iconColor: pinnedFlag ? Theme.amber : badgeColor, title: entry.richTitle, subtitle: sub,
+                    iconColor: pinnedFlag ? Theme.amber : statusColor, title: entry.richTitle, subtitle: sub,
                     badge: badge, badgeColor: badgeColor, isDone: false, isPinned: pinnedFlag, score: s, openExternal: ext
                 ))
             }
@@ -200,11 +201,13 @@ extension AppModel {
                 let sub: String
                 let badge: String
                 let color: Color
+                let iconColor: Color
                 switch entry {
                 case .obsidian(let task):
                     sub = Fmt.dayLabel(task.day, boundary: diaryDayBoundary)
                     badge = L.s("日记", "Diary")
                     color = Theme.cyan
+                    iconColor = Theme.taskKeywordColor(task.keyword, fallback: Theme.taskDone)
                     ext = { [weak self] in
                         guard let self else { return }
                         self.obsidian.open(task, demo: self.demo, collapse: self.collapse)
@@ -213,10 +216,11 @@ extension AppModel {
                     sub = "\(Fmt.dayLabel(entry.logicalDay(using: diaryDayBoundary), boundary: diaryDayBoundary)) · \(item.list)"
                     badge = label
                     color = c
+                    iconColor = Theme.taskDone
                     ext = nil
                 }
                 push(GlobalSearchHit(
-                    id: "done:\(index):\(entry.id)", tabIndex: index, icon: "checkmark.circle", iconColor: Theme.dim,
+                    id: "done:\(index):\(entry.id)", tabIndex: index, icon: "checkmark.circle", iconColor: iconColor,
                     title: entry.richTitle, subtitle: sub, badge: badge, badgeColor: color, isDone: true,
                     isPinned: false, score: s, openExternal: ext
                 ))

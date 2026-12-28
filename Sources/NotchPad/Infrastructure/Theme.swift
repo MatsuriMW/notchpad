@@ -21,10 +21,25 @@ enum Theme {
     static let violet = Color(hex: ThemeColorTone.violetHex)!
     static let gray = Color(hex: ThemeColorTone.grayHex)!
 
+    /// Semantic task keyword colors aligned with `logseq-style-tasks`.
+    static let taskTodo = taskColor(for: .todo)
+    static let taskDoing = taskColor(for: .doing)
+    static let taskDone = taskColor(for: .done)
+
     /// 配置里没写颜色时，tab 按顺序用这几个 / fallback tab colors, in order
     static let tabAccents = [green, cyan, pink, amber, violet]
     /// 配置里没写颜色时，分段按顺序用这几个 / fallback section colors, in order
     static let sectionColors = [pink, amber, violet, gray]
+
+    static func taskColor(for category: TaskKeywordCategory) -> Color {
+        let rgb = TaskKeywordPalette.rgb(for: category)
+        return Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+    }
+
+    static func taskKeywordColor(_ keyword: String, fallback: Color = taskTodo) -> Color {
+        guard let rgb = TaskKeywordPalette.rgb(forKeyword: keyword) else { return fallback }
+        return Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+    }
 
     /// 将配置或系统日历里的 hex 转为柔化后的显示色；无效时回退 fallback。
     static func accentColor(hex: String?, fallback: Color) -> Color {

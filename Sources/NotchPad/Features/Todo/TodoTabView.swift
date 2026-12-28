@@ -25,7 +25,7 @@ struct TodoTabView: View {
                 QuickCaptureBar(
                     model: model,
                     placeholder: resolvedPlaceholder(hasObsidian: hasObsidian, targetList: spec.primaryTodoListName, targetDay: targetDay),
-                    dotColor: hasObsidian ? (targetDay == .tomorrow ? Theme.amber : Theme.cyan) : accent,
+                    dotColor: hasObsidian ? (targetDay == .tomorrow ? Theme.amber : Theme.taskTodo) : accent,
                     showPriority: true,
                     outlineMode: true,
                     targetDay: hasObsidian ? $model.captureTargetDay : nil,
@@ -34,7 +34,7 @@ struct TodoTabView: View {
                     primaryPillLabel: hasObsidian
                         ? (targetDay == .tomorrow ? L.s("⌘⏎ 明日日记", "⌘⏎ Tomorrow") : L.s("⌘⏎ 今日日记", "⌘⏎ Diary"))
                         : L.s("⌘⏎ 提醒", "⌘⏎ Rem"),
-                    primaryPillColor: hasObsidian ? (targetDay == .tomorrow ? Theme.amber : Theme.cyan) : Theme.pink,
+                    primaryPillColor: hasObsidian ? (targetDay == .tomorrow ? Theme.amber : Theme.taskTodo) : accent,
                     primaryMenuLabel: hasObsidian
                         ? (targetDay == .tomorrow ? L.s("记入明日日记", "Save to Tomorrow's Diary") : L.s("记入今日日记", "Save to Today's Diary"))
                         : L.s("记入 Apple 提醒事项", "Save to Apple Reminders"),
@@ -46,7 +46,7 @@ struct TodoTabView: View {
                             let label = targetDay == .tomorrow
                                 ? L.s("已记入明日日记", "Saved to tomorrow's diary")
                                 : L.s("已记入今日日记", "Saved to today's diary")
-                            let color = targetDay == .tomorrow ? Theme.amber : Theme.cyan
+                            let color = targetDay == .tomorrow ? Theme.amber : Theme.taskTodo
                             model.obsidian.appendOutline(rawText, priority: priority, targetDay: targetDay, spec: model.config.obsidian) { result in
                                 switch result {
                                 case .success(let count):
@@ -155,7 +155,7 @@ private struct UnifiedTodoList: View {
                     DayRangePicker(
                         presets: model.dayPresets,
                         selection: $obsidian.diaryDays,
-                        accent: Theme.cyan,
+                        accent: Theme.taskTodo,
                         model: model,
                         allowCustom: true,
                         customRange: DayRangePolicy.diary.allowedRange
