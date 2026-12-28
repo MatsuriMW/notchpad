@@ -387,6 +387,7 @@ struct CalendarTabView: View {
         switch entry {
         case .event(let event, let status, let overlapping):
             CalendarEventRow(
+                model: model,
                 event: event,
                 status: status,
                 isOverlapping: overlapping,

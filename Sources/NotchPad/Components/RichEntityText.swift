@@ -149,6 +149,7 @@ struct RichEntityText: View {
 /// Standalone path/filename display without background fill (avoids chip-in-card nesting).
 struct PathDisplayLabel: View {
     let rawPath: String
+    var lineSuffix: String? = nil
     var fontSize: CGFloat = 10
     var directoryColor: Color = Theme.faint
     var fileColor: Color = Theme.text.opacity(0.86)
@@ -162,7 +163,7 @@ struct PathDisplayLabel: View {
     }
 
     private var attributedPath: AttributedString {
-        let parts = InlineEntityFormatter.formatRawPath(rawPath, maxDirectoryLength: maxDirectoryLength)
+        let parts = InlineEntityFormatter.formatRawPath(rawPath, lineSuffix: lineSuffix, maxDirectoryLength: maxDirectoryLength)
         var out = AttributedString()
         if !parts.directoryPrefix.isEmpty {
             var dirPart = AttributedString(parts.directoryPrefix)

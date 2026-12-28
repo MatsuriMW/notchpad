@@ -17,8 +17,9 @@ final class DemoObsidian: ObsidianBackend {
             ObsidianTask(
                 id: "/demo/2026_12_23.md:12", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
                 lineIndex: 12, keyword: "TODO", isCheckbox: false, isDone: false, priority: .b,
-                title: L.s("洗澡", "Take a shower"), rawTitle: L.s("洗澡", "Take a shower"),
-                timePrefix: nil, rawLine: "- TODO [#B] 洗澡"
+                title: L.s("对照 HIG 排版指南 调整 Theme.swift:18 与 SPEC.md", "Align Theme.swift:18 and SPEC.md with HIG Typography"),
+                rawTitle: L.s("对照 [HIG 排版指南](https://developer.apple.com/design/human-interface-guidelines/typography) 调整 Sources/NotchPad/Infrastructure/Theme.swift:18 与 SPEC.md", "Align Sources/NotchPad/Infrastructure/Theme.swift:18 and SPEC.md with [HIG Typography](https://developer.apple.com/design/human-interface-guidelines/typography)"),
+                timePrefix: nil, rawLine: "- TODO [#B] 对照 HIG 排版指南"
             ),
             ObsidianTask(
                 id: "/demo/2026_12_23.md:13", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
@@ -26,15 +27,15 @@ final class DemoObsidian: ObsidianBackend {
                 title: L.s("优化 刘海记 的编辑体验与 Outline Sidebar 双链展示", "Polish NotchPad editing and Outline Sidebar links"),
                 rawTitle: L.s("优化 [[刘海记]] 的编辑体验与 [[outline sidebar|Outline Sidebar]] 双链展示", "Polish [[NotchPad]] editing and [[outline sidebar|Outline Sidebar]] links"),
                 childLines: L.zh
-                    ? ["\t- 接管 Option+Space 多行大纲录入", "\t- 支持按关键词分组与折叠记忆"]
-                    : ["\t- Replace Option+Space multi-line outline capture", "\t- Support keyword grouping and persistent fold state"],
+                    ? ["\t- 检查 `~/Library/Application Support/NotchPad/config.json` 与 `swift test`", "\t- 参考 https://github.com/MatsuriMW/notchpad/pull/26"]
+                    : ["\t- Check `~/Library/Application Support/NotchPad/config.json` and `swift test`", "\t- See https://github.com/MatsuriMW/notchpad/pull/26"],
                 timePrefix: nil, rawLine: "- TODO [#A] ..."
             ),
             ObsidianTask(
                 id: "/demo/2026_12_23.md:18", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
                 lineIndex: 18, keyword: "TODO", isCheckbox: false, isDone: false,
-                title: L.s("给 刘海记 添加检查更新与明天日记选项", "Add update check and tomorrow diary target to NotchPad"),
-                rawTitle: L.s("给 [[刘海记]] 添加检查更新与明天日记选项", "Add update check and tomorrow diary target to [[NotchPad]]"),
+                title: L.s("给 刘海记 添加更新检查并核对 https://github.com/MatsuriMW/notchpad/pull/26", "Add update check to NotchPad — see https://github.com/MatsuriMW/notchpad/pull/26"),
+                rawTitle: L.s("给 [[刘海记]] 添加更新检查并核对 https://github.com/MatsuriMW/notchpad/pull/26", "Add update check to [[NotchPad]] — see https://github.com/MatsuriMW/notchpad/pull/26"),
                 timePrefix: nil, rawLine: "- TODO ..."
             ),
             ObsidianTask(

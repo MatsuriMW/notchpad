@@ -43,12 +43,14 @@ struct SettingsPipelineCard: View {
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 if let bound = tab.boundFile {
-                    Text(bound)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.dim)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(resolvedPath ?? bound)
+                    PathDisplayLabel(
+                        rawPath: bound,
+                        fontSize: 10,
+                        directoryColor: Theme.faint,
+                        fileColor: Theme.text.opacity(0.82),
+                        maxDirectoryLength: 28
+                    )
+                    .help(resolvedPath ?? bound)
                 } else {
                     Text(L.s("Apple 提醒事项", "Apple Reminders"))
                         .font(.system(size: 10))

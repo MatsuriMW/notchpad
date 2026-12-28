@@ -135,6 +135,7 @@ struct PipelineView: View {
                         }
                     }
                     Button(L.s("标记「\(doneTitle)」", "Mark as “\(doneTitle)”")) { reminders.place(item, list: item.list, done: true) }
+                    EntityActionMenu.items(for: item.title, model: model, allowWikiLinks: false)
                     Divider()
                     Button(L.s("删除", "Delete"), role: .destructive) { reminders.delete(item) }
                 }
@@ -165,6 +166,7 @@ struct PipelineView: View {
                     ForEach(Array(stages.enumerated()), id: \.offset) { _, s in
                         Button(L.s("退回「\(s.title)」", "Move back to “\(s.title)”")) { reminders.place(item, list: s.listName, done: false) }
                     }
+                    EntityActionMenu.items(for: item.title, model: model, allowWikiLinks: false)
                     Divider()
                     Button(L.s("删除", "Delete"), role: .destructive) { reminders.delete(item) }
                 }

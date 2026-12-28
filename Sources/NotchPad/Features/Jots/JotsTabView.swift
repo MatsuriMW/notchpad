@@ -82,7 +82,7 @@ struct JotsView: View {
                         .padding(.top, 8)
                         .padding(.bottom, 2)
                     ForEach(items) { jot in
-                        JotRow(jot: jot, accent: accent, open: { notes.open(jot, collapse: model.collapse) },
+                        JotRow(model: model, jot: jot, accent: accent, open: { notes.open(jot, collapse: model.collapse) },
                                delete: { notes.delete(jot, folder: folder) })
                     }
                 }
@@ -93,6 +93,7 @@ struct JotsView: View {
 }
 
 struct JotRow: View {
+    let model: AppModel
     let jot: Jot
     let accent: Color
     let open: () -> Void
@@ -106,11 +107,12 @@ struct JotRow: View {
                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(accent.opacity(0.75))
                 .frame(width: 40, alignment: .leading)
-            Text(jot.headline)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            RichEntityText(
+                text: jot.headline,
+                fontSize: 13,
+                color: Theme.text,
+                lineLimit: 1
+            )
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 4)
@@ -122,6 +124,13 @@ struct JotRow: View {
         .onTapGesture(perform: open)
         .contextMenu {
             Button(L.s("在备忘录中打开", "Open in Notes"), action: open)
+            EntityActionMenu.items(
+                for: jot.text,
+                model: model,
+                allowWikiLinks: false,
+                leadingDivider: true,
+                trailingDivider: true
+            )
             Button(L.s("删除（移到最近删除）", "Delete (moves to Recently Deleted)"), role: .destructive, action: delete)
         }
     }

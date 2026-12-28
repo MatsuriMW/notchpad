@@ -69,8 +69,8 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
         let s1 = stages.dropFirst().first?.title ?? L.s("待拍", "Ready to Film")
         return """
         ## \(s0)
-        - \(L.s("用 [[刘海记]] 管理日常选题", "Track daily ideas with [[NotchPad]]"))
-        \t- \(L.s("支持行内折叠与展开子项", "Inline expand/collapse for child lines"))
+        - \(L.s("用 [[刘海记]] 管理日常选题，参考 docs/config.md", "Track daily ideas with [[NotchPad]], see docs/config.md"))
+        \t- \(L.s("支持行内折叠与展开子项（详见 https://github.com/MatsuriMW/notchpad）", "Inline expand/collapse for child lines (https://github.com/MatsuriMW/notchpad)"))
         \t- \(L.s("按关键词一键分组（兼容 [[双链]]）", "Group items by keyword (supports [[WikiLink]])"))
         - \(L.s("录制 macOS 全局快捷键工作流演示", "Record a global shortcut workflow demo"))
 
