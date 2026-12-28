@@ -1149,4 +1149,40 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
             XCTAssertEqual(Set(actions).count, actions.count, "Duplicate extracted actions seed=\(seed) iter=\(iter)")
         }
     }
+
+    func testTodoProgressFuzzInvariants() {
+        let seed = fuzzSeed
+        let iters = fuzzIterations
+        var rng = SplitMix64(seed: seed ^ 0x51A7_9C2D)
+        let tokens = [
+            "0", "5", "9", "25", "50", "75", "100", "999", "-15", "+30",
+            "０", "７", "５", "％", "－", "　", "%", " ", "%%", ".", "a", "完成", "\n",
+        ]
+
+        for iter in 0..<iters {
+            let len = rng.nextInt(in: 0...5)
+            let raw = (0..<len).map { _ in rng.pick(tokens) }.joined()
+            if let parsed = TodoProgress.parse(raw) {
+                XCTAssertTrue(
+                    TodoProgress.allowedRange.contains(parsed),
+                    "Out-of-range progress \(parsed) for \(raw.debugDescription) seed=\(seed) iter=\(iter)"
+                )
+                XCTAssertEqual(parsed, TodoProgress.parse(raw), "Non-deterministic parse seed=\(seed) iter=\(iter)")
+            }
+
+            let rawMap: [String: Int] = [
+                raw: rng.nextInt(in: -200...300),
+                "obs:/a.md|\(iter)": rng.nextInt(in: -50...150),
+            ]
+            let sanitized = TodoProgress.sanitizedMap(rawMap)
+            for (k, v) in sanitized {
+                XCTAssertFalse(k.isEmpty, "Empty key survived sanitize seed=\(seed) iter=\(iter)")
+                XCTAssertTrue(TodoProgress.allowedRange.contains(v), "Out-of-range sanitized value \(v) seed=\(seed) iter=\(iter)")
+            }
+
+            let frac = Double(rng.nextInt(in: -300...300)) / 100.0
+            let pct = TodoProgress.percent(fromFraction: frac)
+            XCTAssertTrue(TodoProgress.allowedRange.contains(pct), "Out-of-range slider percent \(pct) for \(frac) seed=\(seed) iter=\(iter)")
+        }
+    }
 }

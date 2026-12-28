@@ -69,6 +69,7 @@ final class AppModel: ObservableObject {
     let notes: NotesState
     let pipelineFiles: MarkdownPipelineState
     let pins: PinState
+    let todoProgress: TodoProgressState
     let search = SearchState()
     let fold: FoldState
     let updates: UpdateState
@@ -123,7 +124,7 @@ final class AppModel: ObservableObject {
     }
 
     var hasActiveInlineEdit: Bool {
-        interaction.hasActiveInlineEdit || reminders.editingItemID != nil || obsidian.editingTaskID != nil || pipelineFiles.editingItemID != nil
+        interaction.hasActiveInlineEdit || reminders.editingItemID != nil || obsidian.editingTaskID != nil || pipelineFiles.editingItemID != nil || todoProgress.editingKey != nil
     }
 
     var isInteractionActive: Bool {
@@ -190,54 +191,13 @@ final class AppModel: ObservableObject {
             initialHideBots: initialGitHubTab?.hideBots ?? false
         )
         pins = PinState(demo: demo)
+        todoProgress = TodoProgressState(demo: demo)
         fold = FoldState(demo: demo)
         updates = UpdateState(demo: demo)
         let savedSort = demo ? nil : UserDefaults.standard.string(forKey: "todoSortMode")
         todoSortMode = savedSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
 
-        interaction.onEditingStateChanged = { [weak self] active in
-            self?.editing = active
-        }
-        github.isPanelExpanded = { [weak self] in self?.expanded ?? false }
-        calendar.specProvider = { [weak self] in self?.calendarTabSpec }
-        calendar.onRangeDaysChanged = { [weak self] in
-            self?.calendar.refresh(force: true)
-        }
-        reminders.planProvider = { [weak self] in self?.listPlan ?? [] }
-        reminders.onMakeKey = { [weak self] in self?.makeKey() }
-        reminders.onEditingChanged = { [weak self] active in
-            if !active { self?.interaction.finish(domain: "reminders") }
-        }
-        reminders.onBeginEdit = { [weak self] in
-            self?.interaction.begin(domain: "reminders") { save in
-                self?.reminders.endEdit(save: save)
-            }
-        }
-        obsidian.onMakeKey = { [weak self] in self?.makeKey() }
-        obsidian.onEditingChanged = { [weak self] active in
-            if !active { self?.interaction.finish(domain: "obsidian") }
-        }
-        obsidian.onBeginEdit = { [weak self] in
-            self?.interaction.begin(domain: "obsidian") { save in
-                guard let self else { return }
-                self.obsidian.endEdit(save: save, spec: self.config.obsidian, pins: self.pins)
-            }
-        }
-        pipelineFiles.onMakeKey = { [weak self] in self?.makeKey() }
-        pipelineFiles.onEditingChanged = { [weak self] active in
-            if !active { self?.interaction.finish(domain: "pipelineFiles") }
-        }
-        pipelineFiles.onBeginEdit = { [weak self] in
-            self?.interaction.begin(domain: "pipelineFiles") { save in
-                guard let self else { return }
-                self.pipelineFiles.endEdit(save: save, spec: self.activePipelineSpecForEditing())
-            }
-        }
-        obsidian.onDaysChanged = { [weak self] in
-            guard let self else { return }
-            self.obsidian.refresh(spec: self.config.obsidian, force: true)
-            Task { await self.reminders.reload() }
-        }
+        wireDomainCoordinators()
     }
 
     func start() {
@@ -330,5 +290,9 @@ final class AppModel: ObservableObject {
 
     func setConfigNotice(_ notice: String?) {
         configNotice = notice
+    }
+
+    func setEditing(_ active: Bool) {
+        editing = active
     }
 }

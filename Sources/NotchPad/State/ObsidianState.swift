@@ -25,6 +25,9 @@ final class ObsidianState: ObservableObject {
     var onMakeKey: () -> Void = {}
     var onEditingChanged: (Bool) -> Void = { _ in }
     var onBeginEdit: () -> Void = {}
+    var onTaskKeyRenamed: (_ oldKey: String, _ newKey: String) -> Void = { _, _ in }
+    var onTaskMovedKey: (_ oldKey: String, _ newKey: String) -> Void = { _, _ in }
+    var onTaskKeyRemoved: (String) -> Void = { _ in }
 
     private let backend: ObsidianBackend
     private var previousKeywords: [String: String] = [:]
@@ -190,17 +193,19 @@ final class ObsidianState: ObservableObject {
         writeNotice = nil
         Task {
             switch await backend.moveToTomorrow(task: task, spec: spec) {
-            case .success(let movedLines):
+            case .success(let moved):
                 if editingTaskID == task.id {
                     editingTaskID = nil
                     onEditingChanged(false)
                 }
+                let newPinKey = ObsidianTask.makePinKey(filePath: moved.targetFilePath, title: task.title)
                 pins.unpin(task.pinKey)
+                onTaskMovedKey(task.pinKey, newPinKey)
                 withAnimation(.snappy) {
                     tasks.removeAll { $0.id == task.id }
                 }
                 refresh(spec: spec, force: true)
-                onResult?(.success(movedLines))
+                onResult?(.success(moved.movedLineCount))
             case .failure(let err):
                 let msg = err.localizedMessage
                 writeNotice = msg
@@ -234,6 +239,7 @@ final class ObsidianState: ObservableObject {
             switch await backend.updateTitle(task: task, newTitle: trimmed) {
             case .success(let updated):
                 pins.renameKey(from: task.pinKey, to: updated.pinKey)
+                onTaskKeyRenamed(task.pinKey, updated.pinKey)
                 withAnimation(.easeOut(duration: 0.16)) {
                     if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
                         tasks[idx] = updated
@@ -262,6 +268,7 @@ final class ObsidianState: ObservableObject {
                     onEditingChanged(false)
                 }
                 pins.unpin(task.pinKey)
+                onTaskKeyRemoved(task.pinKey)
                 withAnimation(.snappy) {
                     tasks.removeAll { $0.id == task.id }
                 }

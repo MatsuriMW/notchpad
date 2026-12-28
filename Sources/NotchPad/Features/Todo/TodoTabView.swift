@@ -359,6 +359,7 @@ private struct UnifiedTodoList: View {
             obsidian: obsidian,
             reminders: reminders,
             pins: pins,
+            todoProgress: model.todoProgress,
             fold: fold,
             isPinned: pins.isPinned(entry.pinKey),
             accent: accent,

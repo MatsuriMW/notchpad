@@ -9,6 +9,7 @@ struct UnifiedTodoRow: View {
     @ObservedObject var obsidian: ObsidianState
     @ObservedObject var reminders: RemindersState
     let pins: PinState
+    @ObservedObject var todoProgress: TodoProgressState
     @ObservedObject var fold: FoldState
     let isPinned: Bool
     let accent: Color
@@ -118,10 +119,23 @@ struct UnifiedTodoRow: View {
             } else {
                 let childLines = entry.obsidianTask?.childLines ?? []
                 let childrenExpanded = !childLines.isEmpty && fold.isChildrenExpanded(entry.pinKey)
+                let editingProgress = todoProgress.editingKey == entry.pinKey
                 VStack(alignment: .leading, spacing: 5) {
                     rowBody
                     if childrenExpanded {
                         OutlineChildrenPreview(childLines: childLines, leadingPadding: 28)
+                    }
+                    if editingProgress {
+                        TodoProgressInlineSlider(
+                            currentProgress: todoProgress.progress(for: entry.pinKey),
+                            onPreview: { pct in
+                                todoProgress.previewProgress(pct, for: entry.pinKey)
+                            },
+                            onCommit: { value in
+                                todoProgress.commitProgress(value, for: entry.pinKey)
+                            },
+                            onDone: { todoProgress.endCustomEdit() }
+                        )
                     }
                     if let count = pendingDeleteChildCount {
                         ChildDeleteConfirmBar(
@@ -214,6 +228,13 @@ struct UnifiedTodoRow: View {
             .onTapGesture(perform: onBeginEdit)
             .help(L.s("点击编辑条目", "Click to edit"))
 
+            if let progress = todoProgress.progress(for: entry.pinKey) {
+                TodoProgressBadge(progress: progress) {
+                    todoProgress.toggleAdjusting(for: entry.pinKey)
+                }
+                .padding(.top, 2)
+            }
+
             if childLineCount > 0 {
                 ChildLinesDisclosureBadge(
                     count: childLineCount,
@@ -264,6 +285,10 @@ struct UnifiedTodoRow: View {
             Divider()
             Button(L.s("无优先级", "None")) { onSetPriority(nil) }
         }
+        TodoProgressMenu(
+            currentProgress: todoProgress.progress(for: entry.pinKey),
+            onBeginAdjust: { todoProgress.beginCustomEdit(for: entry.pinKey) }
+        )
         Divider()
         Button(L.s("编辑", "Edit"), action: onBeginEdit)
         if let onMoveToTomorrow {

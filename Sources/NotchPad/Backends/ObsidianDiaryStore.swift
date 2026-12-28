@@ -281,7 +281,7 @@ final class ObsidianDiaryStore: ObsidianBackend {
             }
         }
 
-        func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) -> Result<Int, ObsidianWriteError> {
+        func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) -> Result<ObsidianMoveResult, ObsidianWriteError> {
             let fm = FileManager.default
             let vault = spec.resolvedVaultPath
             guard fm.fileExists(atPath: vault) else {
@@ -343,7 +343,7 @@ final class ObsidianDiaryStore: ObsidianBackend {
                 } catch {
                     return .failure(.writeFailed(error.localizedDescription))
                 }
-                return .success(moved.movedLineCount)
+                return .success(ObsidianMoveResult(movedLineCount: moved.movedLineCount, targetFilePath: tomorrow.path))
             }
         }
 
@@ -455,7 +455,7 @@ final class ObsidianDiaryStore: ObsidianBackend {
         await cache.appendOutline(spec: spec, rawText: rawText, priority: priority, keyword: keyword, dayOffset: dayOffset)
     }
 
-    func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) async -> Result<Int, ObsidianWriteError> {
+    func moveToTomorrow(task: ObsidianTask, spec: ObsidianSpec) async -> Result<ObsidianMoveResult, ObsidianWriteError> {
         await cache.moveToTomorrow(task: task, spec: spec)
     }
 

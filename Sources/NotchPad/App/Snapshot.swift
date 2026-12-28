@@ -64,6 +64,14 @@ enum Snapshot {
                 model.obsidian.endEdit(save: false, spec: model.config.obsidian, pins: model.pins)
                 try? await Task.sleep(for: .milliseconds(150))
             }
+            if let progressTask = model.obsidian.openTasks.first(where: { model.todoProgress.progress(for: $0.pinKey) != nil }) {
+                model.todoProgress.beginCustomEdit(for: progressTask.pinKey)
+                try? await Task.sleep(for: .milliseconds(300))
+                await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                              to: dir.appendingPathComponent("\(lang)-1-todo-progress-edit.png"))
+                model.todoProgress.endCustomEdit()
+                try? await Task.sleep(for: .milliseconds(150))
+            }
             model.todoSortMode = .wikiLinkGroup
             model.fold.expandedTaskChildren.insert("obs:/demo/2026_12_23.md:13")
             try? await Task.sleep(for: .milliseconds(300))

@@ -84,8 +84,12 @@ public struct ObsidianTask: Identifiable, Equatable, Sendable {
     public var rawLine: String
 
     /// Stable key for local pinning across line shifts and priority changes.
-    public var pinKey: String {
+    public static func makePinKey(filePath: String, title: String) -> String {
         "obs:\(filePath)|\(title)"
+    }
+
+    public var pinKey: String {
+        Self.makePinKey(filePath: filePath, title: title)
     }
 
     public init(
@@ -140,5 +144,15 @@ public enum ObsidianWriteError: Error, Equatable, Sendable {
         case .fileUnreadable(let m): return "读不到文件：\(m)"
         case .writeFailed(let m): return "写入失败：\(m)"
         }
+    }
+}
+
+public struct ObsidianMoveResult: Equatable, Sendable {
+    public let movedLineCount: Int
+    public let targetFilePath: String
+
+    public init(movedLineCount: Int, targetFilePath: String) {
+        self.movedLineCount = movedLineCount
+        self.targetFilePath = targetFilePath
     }
 }
