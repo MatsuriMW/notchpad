@@ -3,7 +3,7 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// File-backed pipeline view (Obsidian-first Ideas inbox or multi-stage Markdown file).
+/// File-backed pipeline view (headings mode or inline tag mode).
 struct FilePipelineView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store: MarkdownPipelineState
@@ -13,6 +13,10 @@ struct FilePipelineView: View {
     let filePath: String
     let index: Int
 
+    @State private var selectedTag: String?
+    @State private var groupBySection = false
+    @State private var targetSection: String?
+
     init(model: AppModel, store: MarkdownPipelineState, search: SearchState, spec: TabSpec, filePath: String, index: Int) {
         self.model = model
         self.store = store
@@ -21,23 +25,45 @@ struct FilePipelineView: View {
         self.spec = spec
         self.filePath = filePath
         self.index = index
+        let saved = model.demo ? nil : UserDefaults.standard.string(forKey: Self.sectionStorageKey(filePath))
+        _targetSection = State(initialValue: saved)
     }
 
     private var stages: [ListSpec] { spec.stages ?? [] }
     private var doneTitle: String { spec.resolvedDoneTitle }
     private var showDone: Bool { spec.showDone ?? true }
+    private var isTagMode: Bool { spec.resolvedPipelineMode == .tags }
     private var isSinglePool: Bool { stages.count <= 1 && !showDone }
     private var fileName: String { (filePath as NSString).lastPathComponent }
     private var missingFileSourceKind: MissingFileSourceKind {
         .pipeline(stages: stages.map(\.title), doneTitle: doneTitle, showDone: showDone)
     }
 
+    private static func sectionStorageKey(_ filePath: String) -> String {
+        "pipeline.targetSection.\(filePath)"
+    }
+
+    private var availableSections: [String] {
+        store.sectionHeadings(for: filePath)
+    }
+
+    private var effectiveTargetSection: String? {
+        guard isTagMode else { return nil }
+        if let targetSection, availableSections.contains(where: { $0.lowercased() == targetSection.lowercased() }) {
+            return targetSection
+        }
+        return availableSections.first
+    }
+
     var body: some View {
         let accent = model.accent(index)
         let sourceState = store.state(for: filePath)
         let query = search.activeQuery
-        let allOpen = stages.indices.flatMap { store.openItems(for: filePath, stageIndex: $0) }
-        let filteredOpen = query.isEmpty ? allOpen : allOpen.filter { item in
+        let allVisible = store.visibleOpenItems(for: filePath)
+        let availableTags = PipelineFilterBar.resolveAvailableTags(spec: spec, items: store.items(for: filePath))
+        let filteredOpen = allVisible.filter { item in
+            guard PipelineFilterBar.matches(tag: selectedTag, item: item) else { return false }
+            guard !query.isEmpty else { return true }
             let title = item.stageIndex.flatMap { stages.indices.contains($0) ? stages[$0].title : nil } ?? ""
             return SearchMatcher.matches(pipelineFileItem: item, stageTitle: title, query: query)
         }
@@ -45,21 +71,41 @@ struct FilePipelineView: View {
             ? model.groupedPipelineItems(
                 filteredOpen,
                 rawTitle: \.rawTitle,
-                pinKey: { "pipe:\($0.filePath)|\($0.title)" },
+                pinKey: { "pipe:\($0.filePath)|\($0.stableKey)" },
                 timestamp: { Date(timeIntervalSince1970: Double($0.lineIndex)) },
                 stableID: \.id
             )
             : []
+        let usingSectionGroups = isTagMode && groupBySection && model.ideasSortMode == .smart
+        let sectionNames = usingSectionGroups ? orderedSectionNames(from: filteredOpen) : []
         let activeFoldDomain: FoldDomain = model.ideasSortMode == .wikiLinkGroup ? .pipelineGroups : .pipelineSections
         let activeGroupIDs: [String] = {
             if model.ideasSortMode == .wikiLinkGroup {
                 return grouped.map(\.key.id)
+            }
+            if usingSectionGroups {
+                var ids = sectionNames.map { "file:\(filePath):section:\($0)" }
+                if showDone { ids.append("file:\(filePath):done") }
+                return ids
             }
             if model.ideasSortMode == .latest || isSinglePool { return [] }
             var ids = stages.indices.map { "file:\(filePath):stage:\($0)" }
             if showDone { ids.append("file:\(filePath):done") }
             return ids
         }()
+
+        let sectionPicker: AnyView? = (isTagMode && !availableSections.isEmpty)
+            ? AnyView(PipelineSectionPicker(
+                sections: availableSections,
+                selected: effectiveTargetSection,
+                accent: accent
+            ) { chosen in
+                targetSection = chosen
+                if !model.demo {
+                    UserDefaults.standard.set(chosen, forKey: Self.sectionStorageKey(filePath))
+                }
+            })
+            : nil
 
         VStack(spacing: 8) {
             QuickCaptureBar(
@@ -71,8 +117,15 @@ struct FilePipelineView: View {
                 primaryPillLabel: L.s("⌘⏎ 记入灵感", "⌘⏎ Save"),
                 primaryPillColor: accent,
                 primaryMenuLabel: L.s("记入 \(fileName)", "Save to \(fileName)"),
+                footerLeadingView: sectionPicker,
                 onPrimarySubmit: { rawText, _, showFeedback, restoreDraft in
-                    store.appendOutline(rawText, filePath: filePath, spec: spec, stageIndex: 0) { result in
+                    store.appendOutline(
+                        rawText,
+                        filePath: filePath,
+                        spec: spec,
+                        stageIndex: 0,
+                        targetSection: effectiveTargetSection
+                    ) { result in
                         switch result {
                         case .success(let count):
                             let msg = count > 1
@@ -92,10 +145,18 @@ struct FilePipelineView: View {
             fileToolbar(
                 accent: accent,
                 count: filteredOpen.count,
-                total: allOpen.count,
-                isSearching: !query.isEmpty,
+                total: allVisible.count,
+                isFiltering: !query.isEmpty || selectedTag != nil,
                 foldDomain: activeFoldDomain,
                 groupIDs: activeGroupIDs
+            )
+
+            PipelineFilterBar(
+                availableTags: availableTags,
+                selectedTag: $selectedTag,
+                showGroupingSwitch: isTagMode && model.ideasSortMode == .smart && !isSinglePool,
+                groupBySection: $groupBySection,
+                accent: accent
             )
 
             if let notice = store.writeNotice {
@@ -110,6 +171,8 @@ struct FilePipelineView: View {
                 groupedContent(grouped: grouped, accent: accent, query: query)
             } else if model.ideasSortMode == .latest {
                 latestContent(items: filteredOpen, accent: accent, query: query)
+            } else if usingSectionGroups {
+                sectionGroupedContent(items: filteredOpen, sectionNames: sectionNames, accent: accent, query: query)
             } else if isSinglePool {
                 singlePoolContent(items: filteredOpen, accent: accent, query: query)
             } else {
@@ -125,21 +188,21 @@ struct FilePipelineView: View {
         accent: Color,
         count: Int,
         total: Int,
-        isSearching: Bool,
+        isFiltering: Bool,
         foldDomain: FoldDomain,
         groupIDs: [String]
     ) -> some View {
         HStack(spacing: 7) {
             ListSummaryLabel(
-                text: isSearching
+                text: isFiltering
                     ? L.s("命中 \(count) / 共 \(total)", "\(count) / \(total) matched")
                     : L.s("共 \(count) 条", "\(count) ideas"),
-                color: isSearching ? Theme.dim : Theme.faint
+                color: isFiltering ? Theme.dim : Theme.faint
             )
 
             Button { model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName) } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "doc.text")
+                    Image(systemName: isTagMode ? "tag" : "doc.text")
                         .font(.system(size: 9, weight: .semibold))
                     Text(fileName)
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
@@ -188,11 +251,74 @@ struct FilePipelineView: View {
         .padding(.horizontal, 6)
     }
 
+    private func orderedSectionNames(from items: [MarkdownPipelineItem]) -> [String] {
+        let fallback = L.s("未分组", "Ungrouped")
+        var present = Set<String>()
+        for item in items {
+            present.insert(item.sectionTitle ?? fallback)
+        }
+        var ordered = availableSections.filter { present.contains($0) }
+        if present.contains(fallback), !ordered.contains(fallback) {
+            ordered.append(fallback)
+        }
+        for name in present where !ordered.contains(name) {
+            ordered.append(name)
+        }
+        return ordered
+    }
+
+    @ViewBuilder
+    private func sectionGroupedContent(
+        items: [MarkdownPipelineItem],
+        sectionNames: [String],
+        accent: Color,
+        query: SearchQuery
+    ) -> some View {
+        let fallback = L.s("未分组", "Ungrouped")
+        let isFiltering = !query.isEmpty || selectedTag != nil
+        let matchedDoneCount = showDone ? filteredDoneItems(limit: isFiltering ? nil : 10, query: query).count : 0
+        if sectionNames.isEmpty && matchedDoneCount == 0 {
+            if !query.isEmpty {
+                SearchEmptyState(model: model, search: search, accent: accent)
+            } else {
+                EmptyLine(text: L.s("暂无灵感", "No ideas yet"))
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(sectionNames.enumerated()), id: \.element) { idx, name in
+                        let groupItems = items.filter { ($0.sectionTitle ?? fallback) == name }
+                        let key = "file:\(filePath):section:\(name)"
+                        let collapsed = !isFiltering && fold.isCollapsed(key, in: .pipelineSections)
+                        CollapsibleGroupHeader(
+                            title: name,
+                            countText: "\(groupItems.count)",
+                            titleColor: idx == 0 ? Theme.text.opacity(0.85) : accent,
+                            collapsed: collapsed,
+                            topPadding: idx == 0 ? 4 : 8,
+                            bottomPadding: 2,
+                            onToggle: { fold.toggle(key, in: .pipelineSections) }
+                        )
+                        if !collapsed {
+                            ForEach(groupItems) { item in
+                                pipelineRow(item, stageIndex: item.stageIndex, accent: accent, showDoneToggle: true)
+                            }
+                        }
+                    }
+                    if showDone && (!isFiltering || matchedDoneCount > 0) {
+                        doneRows(accent, query: query)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
     @ViewBuilder
     private func singlePoolContent(items: [MarkdownPipelineItem], accent: Color, query: SearchQuery) -> some View {
         let sorted = items.sorted { lhs, rhs in
-            let lp = model.pins.isPinned("pipe:\(lhs.filePath)|\(lhs.title)")
-            let rp = model.pins.isPinned("pipe:\(rhs.filePath)|\(rhs.title)")
+            let lp = model.pins.isPinned("pipe:\(lhs.filePath)|\(lhs.stableKey)")
+            let rp = model.pins.isPinned("pipe:\(rhs.filePath)|\(rhs.stableKey)")
             if lp != rp { return lp }
             return lhs.lineIndex > rhs.lineIndex
         }
@@ -273,15 +399,12 @@ struct FilePipelineView: View {
 
     @ViewBuilder
     private func multiStageContent(accent: Color, query: SearchQuery) -> some View {
+        let isFiltering = !query.isEmpty || selectedTag != nil
         let matchedStageCounts = stages.enumerated().map { idx, stage in
-            store.openItems(for: filePath, stageIndex: idx)
-                .filter { query.isEmpty || SearchMatcher.matches(pipelineFileItem: $0, stageTitle: stage.title, query: query) }
-                .count
+            filteredOpenItems(stageIndex: idx, stageTitle: stage.title, query: query).count
         }
         let matchedDoneCount = showDone
-            ? store.doneItems(for: filePath, limit: query.isEmpty ? 10 : nil)
-                .filter { query.isEmpty || SearchMatcher.matches(pipelineFileItem: $0, stageTitle: doneTitle, query: query) }
-                .count
+            ? filteredDoneItems(limit: isFiltering ? nil : 10, query: query).count
             : 0
         let totalMatches = matchedStageCounts.reduce(0, +) + matchedDoneCount
 
@@ -291,13 +414,13 @@ struct FilePipelineView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(stages.enumerated()), id: \.offset) { i, stage in
-                        if query.isEmpty || matchedStageCounts[i] > 0 {
+                        if !isFiltering || matchedStageCounts[i] > 0 {
                             DropSection(accent: accent, drop: { store.drop(onStage: i, filePath: filePath, spec: spec) }) {
                                 stageRows(i, stage, accent, query: query)
                             }
                         }
                     }
-                    if showDone && (query.isEmpty || matchedDoneCount > 0) {
+                    if showDone && (!isFiltering || matchedDoneCount > 0) {
                         DropSection(accent: accent, drop: { store.dropDone(filePath: filePath, spec: spec) }) {
                             doneRows(accent, query: query)
                         }
@@ -308,14 +431,26 @@ struct FilePipelineView: View {
         }
     }
 
+    private func filteredOpenItems(stageIndex: Int, stageTitle: String, query: SearchQuery) -> [MarkdownPipelineItem] {
+        store.openItems(for: filePath, stageIndex: stageIndex).filter { item in
+            PipelineFilterBar.matches(tag: selectedTag, item: item)
+                && (query.isEmpty || SearchMatcher.matches(pipelineFileItem: item, stageTitle: stageTitle, query: query))
+        }
+    }
+
+    private func filteredDoneItems(limit: Int?, query: SearchQuery) -> [MarkdownPipelineItem] {
+        store.doneItems(for: filePath, limit: limit).filter { item in
+            PipelineFilterBar.matches(tag: selectedTag, item: item)
+                && (query.isEmpty || SearchMatcher.matches(pipelineFileItem: item, stageTitle: doneTitle, query: query))
+        }
+    }
+
     @ViewBuilder
     private func stageRows(_ i: Int, _ stage: ListSpec, _ accent: Color, query: SearchQuery) -> some View {
-        let baseItems = store.openItems(for: filePath, stageIndex: i)
-        let items = query.isEmpty
-            ? baseItems
-            : baseItems.filter { SearchMatcher.matches(pipelineFileItem: $0, stageTitle: stage.title, query: query) }
+        let isFiltering = !query.isEmpty || selectedTag != nil
+        let items = filteredOpenItems(stageIndex: i, stageTitle: stage.title, query: query)
         let sectionKey = "file:\(filePath):stage:\(i)"
-        let collapsed = query.isEmpty && fold.isCollapsed(sectionKey, in: .pipelineSections)
+        let collapsed = !isFiltering && fold.isCollapsed(sectionKey, in: .pipelineSections)
         CollapsibleGroupHeader(
             title: stage.title,
             countText: items.isEmpty ? "0" : "\(items.count)",
@@ -339,12 +474,10 @@ struct FilePipelineView: View {
 
     @ViewBuilder
     private func doneRows(_ accent: Color, query: SearchQuery) -> some View {
-        let baseDone = store.doneItems(for: filePath, limit: query.isEmpty ? 10 : nil)
-        let done = query.isEmpty
-            ? baseDone
-            : baseDone.filter { SearchMatcher.matches(pipelineFileItem: $0, stageTitle: doneTitle, query: query) }
+        let isFiltering = !query.isEmpty || selectedTag != nil
+        let done = filteredDoneItems(limit: isFiltering ? nil : 10, query: query)
         let doneKey = "file:\(filePath):done"
-        let collapsed = query.isEmpty && fold.isCollapsed(doneKey, in: .pipelineSections)
+        let collapsed = !isFiltering && fold.isCollapsed(doneKey, in: .pipelineSections)
         CollapsibleGroupHeader(
             title: doneTitle,
             countText: done.isEmpty ? "0" : "\(done.count)",

@@ -21,6 +21,7 @@ struct QuickCaptureBar: View {
     var primaryPillColor: Color = Theme.cyan
     var primaryMenuLabel: String?
     var secondaryMenuLabel: String?
+    var footerLeadingView: AnyView? = nil
     let onPrimarySubmit: (_ text: String, _ priority: TaskPriority?, _ showFeedback: @escaping (String, Color) -> Void, _ restoreDraft: @escaping () -> Void) -> Void
     var onSecondarySubmit: ((_ text: String, _ priority: TaskPriority?, _ dueDate: Date?, _ showFeedback: @escaping (String, Color) -> Void, _ restoreDraft: @escaping () -> Void) -> Void)? = nil
 
@@ -108,6 +109,10 @@ struct QuickCaptureBar: View {
             }
 
             HStack(spacing: 6) {
+                if let footerLeadingView {
+                    footerLeadingView
+                }
+
                 if let targetDay, !isTimedReminderArmed {
                     targetDayToggle(targetDay)
                 }

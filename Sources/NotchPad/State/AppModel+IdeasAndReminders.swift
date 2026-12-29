@@ -89,16 +89,21 @@ extension AppModel {
         }
     }
 
-    func promoteIdeaToTopicNote(title: String, childLines: [String]) {
+    func promoteIdeaToTopicNote(
+        title: String,
+        childLines: [String],
+        item: MarkdownPipelineItem? = nil,
+        spec: TabSpec? = nil
+    ) {
         guard let obs = diarySource.obsidianSpec else {
             CaptureToastHUD.shared.show(
-                L.s("仅在配置 Obsidian 后支持生成选题页", "Topic notes require an Obsidian vault"),
+                L.s("仅在配置 Obsidian 后支持生成独立笔记", "Standalone notes require an Obsidian vault"),
                 isError: true
             )
             return
         }
         guard !demo else {
-            CaptureToastHUD.shared.show(L.s("演示模式：已模拟生成选题页", "Demo: simulated topic note creation"))
+            CaptureToastHUD.shared.show(L.s("演示模式：已模拟生成独立笔记", "Demo: simulated standalone note creation"))
             return
         }
 
@@ -108,20 +113,45 @@ extension AppModel {
 
         let fileStem = sanitizeTopicFileStem(cleanTitle)
         let fm = FileManager.default
-        let vaultURL = URL(fileURLWithPath: obs.resolvedVaultPath, isDirectory: true)
-        let topicDirURL = vaultURL.appendingPathComponent("选题", isDirectory: true)
-        let baseDir = fm.fileExists(atPath: topicDirURL.path) ? topicDirURL : vaultURL
+        let vaultURL = URL(fileURLWithPath: obs.resolvedVaultPath, isDirectory: true).standardizedFileURL
+        let vaultPath = vaultURL.path
+
+        func resolveInsideVault(_ rawRelative: String) -> URL? {
+            let trimmed = rawRelative.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let candidate: URL
+            if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") {
+                candidate = URL(fileURLWithPath: NSString(string: trimmed).expandingTildeInPath).standardizedFileURL
+            } else {
+                candidate = vaultURL.appendingPathComponent(trimmed).standardizedFileURL
+            }
+            guard candidate.path == vaultPath || candidate.path.hasPrefix(vaultPath + "/") else {
+                return nil
+            }
+            return candidate
+        }
+
+        let customFolder = spec?.promoteFolder?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let topicDirURL = (!customFolder.isEmpty ? resolveInsideVault(customFolder) : nil)
+            ?? vaultURL.appendingPathComponent("选题", isDirectory: true).standardizedFileURL
+        let isTopicDirInsideVault = topicDirURL.path == vaultPath || topicDirURL.path.hasPrefix(vaultPath + "/")
+        if !customFolder.isEmpty && isTopicDirInsideVault && !fm.fileExists(atPath: topicDirURL.path) {
+            try? fm.createDirectory(at: topicDirURL, withIntermediateDirectories: true)
+        }
+        let baseDir = (isTopicDirInsideVault && fm.fileExists(atPath: topicDirURL.path)) ? topicDirURL : vaultURL
         let targetURL = baseDir.appendingPathComponent("\(fileStem).md")
 
         if fm.fileExists(atPath: targetURL.path) {
             performOpenExistingLocalOrObsidianFile(targetURL.path)
-            CaptureToastHUD.shared.show(L.s("已打开已有选题页：\(fileStem).md", "Opened existing topic: \(fileStem).md"))
+            CaptureToastHUD.shared.show(L.s("已打开已有笔记：\(fileStem).md", "Opened existing note: \(fileStem).md"))
             return
         }
 
-        let templateURL = vaultURL
-            .appendingPathComponent("Templates", isDirectory: true)
-            .appendingPathComponent("选题.md")
+        let customTemplate = spec?.promoteTemplate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let templateURL: URL = (!customTemplate.isEmpty ? resolveInsideVault(customTemplate) : nil)
+            ?? vaultURL
+                .appendingPathComponent("Templates", isDirectory: true)
+                .appendingPathComponent("选题.md")
         let body = buildTopicNoteContent(
             title: cleanTitle,
             rawTitle: title,
@@ -131,11 +161,25 @@ extension AppModel {
 
         do {
             try body.write(to: targetURL, atomically: true, encoding: .utf8)
+            if let item, let spec {
+                let backlink = "- [[\(fileStem)]]"
+                let alreadyLinked = item.childLines.contains { $0.contains("[[\(fileStem)]]") }
+                if !alreadyLinked {
+                    pipelineFiles.appendChildLine(item, childText: backlink, spec: spec) { result in
+                        if case .failure(let err) = result {
+                            CaptureToastHUD.shared.show(
+                                L.s("已创建笔记，但回链写入失败：\(err.localizedMessage)", "Note created, but backlink failed: \(err.localizedMessage)"),
+                                isError: true
+                            )
+                        }
+                    }
+                }
+            }
             performOpenExistingLocalOrObsidianFile(targetURL.path)
-            CaptureToastHUD.shared.show(L.s("已生成选题页：\(fileStem).md", "Created topic note: \(fileStem).md"))
+            CaptureToastHUD.shared.show(L.s("已生成独立笔记：\(fileStem).md", "Created note: \(fileStem).md"))
         } catch {
             CaptureToastHUD.shared.show(
-                L.s("生成选题页失败：\(error.localizedDescription)", "Couldn't create topic note: \(error.localizedDescription)"),
+                L.s("生成独立笔记失败：\(error.localizedDescription)", "Couldn't create note: \(error.localizedDescription)"),
                 isError: true
             )
         }

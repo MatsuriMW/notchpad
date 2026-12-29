@@ -7,6 +7,7 @@ import NotchPadCore
 @MainActor
 final class MarkdownPipelineState: ObservableObject {
     @Published var itemsByFile: [String: [MarkdownPipelineItem]] = [:]
+    @Published var sectionHeadingsByFile: [String: [String]] = [:]
     @Published var stateByFile: [String: SourceState] = [:]
     @Published var writeNotice: String?
     @Published var editingItemID: String?
@@ -21,6 +22,8 @@ final class MarkdownPipelineState: ObservableObject {
 
     private let backend: MarkdownPipelineBackend
     private var lastLoad: [String: Date] = [:]
+    private var watcher: MarkdownPipelineWatcher?
+    private var watchedSpecs: [String: TabSpec] = [:]
 
     init(backend: MarkdownPipelineBackend) {
         self.backend = backend
@@ -30,29 +33,57 @@ final class MarkdownPipelineState: ObservableObject {
         itemsByFile[filePath] ?? []
     }
 
+    func visibleOpenItems(for filePath: String) -> [MarkdownPipelineItem] {
+        items(for: filePath).filter { !$0.isDone && !$0.isExcluded }
+    }
+
+    func sectionHeadings(for filePath: String) -> [String] {
+        sectionHeadingsByFile[filePath] ?? []
+    }
+
     func state(for filePath: String) -> SourceState {
         stateByFile[filePath] ?? .idle
     }
 
     func openItems(for filePath: String, stageIndex: Int) -> [MarkdownPipelineItem] {
-        items(for: filePath).filter { !$0.isDone && $0.stageIndex == stageIndex }
+        items(for: filePath).filter { !$0.isDone && !$0.isExcluded && $0.stageIndex == stageIndex }
     }
 
     func doneItems(for filePath: String, limit: Int? = 10) -> [MarkdownPipelineItem] {
-        let done = Array(items(for: filePath).filter(\.isDone).reversed())
+        let done = Array(items(for: filePath).filter { $0.isDone && !$0.isExcluded }.reversed())
         return limit.map { Array(done.prefix(max(0, $0))) } ?? done
+    }
+
+    func updateWatchers(targets: [(filePath: String, spec: TabSpec)], demo: Bool) {
+        guard !demo, !targets.isEmpty else {
+            watchedSpecs.removeAll()
+            watcher?.stop()
+            return
+        }
+        var next: [String: TabSpec] = [:]
+        for target in targets {
+            let std = URL(fileURLWithPath: target.filePath).standardizedFileURL.path
+            next[std] = target.spec
+        }
+        watchedSpecs = next
+        if watcher == nil {
+            watcher = MarkdownPipelineWatcher { [weak self] changedPath in
+                guard let self, let spec = self.watchedSpecs[changedPath] else { return }
+                self.refresh(filePath: changedPath, spec: spec, force: true)
+            }
+        }
+        watcher?.update(filePaths: Array(next.keys))
     }
 
     func refresh(filePath: String, spec: TabSpec, force: Bool = false) {
         guard force || Date().timeIntervalSince(lastLoad[filePath] ?? .distantPast) > 1.5 else { return }
         lastLoad[filePath] = Date()
-        let stages = spec.pipelineStages
-        let doneTitle = spec.resolvedDoneTitle
+        let config = spec.markdownPipelineConfig
         Task {
-            switch await backend.load(filePath: filePath, stages: stages, doneTitle: doneTitle) {
-            case .success(let loaded):
+            switch await backend.load(filePath: filePath, config: config) {
+            case .success(let doc):
                 withAnimation(.easeOut(duration: 0.18)) {
-                    itemsByFile[filePath] = loaded
+                    applyDocument(doc, for: filePath)
                     stateByFile[filePath] = .ready
                 }
             case .failure(let err):
@@ -61,17 +92,16 @@ final class MarkdownPipelineState: ObservableObject {
         }
     }
 
-    func add(_ title: String, filePath: String, spec: TabSpec, stageIndex: Int = 0) {
+    func add(_ title: String, filePath: String, spec: TabSpec, stageIndex: Int = 0, targetSection: String? = nil) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         writeNotice = nil
-        let stages = spec.pipelineStages
-        let doneTitle = spec.resolvedDoneTitle
+        let config = spec.markdownPipelineConfig
         Task {
-            switch await backend.append(filePath: filePath, title: trimmed, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle) {
-            case .success(let updated):
+            switch await backend.append(filePath: filePath, title: trimmed, stageIndex: stageIndex, targetSection: targetSection, config: config) {
+            case .success(let doc):
                 withAnimation(.snappy) {
-                    itemsByFile[filePath] = updated
+                    applyDocument(doc, for: filePath)
                     stateByFile[filePath] = .ready
                 }
                 lastLoad[filePath] = Date()
@@ -87,18 +117,18 @@ final class MarkdownPipelineState: ObservableObject {
         filePath: String,
         spec: TabSpec,
         stageIndex: Int = 0,
+        targetSection: String? = nil,
         completion: ((Result<Int, MarkdownPipelineError>) -> Void)? = nil
     ) {
         let cleaned = rawText.replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
         writeNotice = nil
-        let stages = spec.pipelineStages
-        let doneTitle = spec.resolvedDoneTitle
+        let config = spec.markdownPipelineConfig
         Task {
-            switch await backend.appendOutline(filePath: filePath, rawText: rawText, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle) {
+            switch await backend.appendOutline(filePath: filePath, rawText: rawText, stageIndex: stageIndex, targetSection: targetSection, config: config) {
             case .success(let payload):
                 withAnimation(.snappy) {
-                    itemsByFile[filePath] = payload.items
+                    applyDocument(payload.document, for: filePath)
                     stateByFile[filePath] = .ready
                 }
                 lastLoad[filePath] = Date()
@@ -106,6 +136,30 @@ final class MarkdownPipelineState: ObservableObject {
             case .failure(let err):
                 writeNotice = err.localizedMessage
                 refresh(filePath: filePath, spec: spec, force: true)
+                completion?(.failure(err))
+            }
+        }
+    }
+
+    func appendChildLine(
+        _ item: MarkdownPipelineItem,
+        childText: String,
+        spec: TabSpec,
+        completion: ((Result<[MarkdownPipelineItem], MarkdownPipelineError>) -> Void)? = nil
+    ) {
+        writeNotice = nil
+        let config = spec.markdownPipelineConfig
+        Task {
+            switch await backend.appendChildLine(item: item, childText: childText, config: config) {
+            case .success(let doc):
+                withAnimation(.easeOut(duration: 0.16)) {
+                    applyDocument(doc, for: item.filePath)
+                }
+                lastLoad[item.filePath] = Date()
+                completion?(.success(doc.items))
+            case .failure(let err):
+                writeNotice = err.localizedMessage
+                refresh(filePath: item.filePath, spec: spec, force: true)
                 completion?(.failure(err))
             }
         }
@@ -124,13 +178,12 @@ final class MarkdownPipelineState: ObservableObject {
 
     func place(_ item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, spec: TabSpec) {
         writeNotice = nil
-        let stages = spec.pipelineStages
-        let doneTitle = spec.resolvedDoneTitle
+        let config = spec.markdownPipelineConfig
         Task {
-            switch await backend.move(item: item, toStageIndex: toStageIndex, toDone: toDone, stages: stages, doneTitle: doneTitle) {
-            case .success(let updated):
+            switch await backend.move(item: item, toStageIndex: toStageIndex, toDone: toDone, config: config) {
+            case .success(let doc):
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                    itemsByFile[item.filePath] = updated
+                    applyDocument(doc, for: item.filePath)
                 }
                 lastLoad[item.filePath] = Date()
             case .failure(let err):
@@ -141,7 +194,6 @@ final class MarkdownPipelineState: ObservableObject {
     }
 
     func beginEdit(_ item: MarkdownPipelineItem, spec: TabSpec? = nil) {
-        // Save any previously edited item before notifying the coordinator for this session.
         endEdit(save: true, spec: spec)
         onBeginEdit()
         onMakeKey()
@@ -164,13 +216,12 @@ final class MarkdownPipelineState: ObservableObject {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != item.rawTitle else { return }
         writeNotice = nil
-        let stages = spec.pipelineStages
-        let doneTitle = spec.resolvedDoneTitle
+        let config = spec.markdownPipelineConfig
         Task {
-            switch await backend.updateTitle(item: item, newTitle: trimmed, stages: stages, doneTitle: doneTitle) {
-            case .success(let updated):
+            switch await backend.updateTitle(item: item, newTitle: trimmed, config: config) {
+            case .success(let doc):
                 withAnimation(.easeOut(duration: 0.16)) {
-                    itemsByFile[item.filePath] = updated
+                    applyDocument(doc, for: item.filePath)
                 }
                 lastLoad[item.filePath] = Date()
             case .failure(let err):
@@ -186,13 +237,12 @@ final class MarkdownPipelineState: ObservableObject {
             onEditingChanged(false)
         }
         writeNotice = nil
-        let stages = spec.pipelineStages
-        let doneTitle = spec.resolvedDoneTitle
+        let config = spec.markdownPipelineConfig
         Task {
-            switch await backend.delete(item: item, stages: stages, doneTitle: doneTitle) {
-            case .success(let updated):
+            switch await backend.delete(item: item, config: config) {
+            case .success(let doc):
                 withAnimation(.snappy) {
-                    itemsByFile[item.filePath] = updated
+                    applyDocument(doc, for: item.filePath)
                 }
                 lastLoad[item.filePath] = Date()
             case .failure(let err):
@@ -223,6 +273,11 @@ final class MarkdownPipelineState: ObservableObject {
         guard let item = takeDragged(matchingFile: filePath) else { return false }
         place(item, toStageIndex: nil, toDone: true, spec: spec)
         return true
+    }
+
+    private func applyDocument(_ doc: MarkdownPipelineDocument, for filePath: String) {
+        itemsByFile[filePath] = doc.items
+        sectionHeadingsByFile[filePath] = doc.sectionHeadings
     }
 
     private func takeDragged(matchingFile filePath: String) -> MarkdownPipelineItem? {

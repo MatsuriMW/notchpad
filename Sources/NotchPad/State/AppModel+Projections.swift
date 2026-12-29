@@ -286,6 +286,16 @@ extension AppModel {
         pipelineFiles.refresh(filePath: filePath, spec: spec, force: force)
     }
 
+    func syncPipelineWatchers() {
+        let targets = visibleTabs.compactMap { spec -> (filePath: String, spec: TabSpec)? in
+            guard spec.type == .pipeline,
+                  let filePath = spec.resolvedPipelineFilePath(obsidian: config.obsidian)
+            else { return nil }
+            return (filePath: filePath, spec: spec)
+        }
+        pipelineFiles.updateWatchers(targets: targets, demo: demo)
+    }
+
     func activePipelineSpecForEditing() -> TabSpec? {
         guard let id = pipelineFiles.editingItemID else { return nil }
         return visibleTabs.first { spec in
