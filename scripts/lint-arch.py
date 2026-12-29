@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Static architecture linter for NotchPad.
+"""Static architecture linter for NotchPad (17 rules).
 
 Enforces layer boundaries, dual build-mode compatibility, safe subprocess/EventKit
-ownership, theme color toning, visibleTabs discipline, reasoned suppressions,
-keycap font discipline, file size limits, and release hygiene.
+ownership (including Tests/), theme color toning, visibleTabs & diarySource discipline,
+no-swiftui-popover boundary, reasoned suppressions, keycap font discipline, file size
+limits, and release hygiene.
 """
 
 from __future__ import annotations
@@ -430,13 +431,6 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
 
     # 10. fold-state-ownership (persistent fold state must live in FoldState)
     if rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")):
-        for m in re.finditer(r'""".*?"""|"(?:\\.|[^"\\])*"|(\bpopover\s*\()', code, re.DOTALL):
-            if not m.group(1):
-                continue
-            violations.append(Violation(
-                "no-swiftui-popover", rel, line_number_at(code, m.start()),
-                "keep hints in a non-interactive overlay and route alarms through reminderSchedule",
-            ))
         for m in FOLD_STATE_RE.finditer(code):
             ln = line_number_at(code, m.start())
             if "fold-state-ownership" not in allowed.get(ln, set()):
@@ -445,6 +439,18 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
                     rel,
                     ln,
                     "use model.fold (FoldState) instead of local @State collapsed*/expanded* variables",
+                ))
+
+    # 10b. no-swiftui-popover (keep hints in overlays; route alarms through reminderSchedule)
+    if rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")):
+        for m in re.finditer(r'""".*?"""|"(?:\\.|[^"\\])*"|(\bpopover\s*\()', code, re.DOTALL):
+            if not m.group(1):
+                continue
+            ln = line_number_at(code, m.start(1))
+            if "no-swiftui-popover" not in allowed.get(ln, set()):
+                violations.append(Violation(
+                    "no-swiftui-popover", rel, ln,
+                    "keep hints in a non-interactive overlay and route alarms through reminderSchedule",
                 ))
 
     # 11. focus-ownership (centralize NSApp.activate / frontmostApplication in FocusCoordinator)
@@ -577,7 +583,19 @@ def check_repo(root: Path) -> list[Violation]:
 
     for path in iter_swift_files(root / "Tests"):
         raw = path.read_text(encoding="utf-8")
-        code, _ = strip_swift_comments(raw)
+        code, comments = strip_swift_comments(raw)
+        rel = rel_posix(root, path)
+        check_reasoned_suppressions(rel, comments, violations)
+        allowed = allowed_rules_by_line(comments)
+        for m in EVENT_STORE_RE.finditer(code):
+            ln = line_number_at(code, m.start())
+            if "single-eventkit-store" not in allowed.get(ln, set()):
+                violations.append(Violation(
+                    "single-eventkit-store",
+                    rel,
+                    ln,
+                    "avoid constructing real EKEventStore() in tests; use mocks or Demo backends",
+                ))
         check_legacy_neon(root, path, code, violations)
 
     presets_dir = root / "Resources" / "presets"

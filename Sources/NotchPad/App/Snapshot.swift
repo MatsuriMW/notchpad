@@ -49,6 +49,20 @@ enum Snapshot {
                         model.search.close()
                     }
                     if tab.type == .calendar {
+                        model.calendar.setRangeDaysSilently(7)
+                        model.calendar.agendaSource = .reminders
+                        await model.calendar.reload(force: true)
+                        try? await Task.sleep(for: .milliseconds(250))
+                        await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                                      to: dir.appendingPathComponent("\(lang)-calendar-reminders-only.png"))
+                        model.calendar.agendaSource = .all
+                        model.calendar.setRangeDaysSilently(1)
+                        model.fold.showOverdue = true
+                        await model.calendar.reload(force: true)
+                        try? await Task.sleep(for: .milliseconds(250))
+                        await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                                      to: dir.appendingPathComponent("\(lang)-calendar-overdue-open.png"))
+                        model.fold.showOverdue = false
                         model.calendar.rangeDays = previousDays
                     } else {
                         model.obsidian.diaryDays = previousDays

@@ -7,12 +7,14 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BRANCHES = {"main", "master"}
@@ -135,6 +137,7 @@ def _make_step(
 def plan_verification(
     *,
     changed_files: list[str],
+    worktree_files: list[str] | None = None,
     mode: str = "fast",
     has_staged: bool = False,
     snapshot_dir: str | None = None,
@@ -144,6 +147,11 @@ def plan_verification(
     has_worktree_changes: bool = False,
 ) -> dict[str, object]:
     normalized = sorted({normalize_rel_path(f) for f in changed_files if normalize_rel_path(f)})
+    bundle_scope = (
+        set(normalized)
+        if worktree_files is None
+        else {normalize_rel_path(f) for f in worktree_files if normalize_rel_path(f)}
+    )
     flags = {
         "visual_inspect_required": False,
         "dual_build_required": False,
@@ -171,7 +179,7 @@ def plan_verification(
             needs_lint_arch = True
             flags["visual_inspect_required"] = True
             flags["dual_build_required"] = True
-            if rel.startswith("Resources/"):
+            if rel.startswith("Resources/") and rel in bundle_scope:
                 needs_bundle_build = True
             matched_sources.add(rel)
         elif rel.startswith("Sources/NotchPad/"):
@@ -182,7 +190,8 @@ def plan_verification(
         elif rel in {"build.sh", "Info.plist", "Package.swift"} or rel.startswith("Resources/"):
             needs_swift_test = True
             needs_lint_arch = True
-            needs_bundle_build = True
+            if rel in bundle_scope:
+                needs_bundle_build = True
             flags["dual_build_required"] = True
             matched_sources.add(rel)
 
@@ -198,18 +207,22 @@ def plan_verification(
         needs_swift_test = True
         needs_lint_arch = True
 
-    if mode == "full":
+    if mode in {"full", "release"}:
         run_script_tests = True
         run_lint_arch = True
         run_swift_test = True
         run_swift_build = True
-        run_build_app = True
+        run_build_app = mode == "full"
+        run_build_release = mode == "release"
+        run_release_check = mode == "release"
         run_snapshot = bool(snapshot_dir)
     else:
         run_script_tests = needs_script_tests or needs_swift_test
         run_lint_arch = needs_lint_arch or needs_swift_test
         run_swift_test = needs_swift_test
         run_build_app = needs_bundle_build or bool(snapshot_dir)
+        run_build_release = False
+        run_release_check = False
         run_swift_build = flags["dual_build_required"] and not run_build_app
         run_snapshot = bool(snapshot_dir)
 
@@ -236,13 +249,31 @@ def plan_verification(
                 strip_git_env=True,
             )
         )
+    if run_build_release:
+        steps.append(
+            _make_step(
+                "build-release",
+                "./build.sh --release",
+                ["./build.sh", "--release"],
+                strip_git_env=True,
+            )
+        )
+    if run_release_check:
+        steps.append(
+            _make_step(
+                "release-artifact-check",
+                "python3 scripts/verify-loop.py --check-release-artifacts",
+                ["python3", "scripts/verify-loop.py", "--check-release-artifacts"],
+                strip_git_env=True,
+            )
+        )
     if run_snapshot and snapshot_dir:
         snap_cmd = ["./scripts/verify.sh", "--snapshot-only", "--snapshot", snapshot_dir, "--lang", lang]
         if snapshot_transparent:
             snap_cmd.append("--snapshot-transparent")
         steps.append(_make_step("snapshot", " ".join(snap_cmd), snap_cmd, strip_git_env=True))
 
-    if mode == "full":
+    if mode in {"full", "release"}:
         steps.append(
             _make_step("git-diff-check", "git diff --check", ["git", "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--check"])
         )
@@ -344,7 +375,107 @@ def collect_git_changes(
         "hasWorktreeChanges": bool(status["has_changes"]),
         "hasStaged": bool(status["has_staged"]),
         "changedFiles": changed,
+        "worktreeFiles": worktree_files,
     }
+
+
+def verify_release_artifacts(
+    root: Path,
+    *,
+    lipo_runner=None,
+) -> tuple[bool, list[str], dict[str, object]]:
+    """Validate built universal NotchPad.app and dist/NotchPad-<version>.zip integrity."""
+    errors: list[str] = []
+    info: dict[str, object] = {}
+
+    root_plist_path = root / "Info.plist"
+    if not root_plist_path.is_file():
+        return False, [f"missing root Info.plist: {root_plist_path}"], info
+
+    try:
+        root_plist = plistlib.loads(root_plist_path.read_bytes())
+    except Exception as exc:
+        return False, [f"failed to parse root Info.plist: {exc}"], info
+
+    version = str(root_plist.get("CFBundleShortVersionString") or "").strip()
+    build_number = str(root_plist.get("CFBundleVersion") or "").strip()
+    if not version or not build_number:
+        return False, ["root Info.plist missing CFBundleShortVersionString or CFBundleVersion"], info
+    info["version"] = version
+    info["build"] = build_number
+
+    app_dir = root / "build" / "NotchPad.app"
+    app_plist_path = app_dir / "Contents" / "Info.plist"
+    if not app_plist_path.is_file():
+        errors.append(f"missing bundle Info.plist: {app_plist_path}")
+    else:
+        try:
+            app_plist = plistlib.loads(app_plist_path.read_bytes())
+            app_ver = str(app_plist.get("CFBundleShortVersionString") or "").strip()
+            app_build = str(app_plist.get("CFBundleVersion") or "").strip()
+            if app_ver != version or app_build != build_number:
+                errors.append(
+                    f"bundle Info.plist mismatch: expected {version} ({build_number}), got {app_ver} ({app_build})"
+                )
+        except Exception as exc:
+            errors.append(f"failed to parse bundle Info.plist: {exc}")
+
+    binary_path = app_dir / "Contents" / "MacOS" / "NotchPad"
+    if not binary_path.is_file():
+        errors.append(f"missing executable: {binary_path}")
+    elif not os.access(binary_path, os.X_OK):
+        errors.append(f"binary is not executable: {binary_path}")
+    else:
+        runner = lipo_runner or (
+            lambda p: subprocess.run(
+                ["lipo", "-info", str(p)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+        )
+        res = runner(binary_path)
+        lipo_out = ((res.stdout or "") + " " + (res.stderr or "")).strip()
+        info["lipo"] = lipo_out
+        if res.returncode != 0:
+            errors.append(f"lipo -info failed ({res.returncode}): {lipo_out}")
+        else:
+            missing_arches = [arch for arch in ("arm64", "x86_64") if arch not in lipo_out]
+            if missing_arches:
+                errors.append(f"universal binary missing architecture(s): {', '.join(missing_arches)} (got: {lipo_out})")
+
+    license_path = app_dir / "Contents" / "Resources" / "LICENSE"
+    if not license_path.is_file() or license_path.stat().st_size == 0:
+        errors.append(f"missing or empty bundle LICENSE: {license_path}")
+
+    zip_path = root / "dist" / f"NotchPad-{version}.zip"
+    info["zipPath"] = str(zip_path)
+    if not zip_path.is_file():
+        errors.append(f"missing release archive: {zip_path}")
+    else:
+        try:
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                names = zf.namelist()
+                info["zipEntries"] = len(names)
+                for required in (
+                    "NotchPad.app/Contents/Resources/LICENSE",
+                    "NotchPad.app/Contents/MacOS/NotchPad",
+                ):
+                    if required not in names:
+                        errors.append(f"release archive missing required entry: {required}")
+                junk = [
+                    name
+                    for name in names
+                    if Path(name).name.startswith("._") or "__MACOSX" in Path(name).parts
+                ]
+                if junk:
+                    errors.append(f"release archive contains macOS metadata file(s): {', '.join(junk[:5])}")
+        except zipfile.BadZipFile as exc:
+            errors.append(f"corrupt release archive {zip_path}: {exc}")
+
+    return len(errors) == 0, errors, info
 
 
 def prune_old_verify_dirs(base_dir: Path, keep: int = 10) -> int:
@@ -412,7 +543,7 @@ def _read_fresh_shot_manifest(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Diff-routed verification runner for NotchPad.")
-    parser.add_argument("--mode", choices=("fast", "full"), default="fast")
+    parser.add_argument("--mode", choices=("fast", "full", "release"), default="fast")
     parser.add_argument("--base", default=None)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -420,11 +551,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--snapshot", default=None)
     parser.add_argument("--lang", choices=("zh", "en", "both"), default="zh")
     parser.add_argument("--snapshot-transparent", action="store_true")
+    parser.add_argument("--check-release-artifacts", action="store_true")
     opts = parser.parse_args(argv)
+
+    if opts.check_release_artifacts:
+        ok, errors, info = verify_release_artifacts(DEFAULT_ROOT)
+        if opts.json:
+            print(json.dumps({"ok": ok, "errors": errors, **info}, ensure_ascii=False, indent=2))
+        elif ok:
+            print(
+                f"✓ release artifacts OK: NotchPad {info.get('version')} ({info.get('build')}) "
+                f"| {info.get('zipPath')} ({info.get('zipEntries')} entries) | {info.get('lipo')}"
+            )
+        else:
+            print("✗ release artifact check failed:", file=sys.stderr)
+            for err in errors:
+                print(f"  - {err}", file=sys.stderr)
+        return 0 if ok else 1
 
     git_info = collect_git_changes(DEFAULT_ROOT, opts.base, worktree_only=opts.worktree_only)
     plan = plan_verification(
         changed_files=git_info["changedFiles"],  # type: ignore[arg-type]
+        worktree_files=git_info["worktreeFiles"],  # type: ignore[arg-type]
         mode=opts.mode,
         has_staged=bool(git_info["hasStaged"]),
         snapshot_dir=opts.snapshot,
@@ -494,6 +642,8 @@ def main(argv: list[str] | None = None) -> int:
 
         log_path = log_dir / f"{idx:02d}-{step['id']}.log"
         env = _strip_git_env(dict(os.environ)) if step["stripGitEnv"] else dict(os.environ)
+        if not opts.json:
+            print(f"  [RUN ] {str(step['id']).ljust(22)} {step['label']}…", flush=True)
         started = time.monotonic()
         try:
             res = subprocess.run(
@@ -520,6 +670,9 @@ def main(argv: list[str] | None = None) -> int:
         log_path.write_text(combined, encoding="utf-8")
 
         ok = exit_code == 0
+        if not opts.json:
+            tag = "PASS" if ok else "FAIL"
+            print(f"  [{tag}] {str(step['id']).ljust(22)} {duration_ms / 1000:.2f}s", flush=True)
         top_errors = [] if ok else extract_top_errors(combined, limit=5)
         step_results.append({
             "id": step["id"],
