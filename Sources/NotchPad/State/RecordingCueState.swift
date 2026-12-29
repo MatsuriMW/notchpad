@@ -30,7 +30,7 @@ struct RecordingCueItem: Equatable, Sendable {
         self.expectedRawLine = expectedRawLine
     }
 
-    static func from(_ item: MarkdownPipelineItem) -> RecordingCueItem {
+    static func from(_ item: MarkdownPipelineItem, stripTags: Bool = false) -> RecordingCueItem {
         let extracted = item.childLines.compactMap { line -> String? in
             let stripped = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !stripped.isEmpty else { return nil }
@@ -41,7 +41,7 @@ struct RecordingCueItem: Equatable, Sendable {
             let cleaned = MarkdownLinePrimitives.cleanDisplayTitle(body)
             return cleaned.isEmpty ? nil : cleaned
         }
-        let cleanTitle = item.plainTitleWithoutTags
+        let cleanTitle = stripTags ? item.plainTitleWithoutTags : item.title
         return RecordingCueItem(
             id: item.id,
             stableKey: item.stableKey,
@@ -115,7 +115,7 @@ final class RecordingCueState: ObservableObject {
             return items.first(where: { $0.id == current.id })
         }()
         guard let updated else { return }
-        let refreshed = RecordingCueItem.from(updated)
+        let refreshed = RecordingCueItem.from(updated, stripTags: activeSpec?.resolvedPipelineMode == .tags)
         activeCue = refreshed
         stepIndex = min(max(stepIndex, 0), max(0, refreshed.bullets.count - 1))
     }

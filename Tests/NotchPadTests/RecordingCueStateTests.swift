@@ -98,8 +98,8 @@ final class RecordingCueStateTests: XCTestCase {
         XCTAssertEqual(state.stepIndex, 1)
     }
 
-    func testCueFromPipelineItemStripsInlineTagsFromTitle() {
-        let item = MarkdownPipelineItem(
+    func testCueFromPipelineItemStripsInlineTagsOnlyInTagMode() throws {
+        let tagged = MarkdownPipelineItem(
             id: "/tmp/p.md:1",
             filePath: "/tmp/p.md",
             lineIndex: 1,
@@ -110,8 +110,41 @@ final class RecordingCueStateTests: XCTestCase {
             childLines: [],
             rawLine: "- 实测 Nora 对话 #自媒体视频 #主题/其他 #选题/已录"
         )
-        let cue = RecordingCueItem.from(item)
-        XCTAssertEqual(cue.title, "实测 Nora 对话")
-        XCTAssertEqual(cue.bullets, ["实测 Nora 对话"])
+        let tagCue = RecordingCueItem.from(tagged, stripTags: true)
+        XCTAssertEqual(tagCue.title, "实测 Nora 对话")
+        XCTAssertEqual(tagCue.bullets, ["实测 Nora 对话"])
+
+        let state = RecordingCueState()
+        let specData = Data(#"{"type":"pipeline","title":"Media","file":"/tmp/p.md","pipelineMode":"tags"}"#.utf8)
+        let tagSpec = try JSONDecoder().decode(TabSpec.self, from: specData)
+        state.start(tagCue, spec: tagSpec)
+        let updatedTagged = MarkdownPipelineItem(
+            id: "/tmp/p.md:2",
+            filePath: "/tmp/p.md",
+            lineIndex: 2,
+            stageIndex: 1,
+            isDone: false,
+            title: "实测 Nora 对话 #自媒体视频 #主题/其他 #选题/已录",
+            rawTitle: "实测 Nora 对话 #自媒体视频 #主题/其他 #选题/已录",
+            childLines: [],
+            rawLine: "- 实测 Nora 对话 #自媒体视频 #主题/其他 #选题/已录"
+        )
+        state.updateAfterAppend(items: [updatedTagged])
+        XCTAssertEqual(state.activeCue?.title, "实测 Nora 对话")
+
+        let heading = MarkdownPipelineItem(
+            id: "/tmp/h.md:1",
+            filePath: "/tmp/h.md",
+            lineIndex: 1,
+            stageIndex: 0,
+            isDone: false,
+            title: "Fix bug #42",
+            rawTitle: "Fix bug #42",
+            childLines: [],
+            rawLine: "- Fix bug #42"
+        )
+        let headingCue = RecordingCueItem.from(heading)
+        XCTAssertEqual(headingCue.title, "Fix bug #42")
+        XCTAssertEqual(headingCue.bullets, ["Fix bug #42"])
     }
 }

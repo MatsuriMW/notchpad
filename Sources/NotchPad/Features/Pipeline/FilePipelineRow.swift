@@ -161,7 +161,7 @@ struct FilePipelineRow<M: View>: View {
 
                     if hover {
                         Button {
-                            model.recordingCue.start(.from(item), spec: spec)
+                            model.recordingCue.start(.from(item, stripTags: isTagMode), spec: spec)
                         } label: {
                             Image(systemName: "text.viewfinder")
                                 .font(.system(size: 9.5, weight: .semibold))
@@ -221,7 +221,7 @@ struct FilePipelineRow<M: View>: View {
                     store.beginEdit(item, spec: spec)
                 }
                 Button(L.s("提词聚焦", "Focus Cue")) {
-                    model.recordingCue.start(.from(item), spec: spec)
+                    model.recordingCue.start(.from(item, stripTags: isTagMode), spec: spec)
                 }
                 Divider()
                 Button(L.s("转为今日 TODO", "Move to Today's TODO")) {
