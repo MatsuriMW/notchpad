@@ -165,7 +165,7 @@ extension AppModel {
     }
 
     func addCalendarTab() {
-        guard calendarRawTabIndex == nil, config.tabs.count < 8 else { return }
+        guard calendarRawTabIndex == nil, config.tabs.count < TabBarScrollPolicy.maxTabs else { return }
         var updated = config
         let defaultName = calendar.availableCalendars.first(where: { $0.title == "日历" })?.title
             ?? calendar.availableCalendars.first(where: { !$0.isSubscribed })?.title

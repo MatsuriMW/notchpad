@@ -157,10 +157,10 @@ enum ConfigStore {
         return text
     }
 
-    /// 补上空缺，去掉放不下的：最多保留 8 个 tab；至少保留 1 个启用；流水线、分段至少有一段
+    /// 补上空缺，去掉放不下的：最多保留 12 个 tab；至少保留 1 个启用；流水线、分段至少有一段
     static func normalize(_ config: AppConfig) -> AppConfig {
         var c = config
-        c.tabs = Array(c.tabs.prefix(8)).map { tab in
+        c.tabs = Array(c.tabs.prefix(TabBarScrollPolicy.maxTabs)).map { tab in
             var t = tab
             if t.type == .pipeline, (t.stages ?? []).isEmpty { t.stages = [ListSpec(title: t.title)] }
             if t.type == .sections, (t.sections ?? []).isEmpty { t.sections = [ListSpec(title: t.title)] }

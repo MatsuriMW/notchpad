@@ -532,9 +532,17 @@ final class NotchController {
             model.openGlobalSearch()
             return true
         }
+        // ⌃Tab / ⌃⇧Tab：顺序循环切换 tab / cycle tabs
+        if event.keyCode == 48 && (mods == .control || mods == [.control, .shift]),
+           !model.showingSettings, model.visibleTabs.count > 1 {
+            if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
+            let delta = mods.contains(.shift) ? -1 : 1
+            model.selectTab(TabBarScrollPolicy.nextTabIndex(current: model.tabIndex, count: model.visibleTabs.count, delta: delta))
+            return true
+        }
         // ⌘1、⌘2… 切换 tab / ⌘1, ⌘2… switch tabs
         if event.modifierFlags.contains(.command),
-           let c = event.charactersIgnoringModifiers, let n = Int(c), (1...model.visibleTabs.count).contains(n) {
+           let c = event.charactersIgnoringModifiers, let n = Int(c), (1...min(9, model.visibleTabs.count)).contains(n) {
             model.selectTab(n - 1)
             return true
         }

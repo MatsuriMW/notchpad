@@ -89,7 +89,7 @@ struct ConfigSnapshot: Codable, Identifiable, Equatable {
 
 /// Pure config merging helpers for non-destructive preset switching and full user preset application.
 enum ConfigPresetEngine {
-    private static let maxTabs = 8
+    private static let maxTabs = TabBarScrollPolicy.maxTabs
 
     static func mergeBuiltInPreset(template: AppConfig, into current: AppConfig) -> AppConfig {
         // Layer 1: preserve personal environment & data-source configuration.
