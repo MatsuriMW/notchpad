@@ -151,7 +151,7 @@ final class OutlineNSTextView: NSTextView {
                 if let edit = OutlineEditorEngine.shiftReturnBulletEdit(
                     in: string,
                     selection: selectedRange(),
-                    indentChildFromTopLevel: true
+                    indentChildFromTopLevel: shiftReturnIndentsChild
                 ) {
                     applyEdit(edit)
                     return
@@ -215,7 +215,7 @@ final class OutlineNSTextView: NSTextView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let baseMenu = super.menu(for: event) ?? NSMenu()
         guard showSubmitContextMenu else { return baseMenu }
-        let hasText = !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasText = OutlineMarkdownFormatter.hasMeaningfulContent(string)
 
         let custom = NSMenu()
         custom.autoenablesItems = false

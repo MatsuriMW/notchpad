@@ -164,7 +164,7 @@ public enum OutlineEditorEngine {
             if info.content.trimmingCharacters(in: .whitespaces).isEmpty && selection.length == 0 && selection.location >= lineRange.location + info.indentLength {
                 return exitOrOutdentBulletLine(lineRange: lineRange, lineText: withoutNewline, info: info, marker: marker)
             }
-            if selection.location < lineRange.location + info.prefixLength {
+            if selection.length == 0 && selection.location < lineRange.location + info.prefixLength {
                 let inserted = info.indent + marker + "\n"
                 return TextSelectionEdit(
                     replaceRange: NSRange(location: lineRange.location, length: 0),
@@ -181,7 +181,7 @@ public enum OutlineEditorEngine {
         }
 
         if !info.indent.isEmpty {
-            if selection.location < lineRange.location + info.indentLength {
+            if selection.length == 0 && selection.location < lineRange.location + info.indentLength {
                 let inserted = info.indent + "- \n"
                 return TextSelectionEdit(
                     replaceRange: NSRange(location: lineRange.location, length: 0),
@@ -220,14 +220,8 @@ public enum OutlineEditorEngine {
               selection.location == lineRange.location + info.prefixLength
         else { return nil }
 
-        if !info.indent.isEmpty && info.content.isEmpty {
-            let nextIndent = outdentOnce(info.indent)
-            let replacement = nextIndent.isEmpty ? "" : (nextIndent + marker)
-            return TextSelectionEdit(
-                replaceRange: NSRange(location: lineRange.location, length: info.prefixLength),
-                replacement: replacement,
-                newSelection: NSRange(location: lineRange.location + (replacement as NSString).length, length: 0)
-            )
+        if info.content.trimmingCharacters(in: .whitespaces).isEmpty {
+            return exitOrOutdentBulletLine(lineRange: lineRange, lineText: withoutNewline, info: info, marker: marker)
         }
 
         let markerLen = (marker as NSString).length

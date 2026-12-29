@@ -277,4 +277,54 @@ final class OutlineEditorEngineTests: XCTestCase {
         XCTAssertFalse(OutlineMarkdownFormatter.hasMeaningfulContent("- \n\t*  \n+"))
         XCTAssertTrue(OutlineMarkdownFormatter.hasMeaningfulContent("\t- 正文"))
     }
+
+    func testShiftReturnWithSelectionOverPrefixReplacesSelection() {
+        let bullet = "\t- task"
+        let fullBulletEdit = OutlineEditorEngine.shiftReturnBulletEdit(
+            in: bullet,
+            selection: NSRange(location: 0, length: (bullet as NSString).length)
+        )
+        XCTAssertEqual(
+            (bullet as NSString).replacingCharacters(in: fullBulletEdit!.replaceRange, with: fullBulletEdit!.replacement),
+            "\n\t- "
+        )
+
+        let partial = "\t- task"
+        let crossPrefixEdit = OutlineEditorEngine.shiftReturnBulletEdit(
+            in: partial,
+            selection: NSRange(location: 1, length: 4) // "- ta"
+        )
+        XCTAssertEqual(
+            (partial as NSString).replacingCharacters(in: crossPrefixEdit!.replaceRange, with: crossPrefixEdit!.replacement),
+            "\t\n\t- sk"
+        )
+
+        let plainIndented = "\tplain"
+        let fullPlainEdit = OutlineEditorEngine.shiftReturnBulletEdit(
+            in: plainIndented,
+            selection: NSRange(location: 0, length: (plainIndented as NSString).length)
+        )
+        XCTAssertEqual(
+            (plainIndented as NSString).replacingCharacters(in: fullPlainEdit!.replaceRange, with: fullPlainEdit!.replacement),
+            "\n\t- "
+        )
+    }
+
+    func testBackspaceOnEmptyBulletWithTrailingSpacesOutdentsOrClears() {
+        let l1Trailing = "\t-  "
+        let bs1 = OutlineEditorEngine.bulletBackspaceEdit(in: l1Trailing, selection: NSRange(location: 3, length: 0))
+        XCTAssertEqual(
+            (l1Trailing as NSString).replacingCharacters(in: bs1!.replaceRange, with: bs1!.replacement),
+            ""
+        )
+        XCTAssertEqual(bs1?.newSelection, NSRange(location: 0, length: 0))
+
+        let l2Trailing = "\t\t-  "
+        let bs2 = OutlineEditorEngine.bulletBackspaceEdit(in: l2Trailing, selection: NSRange(location: 4, length: 0))
+        XCTAssertEqual(
+            (l2Trailing as NSString).replacingCharacters(in: bs2!.replaceRange, with: bs2!.replacement),
+            "\t- "
+        )
+        XCTAssertEqual(bs2?.newSelection, NSRange(location: 3, length: 0))
+    }
 }
