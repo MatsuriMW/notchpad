@@ -14,6 +14,8 @@ struct FilePipelineRow<M: View>: View {
     let showDoneToggle: Bool
     let toggle: () -> Void
     var hint: String?
+    var stageBadge: String? = nil
+    var stageColor: Color? = nil
     var onOpenSource: () -> Void
     @ViewBuilder let menu: () -> M
 
@@ -28,8 +30,13 @@ struct FilePipelineRow<M: View>: View {
         pins.isPinned(pinKey)
     }
 
+    private var isTagMode: Bool { spec.resolvedPipelineMode == .tags }
+    private var displayTitle: String { isTagMode ? item.displayTitleWithoutTags : item.rawTitle }
+    private var actionTitle: String { isTagMode ? item.plainTitleWithoutTags : item.title }
+    private var ringColor: Color { stageColor ?? accent }
+
     private var isLongSingleText: Bool {
-        item.childLineCount == 0 && OutlineMarkdownFormatter.isLongSingleBlock(item.rawTitle)
+        item.childLineCount == 0 && OutlineMarkdownFormatter.isLongSingleBlock(displayTitle)
     }
 
     private var isTitleExpanded: Bool {
@@ -59,7 +66,7 @@ struct FilePipelineRow<M: View>: View {
                 onDelete: { _ in store.delete(item, spec: spec) },
                 onTogglePin: { pins.toggle(pinKey) },
                 onSendToReminders: { dueDate in
-                    model.sendImportantToReminders(title: item.title, priority: nil, dueDate: dueDate)
+                    model.sendImportantToReminders(title: actionTitle, priority: nil, dueDate: dueDate)
                 },
                 onOpenSource: onOpenSource,
                 onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil,
@@ -79,7 +86,7 @@ struct FilePipelineRow<M: View>: View {
                                         .font(.system(size: 7, weight: .black))
                                         .foregroundStyle(Theme.taskDone)
                                 } else {
-                                    Circle().strokeBorder(accent, lineWidth: 1.35)
+                                    Circle().strokeBorder(ringColor, lineWidth: 1.35)
                                 }
                             }
                             .frame(width: 14, height: 14)
@@ -90,7 +97,7 @@ struct FilePipelineRow<M: View>: View {
                         .help(hint ?? "")
                     } else {
                         Circle()
-                            .fill(accent.opacity(0.65))
+                            .fill(ringColor.opacity(0.65))
                             .frame(width: 5, height: 5)
                             .frame(width: 14, height: 18)
                             .padding(.top, 1)
@@ -109,7 +116,7 @@ struct FilePipelineRow<M: View>: View {
                     }
 
                     RichEntityText(
-                        text: item.rawTitle,
+                        text: displayTitle,
                         fontSize: 13,
                         weight: isPinned ? .medium : .regular,
                         color: item.isDone ? Theme.dim : Theme.text,
@@ -120,11 +127,22 @@ struct FilePipelineRow<M: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 1)
                     .overlay(TitleHitArea(
-                        text: item.title,
+                        text: actionTitle,
                         onClick: { store.beginEdit(item, spec: spec) },
                         onDragStart: { store.titleDragActive = true; store.beginDrag(item) },
                         onDragEnd: { store.clearDrag() }
                     ))
+
+                    if let stageBadge, !stageBadge.isEmpty {
+                        Text(stageBadge)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(ringColor.opacity(0.92))
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(ringColor.opacity(0.14)))
+                            .fixedSize()
+                            .padding(.top, 2)
+                    }
 
                     if item.childLineCount > 0 {
                         ChildLinesDisclosureBadge(
@@ -214,13 +232,13 @@ struct FilePipelineRow<M: View>: View {
                 }
                 if model.diarySource.isObsidian {
                     Button(L.s("生成独立笔记…", "Promote to Note…")) {
-                        model.promoteIdeaToTopicNote(title: item.rawTitle, childLines: item.childLines, item: item, spec: spec)
+                        model.promoteIdeaToTopicNote(title: displayTitle, childLines: item.childLines, item: item, spec: spec)
                     }
                 }
                 Menu(L.s("设定时提醒（发到提醒事项）", "Remind via Apple Reminders")) {
                     ReminderSendMenuItems(
                         onSend: { dueDate in
-                            model.sendImportantToReminders(title: item.title, priority: nil, dueDate: dueDate)
+                            model.sendImportantToReminders(title: actionTitle, priority: nil, dueDate: dueDate)
                         },
                         onCustomTime: { showingAlarmPopover = true }
                     )
@@ -239,7 +257,7 @@ struct FilePipelineRow<M: View>: View {
                 }
             }
             .reminderSchedule(isPresented: $showingAlarmPopover, model: model) { dueDate in
-                model.sendImportantToReminders(title: item.title, priority: nil, dueDate: dueDate)
+                model.sendImportantToReminders(title: actionTitle, priority: nil, dueDate: dueDate)
             }
         }
     }

@@ -41,11 +41,12 @@ struct RecordingCueItem: Equatable, Sendable {
             let cleaned = MarkdownLinePrimitives.cleanDisplayTitle(body)
             return cleaned.isEmpty ? nil : cleaned
         }
+        let cleanTitle = item.plainTitleWithoutTags
         return RecordingCueItem(
             id: item.id,
             stableKey: item.stableKey,
-            title: item.title,
-            bullets: extracted.isEmpty ? [item.title] : extracted,
+            title: cleanTitle,
+            bullets: extracted.isEmpty ? [cleanTitle] : extracted,
             sourceFilePath: item.filePath,
             lineIndex: item.lineIndex,
             expectedRawLine: item.rawLine

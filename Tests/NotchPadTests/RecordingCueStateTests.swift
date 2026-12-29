@@ -97,4 +97,21 @@ final class RecordingCueStateTests: XCTestCase {
         XCTAssertEqual(state.activeCue?.bullets, ["Beat 1", "Beat 2", "Beat 3"])
         XCTAssertEqual(state.stepIndex, 1)
     }
+
+    func testCueFromPipelineItemStripsInlineTagsFromTitle() {
+        let item = MarkdownPipelineItem(
+            id: "/tmp/p.md:1",
+            filePath: "/tmp/p.md",
+            lineIndex: 1,
+            stageIndex: 1,
+            isDone: false,
+            title: "实测 Nora 对话 #自媒体视频 #主题/其他 #选题/已录",
+            rawTitle: "实测 Nora 对话 #自媒体视频 #主题/其他 #选题/已录",
+            childLines: [],
+            rawLine: "- 实测 Nora 对话 #自媒体视频 #主题/其他 #选题/已录"
+        )
+        let cue = RecordingCueItem.from(item)
+        XCTAssertEqual(cue.title, "实测 Nora 对话")
+        XCTAssertEqual(cue.bullets, ["实测 Nora 对话"])
+    }
 }
