@@ -33,6 +33,7 @@ struct NotchShape: Shape {
 
 struct NotchRootView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var cue: RecordingCueState
     let notch: CGSize
     let headerHeight: CGFloat
     let hasPhysicalNotch: Bool
@@ -41,29 +42,60 @@ struct NotchRootView: View {
 
     private let ear: CGFloat = 12
 
+    init(
+        model: AppModel,
+        notch: CGSize,
+        headerHeight: CGFloat,
+        hasPhysicalNotch: Bool,
+        size: CGSize,
+        margin: CGFloat
+    ) {
+        self.model = model
+        self.cue = model.recordingCue
+        self.notch = notch
+        self.headerHeight = headerHeight
+        self.hasPhysicalNotch = hasPhysicalNotch
+        self.size = size
+        self.margin = margin
+    }
+
     var body: some View {
         let open = model.expanded
+        let isCueActive = cue.activeCue != nil
+        let targetHeight = isCueActive ? min(size.height, 250) : size.height
         let shape = NotchShape(top: open ? ear : 6, bottom: open ? 24 : 10)
 
         ZStack(alignment: .top) {
             Color.black
             if open {
-                PanelContent(
-                    model: model,
-                    notch: notch,
-                    headerHeight: headerHeight,
-                    hasPhysicalNotch: hasPhysicalNotch,
-                    panelWidth: size.width,
-                    inset: ear
-                )
-                    .frame(width: size.width, height: size.height)
-                    .scaleEffect(open ? 1.0 : 0.97, anchor: .top)
-                    .transition(.asymmetric(
-                        insertion: .opacity.animation(.easeOut(duration: 0.09)),
-                        removal: .opacity.animation(.easeIn(duration: 0.05))))
+                Group {
+                    if isCueActive {
+                        RecordingCueView(
+                            model: model,
+                            cue: cue,
+                            headerHeight: headerHeight,
+                            hasPhysicalNotch: hasPhysicalNotch,
+                            inset: ear
+                        )
+                    } else {
+                        PanelContent(
+                            model: model,
+                            notch: notch,
+                            headerHeight: headerHeight,
+                            hasPhysicalNotch: hasPhysicalNotch,
+                            panelWidth: size.width,
+                            inset: ear
+                        )
+                    }
+                }
+                .frame(width: size.width, height: targetHeight)
+                .scaleEffect(open ? 1.0 : 0.97, anchor: .top)
+                .transition(.asymmetric(
+                    insertion: .opacity.animation(.easeOut(duration: 0.09)),
+                    removal: .opacity.animation(.easeIn(duration: 0.05))))
             }
         }
-        .frame(width: open ? size.width : notch.width, height: open ? size.height : notch.height, alignment: .top)
+        .frame(width: open ? size.width : notch.width, height: open ? targetHeight : notch.height, alignment: .top)
         .clipShape(shape)
         .overlay(shape.stroke(Theme.hairline, lineWidth: 1).opacity(open ? 1 : 0))
         .shadow(color: .black.opacity(open ? 0.5 : 0), radius: 18, y: 8)
@@ -311,6 +343,7 @@ struct HeaderRight: View {
                                 "Before \(boundary.formatted) cutoff — Notes tasks, Doing, and Done still belong to the previous day"))
             }
             SearchHeaderButton(model: model, search: model.search)
+            ShieldHeaderButton(cue: model.recordingCue)
             UpdateHeaderButton(model: model, updates: model.updates)
             let nextPreset = model.nextPanelSizePreset
             Button {
@@ -379,6 +412,13 @@ struct HeaderRight: View {
                 }
                 Divider()
                 Toggle(L.s("时间提示", "Time hints"), isOn: $model.showTimeHints)
+                Toggle(
+                    L.s("演示/录制免打扰锁", "Recording Shield"),
+                    isOn: Binding(
+                        get: { model.recordingCue.shieldEnabled },
+                        set: { model.recordingCue.setShield($0) }
+                    )
+                )
                 Toggle(L.s("开机时启动", "Launch at Login"), isOn: Binding(get: { LoginItem.enabled }, set: { LoginItem.set($0) }))
                 Divider()
                 Button(L.s("退出刘海记", "Quit NotchPad")) { NSApp.terminate(nil) }
@@ -391,6 +431,27 @@ struct HeaderRight: View {
             .menuIndicator(.hidden)
             .fixedSize()
         }
+    }
+}
+
+/// 独立观察 RecordingCueState：切换免打扰锁只重绘顶部图标按钮。
+private struct ShieldHeaderButton: View {
+    @ObservedObject var cue: RecordingCueState
+
+    var body: some View {
+        Button {
+            cue.toggleShield()
+        } label: {
+            Image(systemName: cue.shieldEnabled ? "eye.slash.fill" : "eye.slash")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(cue.shieldEnabled ? Theme.amber : Theme.dim)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(cue.shieldEnabled
+              ? L.s("演示/录制免打扰锁已开启（点击关闭）", "Recording Shield enabled (click to disable)")
+              : L.s("开启演示/录制免打扰锁（禁用悬停展开）", "Enable Recording Shield (blocks hover expand)"))
     }
 }
 

@@ -93,6 +93,7 @@ final class AppModel: ObservableObject {
     let search = SearchState()
     let fold: FoldState
     let updates: UpdateState
+    let recordingCue = RecordingCueState()
 
     var makeKey: () -> Void = {}
     var collapse: () -> Void = {}

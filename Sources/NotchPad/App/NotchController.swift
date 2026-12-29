@@ -160,21 +160,21 @@ private struct NotchHostedView: View {
 /// owns the window: hover the notch to expand, leave to collapse, or summon via global hotkey on the active display
 @MainActor
 final class NotchController {
-    private let model: AppModel
-    private let panel: NotchPanel
+    let model: AppModel
+    let panel: NotchPanel
     private let viewport: NotchViewport
     private let globalHotKey = GlobalHotKey()
     private let focusCoordinator = FocusCoordinator()
     private var hoverGeometry: NotchGeometry
     private var geometry: NotchGeometry
     private var monitors: [Any] = []
-    private var expandTask: Task<Void, Never>?
-    private var collapseTask: Task<Void, Never>?
+    var expandTask: Task<Void, Never>?
+    var collapseTask: Task<Void, Never>?
     private var hideTask: Task<Void, Never>?
     private var resizeFrameTask: Task<Void, Never>?
     private var resizeGraceTask: Task<Void, Never>?
     private var inResizeGrace = false
-    private var pinned = false
+    var retentionMode: NotchRetentionMode = .hover
     private var summonedByHotKey = false
     private var pendingRestoreFocus = false
     private var hoverCooldownUntil: Date = .distantPast
@@ -223,6 +223,7 @@ final class NotchController {
         }
         globalHotKey.onTrigger = { [weak self] in self?.toggleFromHotKey() }
         syncGlobalHotKey()
+        wireRecordingCallbacks()
         installMonitors()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -236,7 +237,7 @@ final class NotchController {
         hideTask?.cancel(); hideTask = nil
         pendingRestoreFocus = false
         focusCoordinator.cancelPendingRestore()
-        if pin { pinned = true }
+        if pin { retentionMode = .pinned }
         if !pin && geometry != hoverGeometry {
             applyGeometry(hoverGeometry, display: false, animateResize: false)
         } else if panel.frame != geometry.panelFrame {
@@ -272,8 +273,8 @@ final class NotchController {
             pendingRestoreFocus = false
             focusCoordinator.discardPendingRestore()
         }
-        if force { pinned = false }
-        guard model.expanded, !pinned else { return }
+        if force { retentionMode = .hover }
+        guard model.expanded, retentionMode == .hover else { return }
         pendingRestoreFocus = restoreFocus
         if !restoreFocus {
             focusCoordinator.discardPendingRestore()
@@ -315,7 +316,7 @@ final class NotchController {
 
     // MARK: -
 
-    private func toggleFromHotKey() {
+    func toggleFromHotKey() {
         expandTask?.cancel(); expandTask = nil
         collapseTask?.cancel(); collapseTask = nil
         hideTask?.cancel(); hideTask = nil
@@ -326,11 +327,14 @@ final class NotchController {
                 summonedByHotKey = true
                 model.prepareForHotKeySummon()
                 applyGeometry(target, display: true, animateResize: false)
-                pinned = true
+                retentionMode = .pinned
+                model.recordingCue.stop()
                 focusCoordinator.activatePanelForHotKey(panel)
                 log("move-hotkey")
                 return
             }
+            retentionMode = .hover
+            model.recordingCue.stop()
             collapse(force: true, restoreFocus: true)
             return
         }
@@ -425,7 +429,7 @@ final class NotchController {
         // 点了别的 app → 收起（不抢回焦点）
         add(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.model.pickingFile else { return }
+                guard let self, !self.model.pickingFile, self.retentionMode != .cueLocked else { return }
                 self.pendingRestoreFocus = false
                 self.focusCoordinator.discardPendingRestore()
                 self.collapse(force: true, restoreFocus: false)
@@ -447,12 +451,12 @@ final class NotchController {
             let keepRect = geometry.contentFrame.insetBy(dx: -12, dy: -12)
             let bridgeRect = geometry.hotZone.union(geometry.contentFrame.insetBy(dx: -8, dy: 0))
             let inside = keepRect.contains(p) || geometry.hotZone.contains(p) || bridgeRect.contains(p)
-            if inside || model.isInteractionActive || pinned || inResizeGrace {
+            if inside || model.isInteractionActive || retentionMode != .hover || inResizeGrace {
                 collapseTask?.cancel(); collapseTask = nil
             } else if collapseTask == nil {
                 collapseTask = later(.milliseconds(220)) { $0.collapse(force: false, restoreFocus: false) }
             }
-        } else if Date() >= hoverCooldownUntil && hoverGeometry.hotZone.contains(p) {
+        } else if !model.recordingCue.shieldEnabled && Date() >= hoverCooldownUntil && hoverGeometry.hotZone.contains(p) {
             if expandTask == nil { expandTask = later(.milliseconds(45)) { $0.expand() } }
         } else {
             expandTask?.cancel(); expandTask = nil
@@ -484,6 +488,7 @@ final class NotchController {
             }
             return true
         }
+        if handleCueKey(event) { return true }
         if event.keyCode == 53 { // Esc
             // 输入法还在选字时，Esc 留给输入法 / let the input method use Esc while composing
             if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }

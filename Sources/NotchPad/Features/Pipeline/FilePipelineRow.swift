@@ -142,6 +142,18 @@ struct FilePipelineRow<M: View>: View {
                     }
 
                     if hover {
+                        Button {
+                            model.recordingCue.start(.from(item), spec: spec)
+                        } label: {
+                            Image(systemName: "text.viewfinder")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(Theme.dim)
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(L.s("打开提词聚焦条", "Open Focus Cue Strip"))
+
                         Button(action: onOpenSource) {
                             Image(systemName: "arrow.up.right")
                                 .font(.system(size: 9, weight: .bold))
@@ -189,6 +201,9 @@ struct FilePipelineRow<M: View>: View {
                 }
                 Button(L.s("编辑", "Edit")) {
                     store.beginEdit(item, spec: spec)
+                }
+                Button(L.s("提词聚焦", "Focus Cue")) {
+                    model.recordingCue.start(.from(item), spec: spec)
                 }
                 Divider()
                 Button(L.s("转为今日 TODO", "Move to Today's TODO")) {

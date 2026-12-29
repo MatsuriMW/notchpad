@@ -2,6 +2,7 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: NotchController?
+    private var pendingURLs: [URL] = []
 
     /// 启动参数（调试、截图用）/ launch arguments (for debugging and screenshots):
     ///   --demo           用内置示例数据，不碰提醒事项和备忘录 / sample data, never touches Reminders or Notes
@@ -37,6 +38,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.controller = controller
         model.start()
         if args.contains("--expanded") { controller.expand(pin: true) }
+        if !pendingURLs.isEmpty {
+            let urls = pendingURLs
+            pendingURLs.removeAll()
+            for url in urls {
+                MainActor.assumeIsolated { controller.handleIncomingURL(url) }
+            }
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let controller else {
+            pendingURLs.append(contentsOf: urls)
+            return
+        }
+        for url in urls {
+            MainActor.assumeIsolated {
+                controller.handleIncomingURL(url)
+            }
+        }
     }
 
     /// 没有菜单栏也要挂一个 Edit 菜单，否则输入框里 ⌘C / ⌘V / ⌘A / ⌘Z 不生效

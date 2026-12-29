@@ -47,5 +47,16 @@
     <string>Only needed if your pinned card reads a file in Documents. Read-only.</string>
     <key>NSDesktopFolderUsageDescription</key>
     <string>Only needed if your pinned card reads a file on the Desktop. Read-only.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>io.github.jianing1117.notchpad.url</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>notchpad</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
