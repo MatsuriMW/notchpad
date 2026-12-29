@@ -3,7 +3,7 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-// MARK: - 共享提醒事项录入框 + 分区列表（TodoTabView 与 SectionsView 共用）
+// MARK: - 共享提醒事项录入框 + 分区列表（SectionsView 共用）
 
 struct SectionDotPicker: View {
     let sections: [ListSpec]
@@ -36,6 +36,7 @@ struct RemindersQuickInput: View {
     let showRemindersLabel: Bool
 
     @State private var draft = ""
+    @State private var editorHeight: CGFloat = 20
 
     private var sections: [ListSpec] { spec.sections ?? [] }
 
@@ -48,23 +49,31 @@ struct RemindersQuickInput: View {
             set: { reminders.sectionTarget[index] = $0 }
         )
 
-        InputShell {
-            if multiple {
-                Circle().fill(colors[target]).frame(width: 7, height: 7).frame(width: 14)
-            } else {
-                Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(model.accent(index))
-                    .frame(width: 14)
-            }
-            CaptureField(
+        InputShell(alignment: .center) {
+            Circle()
+                .fill(multiple ? colors[target] : model.accent(index))
+                .frame(width: 7, height: 7)
+                .frame(width: 14)
+            OutlineCaptureEditor(
                 model: model,
+                text: $draft,
+                measuredHeight: $editorHeight,
                 placeholder: spec.placeholder ?? defaultPlaceholder(targetTitle: sections[target].title, multiple: multiple),
-                text: $draft
-            ) {
-                reminders.add(draft, list: sections[target].listName)
-                draft = ""
-            }
+                mode: .singleLineReturnSubmit,
+                allowShiftReturnNewline: false,
+                minHeight: 20,
+                maxHeight: 68,
+                primaryMenuTitle: L.s("加到「\(sections[target].title)」", "Add to “\(sections[target].title)”"),
+                onPrimarySubmit: {
+                    let parsed = ReminderScheduleParser.extractInlineSchedule(from: draft)
+                    let title = parsed.title.isEmpty ? draft.trimmingCharacters(in: .whitespacesAndNewlines) : parsed.title
+                    guard !title.isEmpty else { return }
+                    reminders.add(title, list: sections[target].listName, dueDate: parsed.dueDate)
+                    draft = ""
+                    editorHeight = 20
+                }
+            )
+            .frame(height: max(20, min(editorHeight, 68)))
             if multiple {
                 SectionDotPicker(sections: sections, colors: colors, target: targetBinding)
             }
@@ -99,6 +108,7 @@ struct RemindersSectionsList: View {
         let colors = sections.indices.map { model.sectionColor(spec, $0) }
         let multiple = sections.count > 1
         let query = search.activeQuery
+        let sectionKeys = sections.map { "sec:\(index):\($0.listName)" }
 
         SourceGate(state: reminders.state, what: L.s("提醒事项", "Reminders"), pane: .reminders) {
             if reminders.state != .ready {
@@ -115,25 +125,40 @@ struct RemindersSectionsList: View {
                 if !query.isEmpty && totalMatches == 0 {
                     SearchEmptyState(model: model, search: search, accent: model.accent(index))
                 } else {
+                    if multiple && query.isEmpty {
+                        HStack {
+                            Spacer()
+                            let allCollapsed = fold.areAllCollapsed(sectionKeys, in: .sections)
+                            FoldAllToggleButton(allCollapsed: allCollapsed) {
+                                if allCollapsed {
+                                    fold.expandAll(in: .sections, ids: sectionKeys)
+                                } else {
+                                    fold.collapseAll(sectionKeys, in: .sections)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                    }
+
                     ForEach(Array(sections.enumerated()), id: \.offset) { i, section in
                         let items = filteredBySection[i]
                         if query.isEmpty || !items.isEmpty {
                             DropSection(accent: colors[i], drop: { reminders.drop(onList: section.listName, undone: false) }) {
                                 let openCount = items.filter { !$0.done }.count
-                                let sectionKey = "sec:\(index):\(section.listName)"
+                                let sectionKey = sectionKeys[i]
                                 let hasHeader = multiple || hasHeaderAbove
                                 let collapsed = query.isEmpty && hasHeader && fold.isCollapsed(sectionKey, in: .sections)
                                 if hasHeader {
-                                    SectionHeader(
+                                    CollapsibleGroupHeader(
                                         title: section.title,
-                                        count: openCount > 0 ? "\(openCount)" : nil,
-                                        color: colors[i],
-                                        first: i == 0 && !hasHeaderAbove,
+                                        countText: openCount > 0 ? "\(openCount)" : nil,
+                                        titleColor: colors[i],
                                         collapsed: collapsed,
-                                        onToggleCollapse: { fold.toggle(sectionKey, in: .sections) }
-                                    ) {
-                                        reminders.sectionTarget[index] = i
-                                    }
+                                        topPadding: (i == 0 && !hasHeaderAbove) ? 4 : 8,
+                                        bottomPadding: 2,
+                                        onTitleAction: { reminders.sectionTarget[index] = i },
+                                        onToggle: { fold.toggle(sectionKey, in: .sections) }
+                                    )
                                 } else if items.isEmpty {
                                     EmptyLine(text: L.s("还没有待办。在上面写一条试试。", "Nothing here yet. Add one above."))
                                 }
@@ -143,7 +168,9 @@ struct RemindersSectionsList: View {
                                     }
                                     ForEach(items) { item in
                                         TodoRow(
+                                            model: model,
                                             reminders: reminders,
+                                            fold: fold,
                                             item: item,
                                             accent: colors[i],
                                             toggle: { reminders.toggle(item) },
@@ -157,6 +184,11 @@ struct RemindersSectionsList: View {
                                                 }
                                             }
                                         ) {
+                                            Menu(L.s("提醒时间", "Reminder Time")) {
+                                                ReminderRescheduleMenuItems(hasDueDate: item.dueDate != nil) { dueDate in
+                                                    reminders.setDueDate(item, to: dueDate)
+                                                }
+                                            }
                                             ForEach(Array(sections.enumerated()), id: \.offset) { j, s in
                                                 if j != i {
                                                     Button(L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
@@ -167,13 +199,11 @@ struct RemindersSectionsList: View {
                                             EntityActionMenu.items(
                                                 for: item.title,
                                                 model: model,
-                                                allowWikiLinks: false,
-                                                leadingDivider: multiple,
-                                                trailingDivider: true
+                                                allowWikiLinks: model.diarySource.isObsidian,
+                                                leadingDivider: true,
+                                                trailingDivider: true,
+                                                onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
                                             )
-                                            if multiple && InlineEntityParser.filterActionEntities(from: item.title, allowWikiLinks: false).isEmpty {
-                                                Divider()
-                                            }
                                             Button(L.s("删除", "Delete"), role: .destructive) { reminders.delete(item) }
                                         }
                                     }

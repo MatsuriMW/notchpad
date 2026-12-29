@@ -38,7 +38,15 @@ struct CalendarTabView: View {
             let summary = CalendarTimelineBuilder.summary(events: baseEvents, now: now)
 
             VStack(spacing: 8) {
-                headerBar(accent: accent, presets: presets, tracked: tracked, summary: summary, totalCount: baseEvents.count, now: now)
+                headerBar(
+                    accent: accent,
+                    presets: presets,
+                    tracked: tracked,
+                    timelines: timelines,
+                    summary: summary,
+                    totalCount: baseEvents.count,
+                    now: now
+                )
 
                 if calendar.state == .ready {
                     if !writableTracked.isEmpty {
@@ -105,11 +113,17 @@ struct CalendarTabView: View {
         accent: Color,
         presets: [Int],
         tracked: [CalendarSourceInfo],
+        timelines: [CalendarDayTimeline],
         summary: CalendarDaySummary,
         totalCount: Int,
         now: Date
     ) -> some View {
-        HStack(spacing: 7) {
+        let collapsibleDayIDs = calendar.rangeDays > 1
+            ? timelines.filter { $0.totalEventCount > 0 }.map {
+                Fmt.yearMonth.string(from: $0.day) + "-" + String(Calendar.current.component(.day, from: $0.day))
+            }
+            : []
+        return HStack(spacing: 7) {
             DayRangePicker(
                 presets: presets,
                 selection: $calendar.rangeDays,
@@ -169,6 +183,17 @@ struct CalendarTabView: View {
                 .foregroundStyle(summary.ongoing != nil ? Theme.green : (summary.needsAttentionDot ? Theme.amber : Theme.dim))
                 .lineLimit(1)
                 .fixedSize()
+
+            if collapsibleDayIDs.count > 1 {
+                let allCollapsed = fold.areAllCollapsed(collapsibleDayIDs, in: .calendarDays)
+                FoldAllToggleButton(allCollapsed: allCollapsed) {
+                    if allCollapsed {
+                        fold.expandAll(in: .calendarDays, ids: collapsibleDayIDs)
+                    } else {
+                        fold.collapseAll(collapsibleDayIDs, in: .calendarDays)
+                    }
+                }
+            }
 
             Button { calendar.refresh(force: true) } label: {
                 Image(systemName: "arrow.clockwise")
@@ -338,47 +363,21 @@ struct CalendarTabView: View {
     }
 
     private func dayHeader(_ timeline: CalendarDayTimeline, dayKey: String, canCollapse: Bool, collapsed: Bool, accent: Color, now: Date) -> some View {
-        let content = HStack(spacing: 6) {
-            if canCollapse {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(Theme.faint)
-                    .rotationEffect(.degrees(collapsed ? 0 : 90))
-                    .animation(.easeOut(duration: 0.14), value: collapsed)
-                    .frame(width: 9)
-            }
-            Text(Fmt.dayLabel(timeline.day, boundary: .midnight, now: now))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(timeline.isToday ? accent : Theme.text.opacity(0.75))
+        CollapsibleGroupHeader(
+            title: Fmt.dayLabel(timeline.day, boundary: .midnight, now: now),
+            countText: timeline.totalEventCount > 0 ? "\(timeline.totalEventCount)" : nil,
+            titleColor: timeline.isToday ? accent : Theme.text.opacity(0.78),
+            canCollapse: canCollapse,
+            collapsed: collapsed,
+            topPadding: timeline.isToday ? 4 : 9,
+            bottomPadding: 3,
+            onToggle: { fold.toggle(dayKey, in: .calendarDays) }
+        ) {
             if timeline.isToday || !Calendar.current.isDateInTomorrow(timeline.day) {
                 Text(Fmt.shortMonthDay.string(from: timeline.day))
                     .font(.system(size: 10, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.faint)
-            }
-            if timeline.totalEventCount > 0 {
-                Text("\(timeline.totalEventCount)")
-                    .font(.system(size: 10, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.faint)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 8)
-        .padding(.top, timeline.isToday ? 4 : 11)
-        .padding(.bottom, 4)
-        .contentShape(Rectangle())
-
-        return Group {
-            if canCollapse {
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        fold.toggle(dayKey, in: .calendarDays)
-                    }
-                } label: { content }
-                    .buttonStyle(.plain)
-            } else {
-                content
             }
         }
     }

@@ -3,16 +3,18 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// Unified collapsible header for grouped lists (WikiLink groups, GitHub repos, Done days, Calendar days).
+/// Unified collapsible header for grouped lists across every tab (WikiLink groups, GitHub repos, Done/Jots/Calendar days, Pipeline/Sections).
 struct CollapsibleGroupHeader<Trailing: View>: View {
     let title: String
     var countText: String? = nil
     var titleColor: Color = Theme.text
     var titleFont: Font = .system(size: 11, weight: .semibold)
+    var canCollapse: Bool = true
     let collapsed: Bool
     var topPadding: CGFloat = 7
     var bottomPadding: CGFloat = 3
     var helpText: String? = nil
+    var onTitleAction: (() -> Void)? = nil
     var onRightClick: (() -> Void)? = nil
     let onToggle: () -> Void
     @ViewBuilder var trailing: () -> Trailing
@@ -20,56 +22,106 @@ struct CollapsibleGroupHeader<Trailing: View>: View {
     @State private var hover = false
 
     var body: some View {
-        let content = Button(action: {
-            withAnimation(.easeOut(duration: 0.16)) {
-                onToggle()
+        let rowContent: AnyView = {
+            if !canCollapse {
+                return AnyView(headerBody)
             }
-        }) {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(hover ? Theme.dim : Theme.faint)
-                    .rotationEffect(.degrees(collapsed ? 0 : 90))
-                    .animation(.easeOut(duration: 0.15), value: collapsed)
-                    .frame(width: 10)
+            if let onTitleAction {
+                return AnyView(
+                    HStack(spacing: 6) {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.16)) { onToggle() }
+                        } label: {
+                            chevronIcon
+                                .frame(width: 12, height: 16)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(collapsed ? L.s("展开分组", "Expand section") : L.s("折叠分组", "Collapse section"))
 
-                Text(title)
-                    .font(titleFont)
-                    .foregroundStyle(titleColor)
-                    .lineLimit(1)
-
-                if let countText, !countText.isEmpty {
-                    Text(countText)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.faint)
-                        .monospacedDigit()
+                        Button(action: onTitleAction) {
+                            labelRow
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(helpText ?? L.s("点一下，上面的输入框就加到这一段", "Click to target this section"))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(hover ? Theme.hover : .clear)
+                    )
+                )
+            }
+            return AnyView(
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) { onToggle() }
+                } label: {
+                    headerBody
                 }
-
-                trailing()
-                Spacer(minLength: 4)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(hover ? Theme.hover : .clear)
+                .buttonStyle(.plain)
             )
+        }()
+
+        let padded = rowContent
             .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .padding(.top, topPadding)
-        .padding(.bottom, bottomPadding)
+            .onHover { hover = $0 }
+            .padding(.top, topPadding)
+            .padding(.bottom, bottomPadding)
 
         if let onRightClick {
-            content
+            padded
                 .background(RightClickAction(action: onRightClick))
                 .help(helpText ?? "")
-        } else if let helpText {
-            content.help(helpText)
+        } else if let helpText, onTitleAction == nil {
+            padded.help(helpText)
         } else {
-            content
+            padded
         }
+    }
+
+    private var chevronIcon: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 8.5, weight: .bold))
+            .foregroundStyle(hover ? Theme.dim : Theme.faint)
+            .rotationEffect(.degrees(collapsed ? 0 : 90))
+            .animation(.easeOut(duration: 0.15), value: collapsed)
+            .frame(width: 10)
+    }
+
+    private var labelRow: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(titleFont)
+                .foregroundStyle(titleColor)
+                .lineLimit(1)
+
+            if let countText, !countText.isEmpty {
+                Text(countText)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.faint)
+                    .monospacedDigit()
+            }
+
+            trailing()
+            Spacer(minLength: 4)
+        }
+    }
+
+    private var headerBody: some View {
+        HStack(spacing: 6) {
+            if canCollapse {
+                chevronIcon
+            }
+            labelRow
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill((hover && canCollapse) ? Theme.hover : .clear)
+        )
     }
 }
 
@@ -79,10 +131,12 @@ extension CollapsibleGroupHeader where Trailing == EmptyView {
         countText: String? = nil,
         titleColor: Color = Theme.text,
         titleFont: Font = .system(size: 11, weight: .semibold),
+        canCollapse: Bool = true,
         collapsed: Bool,
         topPadding: CGFloat = 7,
         bottomPadding: CGFloat = 3,
         helpText: String? = nil,
+        onTitleAction: (() -> Void)? = nil,
         onRightClick: (() -> Void)? = nil,
         onToggle: @escaping () -> Void
     ) {
@@ -91,14 +145,73 @@ extension CollapsibleGroupHeader where Trailing == EmptyView {
             countText: countText,
             titleColor: titleColor,
             titleFont: titleFont,
+            canCollapse: canCollapse,
             collapsed: collapsed,
             topPadding: topPadding,
             bottomPadding: bottomPadding,
             helpText: helpText,
+            onTitleAction: onTitleAction,
             onRightClick: onRightClick,
             onToggle: onToggle,
             trailing: { EmptyView() }
         )
+    }
+}
+
+/// Shared compact sort & WikiLink grouping dropdown used across Todo, Doing, and Ideas views.
+struct SortModeMenu: View {
+    @Binding var mode: TodoSortMode
+    var modes: [TodoSortMode] = TodoSortMode.allCases
+    var smartTitle: String = L.s("默认（置顶 / 优先 / 最新）", "Default (Pinned / Priority / Latest)")
+
+    var body: some View {
+        let labelView = HStack(spacing: 3) {
+            Image(systemName: mode == .wikiLinkGroup ? "square.stack.3d.up" : "arrow.up.arrow.down")
+                .font(.system(size: 9.5, weight: .semibold))
+            Text(shortLabel(for: mode))
+                .lineLimit(1)
+        }
+        .font(.system(size: 10, weight: mode == .smart ? .medium : .semibold))
+        .foregroundStyle(mode == .smart ? Theme.dim : Theme.violet)
+        .padding(.horizontal, 6.5)
+        .padding(.vertical, 2.5)
+        .background(Capsule().fill(mode == .smart ? Theme.field : Theme.violet.opacity(0.14)))
+
+        ZStack {
+            labelView
+                .allowsHitTesting(false)
+            Menu {
+                ForEach(modes, id: \.self) { m in
+                    Toggle(title(for: m), isOn: Binding(
+                        get: { mode == m },
+                        set: { if $0 { mode = m } }
+                    ))
+                }
+            } label: {
+                Color.white.opacity(0.001)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+        }
+        .fixedSize()
+        .contentShape(Capsule())
+        .help(L.s("排序与关键词分组", "Sort and keyword grouping"))
+    }
+
+    private func title(for m: TodoSortMode) -> String {
+        switch m {
+        case .smart: return smartTitle
+        case .latest: return L.s("按最新时间", "Latest First")
+        case .wikiLinkGroup: return L.s("按关键词分组", "Group by Keyword")
+        }
+    }
+
+    private func shortLabel(for m: TodoSortMode) -> String {
+        switch m {
+        case .smart: return L.s("默认", "Smart")
+        case .latest: return L.s("最新", "Latest")
+        case .wikiLinkGroup: return L.s("按关键词", "Keyword")
+        }
     }
 }
 
@@ -156,6 +269,39 @@ struct ChildLinesDisclosureBadge: View {
         }
         .buttonStyle(.plain)
         .help(expanded ? L.s("收起 \(count) 行子项", "Collapse \(count) child line(s)") : L.s("展开 \(count) 行子项", "Expand \(count) child line(s)"))
+    }
+}
+
+/// Matching disclosure pill for long single-block items without nested child lines.
+struct LongTextDisclosureBadge: View {
+    let expanded: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.15)) {
+                action()
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 7.5, weight: .bold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .animation(.easeOut(duration: 0.14), value: expanded)
+                Text(expanded ? L.s("收起", "Less") : L.s("全文", "More"))
+            }
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(expanded ? Theme.cyan : Theme.faint)
+            .padding(.horizontal, 4.5)
+            .padding(.vertical, 1)
+            .background(
+                Capsule()
+                    .fill(expanded ? Theme.cyan.opacity(0.14) : Theme.field)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(expanded ? L.s("收起全文", "Collapse text") : L.s("展开全文", "Expand full text"))
     }
 }
 

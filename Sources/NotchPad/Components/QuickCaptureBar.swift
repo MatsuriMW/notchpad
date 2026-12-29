@@ -3,15 +3,17 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// Reusable dual-channel quick capture bar shared by Todo (multi-line outline mode) and Done (single-line mode).
-/// Low-frequency actions (Reminders target & priority) live in the right-click context menu and shortcuts.
+/// Reusable dual-channel quick capture bar shared across Todo, Doing, Done, and Ideas.
+/// Uses `OutlineCaptureEditor` in both outline and single-line modes so `[[WikiLink]]` wrapping stays consistent everywhere.
 struct QuickCaptureBar: View {
     let model: AppModel
     let placeholder: String
     let dotColor: Color
     var showPriority = true
     var outlineMode = false
+    var allowShiftReturnNewline = true
     var targetDay: Binding<CaptureTargetDay>? = nil
+    var enableReminderAlarmPicker = false
     var focusTick = 0
     var consumeAutoFocus: (() -> Bool)? = nil
     var primaryPillLabel: String?
@@ -19,11 +21,13 @@ struct QuickCaptureBar: View {
     var primaryMenuLabel: String?
     var secondaryMenuLabel: String?
     let onPrimarySubmit: (_ text: String, _ priority: TaskPriority?, _ showFeedback: @escaping (String, Color) -> Void, _ restoreDraft: @escaping () -> Void) -> Void
-    var onSecondarySubmit: ((_ text: String, _ priority: TaskPriority?, _ showFeedback: @escaping (String, Color) -> Void, _ restoreDraft: @escaping () -> Void) -> Void)? = nil
+    var onSecondarySubmit: ((_ text: String, _ priority: TaskPriority?, _ dueDate: Date?, _ showFeedback: @escaping (String, Color) -> Void, _ restoreDraft: @escaping () -> Void) -> Void)? = nil
 
     @State private var draft = ""
     @State private var draftPriority: TaskPriority?
-    @State private var editorHeight: CGFloat = OutlineCaptureEditor.minHeight
+    @State private var draftDueDate: Date?
+    @State private var showingAlarmPopover = false
+    @State private var editorHeight: CGFloat = OutlineCaptureEditor.defaultMinHeight
     @StateObject private var feedback = CaptureFeedbackState()
 
     private var hasDraft: Bool {
@@ -33,8 +37,29 @@ struct QuickCaptureBar: View {
             .isEmpty
     }
 
+    private var isTimedReminderArmed: Bool {
+        enableReminderAlarmPicker && draftDueDate != nil && onSecondarySubmit != nil
+    }
+
     private var resolvedPrimaryMenuLabel: String {
         primaryMenuLabel ?? primaryPillLabel ?? L.s("提交", "Save")
+    }
+
+    private var activeDotColor: Color {
+        if isTimedReminderArmed { return Theme.amber }
+        return draftPriority.map(priorityColor) ?? dotColor
+    }
+
+    private var activePillLabel: String? {
+        if isTimedReminderArmed {
+            return L.s("⌘⏎ 定时提醒", "⌘⏎ Timed Reminder")
+        }
+        return primaryPillLabel
+    }
+
+    private var activePillColor: Color {
+        if isTimedReminderArmed { return Theme.amber }
+        return primaryPillColor
     }
 
     var body: some View {
@@ -55,7 +80,7 @@ struct QuickCaptureBar: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 9) {
                 Circle()
-                    .fill(draftPriority.map(priorityColor) ?? dotColor)
+                    .fill(activeDotColor)
                     .frame(width: 7, height: 7)
                     .frame(width: 14, height: 18)
                     .padding(.top, 2)
@@ -65,6 +90,8 @@ struct QuickCaptureBar: View {
                     text: $draft,
                     measuredHeight: $editorHeight,
                     placeholder: placeholder,
+                    mode: .outline,
+                    allowShiftReturnNewline: allowShiftReturnNewline,
                     focusTick: focusTick,
                     consumeAutoFocus: consumeAutoFocus,
                     primaryMenuTitle: resolvedPrimaryMenuLabel,
@@ -82,8 +109,12 @@ struct QuickCaptureBar: View {
             }
 
             HStack(spacing: 6) {
-                if let targetDay {
+                if let targetDay, !isTimedReminderArmed {
                     targetDayToggle(targetDay)
+                }
+
+                if enableReminderAlarmPicker, onSecondarySubmit != nil {
+                    alarmPickerButton
                 }
 
                 if showPriority, let p = draftPriority {
@@ -92,8 +123,8 @@ struct QuickCaptureBar: View {
 
                 Spacer(minLength: 4)
 
-                if hasDraft, let primaryPillLabel {
-                    targetPill(label: primaryPillLabel, color: primaryPillColor, action: triggerPrimary)
+                if hasDraft, let label = activePillLabel {
+                    targetPill(label: label, color: activePillColor, action: triggerPrimary)
                 } else {
                     Text(L.s("⏎ 换行 · ⇥ 缩进", "⏎ New line · ⇥ Indent"))
                         .font(.system(size: 9.5))
@@ -108,28 +139,95 @@ struct QuickCaptureBar: View {
     }
 
     private var singleLineShell: some View {
-        InputShell {
+        InputShell(alignment: .center) {
             Circle()
-                .fill(draftPriority.map(priorityColor) ?? dotColor)
+                .fill(activeDotColor)
                 .frame(width: 7, height: 7)
                 .frame(width: 14)
 
-            CaptureField(
+            OutlineCaptureEditor(
                 model: model,
-                placeholder: placeholder,
                 text: $draft,
+                measuredHeight: $editorHeight,
+                placeholder: placeholder,
+                mode: .singleLineReturnSubmit,
+                allowShiftReturnNewline: allowShiftReturnNewline,
+                minHeight: 20,
+                maxHeight: 72,
                 focusTick: focusTick,
                 consumeAutoFocus: consumeAutoFocus,
-                onCommandSubmit: onSecondarySubmit != nil ? triggerSecondary : nil,
-                onSubmit: triggerPrimary
+                primaryMenuTitle: resolvedPrimaryMenuLabel,
+                secondaryMenuTitle: onSecondarySubmit != nil ? secondaryMenuLabel : nil,
+                currentPriority: draftPriority,
+                showPriorityMenu: showPriority,
+                onSelectPriority: { draftPriority = $0 },
+                onPrimarySubmit: triggerPrimary,
+                onSecondarySubmit: onSecondarySubmit != nil ? triggerSecondary : nil
             )
+            .frame(height: max(20, min(editorHeight, 72)))
 
-            if hasDraft, let primaryPillLabel {
-                targetPill(label: primaryPillLabel, color: primaryPillColor, action: triggerPrimary)
+            if enableReminderAlarmPicker, onSecondarySubmit != nil {
+                alarmPickerButton
+            }
+
+            if hasDraft, let label = activePillLabel {
+                targetPill(label: label, color: activePillColor, action: triggerPrimary)
             }
 
             if showPriority, let p = draftPriority {
                 activePriorityBadge(p)
+            }
+        }
+    }
+
+    private var alarmPickerButton: some View {
+        HStack(spacing: 3) {
+            Button {
+                showingAlarmPopover = true
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: draftDueDate != nil ? "bell.fill" : "bell")
+                        .font(.system(size: 9, weight: .semibold))
+                    if let due = draftDueDate {
+                        Text(ReminderScheduleFormatter.display(for: due, zh: L.zh).text)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                }
+                .foregroundStyle(draftDueDate != nil ? Theme.amber : Theme.faint)
+                .padding(.horizontal, draftDueDate != nil ? 6 : 5)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule().fill(draftDueDate != nil ? Theme.amber.opacity(0.16) : Color.black.opacity(0.28))
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(draftDueDate != nil
+                  ? L.s("已设定定时提醒，点击修改时间（提交时将发送到提醒事项）", "Timed reminder armed — click to change (saves to Apple Reminders)")
+                  : L.s("为这条任务设定定时提醒（发送到 Apple 提醒事项）", "Schedule a timed alarm in Apple Reminders"))
+            .popover(isPresented: $showingAlarmPopover, arrowEdge: .bottom) {
+                ReminderSchedulePopover(
+                    model: model,
+                    initialDate: draftDueDate,
+                    onSelect: { draftDueDate = $0 },
+                    onDismiss: { showingAlarmPopover = false }
+                )
+            }
+
+            if draftDueDate != nil {
+                Button {
+                    draftDueDate = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 7.5, weight: .bold))
+                        .foregroundStyle(Theme.amber.opacity(0.85))
+                        .frame(width: 14, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L.s("取消定时提醒", "Clear alarm"))
             }
         }
     }
@@ -251,12 +349,16 @@ struct QuickCaptureBar: View {
     }
 
     private func triggerPrimary() {
+        if isTimedReminderArmed {
+            triggerSecondary()
+            return
+        }
         let raw = outlineMode ? draft : draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let priority = showPriority ? draftPriority : nil
         draft = ""
         draftPriority = nil
-        editorHeight = OutlineCaptureEditor.minHeight
+        editorHeight = outlineMode ? OutlineCaptureEditor.defaultMinHeight : 20
         onPrimarySubmit(raw, priority, { msg, color in
             feedback.show(msg, color: color)
         }, {
@@ -272,15 +374,18 @@ struct QuickCaptureBar: View {
         let raw = outlineMode ? draft : draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let priority = showPriority ? draftPriority : nil
+        let dueDate = draftDueDate
         draft = ""
         draftPriority = nil
-        editorHeight = OutlineCaptureEditor.minHeight
-        onSecondarySubmit(raw, priority, { msg, color in
+        draftDueDate = nil
+        editorHeight = outlineMode ? OutlineCaptureEditor.defaultMinHeight : 20
+        onSecondarySubmit(raw, priority, dueDate, { msg, color in
             feedback.show(msg, color: color)
         }, {
             if draft.isEmpty {
                 draft = raw
                 draftPriority = priority
+                draftDueDate = dueDate
             }
         })
     }

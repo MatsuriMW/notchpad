@@ -55,12 +55,16 @@ final class RemindersStore: TodoBackend {
         return await a + b
     }
 
-    func add(_ title: String, list: String, priority: TaskPriority? = nil, completed: Bool = false) async -> TodoItem? {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil, dueDate: Date? = nil, completed: Bool = false) async -> TodoItem? {
         guard let cal = calendar(named: list) else { return nil }
         let r = EKReminder(eventStore: store)
         r.title = title
         r.calendar = cal
         r.priority = priority?.eventKitPriority ?? 0
+        if let dueDate {
+            r.dueDateComponents = Calendar.current.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute], from: dueDate)
+            r.addAlarm(EKAlarm(absoluteDate: dueDate))
+        }
         let now = Date()
         if completed {
             r.isCompleted = true
@@ -72,7 +76,7 @@ final class RemindersStore: TodoBackend {
         }
         return TodoItem(id: r.calendarItemIdentifier, title: title, done: completed,
                         created: r.creationDate ?? now, completed: completed ? (r.completionDate ?? now) : nil,
-                        list: list, priority: priority)
+                        list: list, priority: priority, dueDate: dueDate, hasAlarm: dueDate != nil)
     }
 
     func setDone(id: String, _ done: Bool) async {
@@ -84,6 +88,20 @@ final class RemindersStore: TodoBackend {
     func setPriority(id: String, _ priority: TaskPriority?) async {
         guard let r = reminder(id) else { return }
         r.priority = priority?.eventKitPriority ?? 0
+        try? store.save(r, commit: true)
+    }
+
+    func setDueDate(id: String, _ dueDate: Date?) async {
+        guard let r = reminder(id) else { return }
+        for alarm in r.alarms ?? [] where alarm.absoluteDate != nil {
+            r.removeAlarm(alarm)
+        }
+        if let dueDate {
+            r.dueDateComponents = Calendar.current.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute], from: dueDate)
+            r.addAlarm(EKAlarm(absoluteDate: dueDate))
+        } else {
+            r.dueDateComponents = nil
+        }
         try? store.save(r, commit: true)
     }
 
@@ -113,11 +131,16 @@ final class RemindersStore: TodoBackend {
     private func fetch(_ predicate: NSPredicate, list: String) async -> [TodoItem] {
         await withCheckedContinuation { cont in
             store.fetchReminders(matching: predicate) { reminders in
-                let items = (reminders ?? []).map { r in
-                    TodoItem(id: r.calendarItemIdentifier, title: r.title ?? "",
-                             done: r.isCompleted, created: r.creationDate ?? .distantPast,
-                             completed: r.completionDate, list: list,
-                             priority: TaskPriority.fromEventKit(r.priority))
+                let items = (reminders ?? []).map { r -> TodoItem in
+                    let alarmDate = r.alarms?.compactMap(\.absoluteDate).sorted().first
+                    let compDate = r.dueDateComponents.flatMap { Calendar.current.date(from: $0) }
+                    let dueDate = alarmDate ?? compDate
+                    let hasAlarm = alarmDate != nil || (r.dueDateComponents?.hour != nil)
+                    return TodoItem(id: r.calendarItemIdentifier, title: r.title ?? "",
+                                    done: r.isCompleted, created: r.creationDate ?? .distantPast,
+                                    completed: r.completionDate, list: list,
+                                    priority: TaskPriority.fromEventKit(r.priority),
+                                    dueDate: dueDate, hasAlarm: hasAlarm)
                 }
                 cont.resume(returning: items)
             }

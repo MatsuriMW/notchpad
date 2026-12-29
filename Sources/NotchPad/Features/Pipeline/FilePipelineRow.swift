@@ -1,0 +1,238 @@
+import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
+
+struct FilePipelineRow<M: View>: View {
+    let model: AppModel
+    @ObservedObject var store: MarkdownPipelineState
+    @ObservedObject var pins: PinState
+    @ObservedObject var fold: FoldState
+    let item: MarkdownPipelineItem
+    let accent: Color
+    let spec: TabSpec
+    let showDoneToggle: Bool
+    let toggle: () -> Void
+    var hint: String?
+    var onOpenSource: () -> Void
+    @ViewBuilder let menu: () -> M
+
+    @State private var hover = false
+    @State private var pendingDeleteChildCount: Int?
+    @State private var showingAlarmPopover = false
+
+    private var pinKey: String { "pipe:\(item.filePath)|\(item.title)" }
+    private var expandedKey: String { "pipe:\(item.id)" }
+
+    private var isPinned: Bool {
+        pins.isPinned(pinKey)
+    }
+
+    private var isLongSingleText: Bool {
+        item.childLineCount == 0 && OutlineMarkdownFormatter.isLongSingleBlock(item.rawTitle)
+    }
+
+    private var isTitleExpanded: Bool {
+        if item.childLineCount > 0 {
+            return fold.isChildrenExpanded(expandedKey)
+        }
+        return isLongSingleText && fold.isLongTextExpanded(expandedKey)
+    }
+
+    var body: some View {
+        let isEditing = store.editingItemID == item.id
+        let childrenExpanded = !item.childLines.isEmpty && fold.isChildrenExpanded(expandedKey)
+
+        if isEditing {
+            ItemEditorCard(
+                model: model,
+                sourceLabel: "\((item.filePath as NSString).lastPathComponent)",
+                sourceColor: accent,
+                accent: accent,
+                source: .pipelineFile,
+                childLineCount: item.childLineCount,
+                isPinned: isPinned,
+                priority: nil,
+                draft: $store.editDraft,
+                onSave: { store.endEdit(save: true, spec: spec) },
+                onCancel: { store.endEdit(save: false, spec: spec) },
+                onDelete: { _ in store.delete(item, spec: spec) },
+                onTogglePin: { pins.toggle(pinKey) },
+                onSendToReminders: { dueDate in
+                    model.sendImportantToReminders(title: item.title, priority: nil, dueDate: dueDate)
+                },
+                onOpenSource: onOpenSource,
+                onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil,
+                contextFilePath: item.filePath
+            )
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .top, spacing: 7) {
+                    if showDoneToggle {
+                        Button(action: toggle) {
+                            ZStack {
+                                if item.isDone {
+                                    Circle()
+                                        .fill(Theme.taskDone.opacity(0.14))
+                                        .overlay(Circle().strokeBorder(Theme.taskDone.opacity(0.75), lineWidth: 1.3))
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 7, weight: .black))
+                                        .foregroundStyle(Theme.taskDone)
+                                } else {
+                                    Circle().strokeBorder(accent, lineWidth: 1.35)
+                                }
+                            }
+                            .frame(width: 14, height: 14)
+                            .frame(width: 20, height: 18)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(hint ?? "")
+                    } else {
+                        Circle()
+                            .fill(accent.opacity(0.65))
+                            .frame(width: 5, height: 5)
+                            .frame(width: 14, height: 18)
+                            .padding(.top, 1)
+                    }
+
+                    if isPinned {
+                        Button { pins.toggle(pinKey) } label: {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(Theme.amber)
+                                .frame(width: 14, height: 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(L.s("取消置顶", "Unpin"))
+                    }
+
+                    RichEntityText(
+                        text: item.rawTitle,
+                        fontSize: 13,
+                        weight: isPinned ? .medium : .regular,
+                        color: item.isDone ? Theme.dim : Theme.text,
+                        strikethrough: item.isDone,
+                        strikethroughColor: Theme.dim,
+                        lineLimit: isTitleExpanded ? nil : 2
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 1)
+                    .overlay(TitleHitArea(
+                        text: item.title,
+                        onClick: { store.beginEdit(item, spec: spec) },
+                        onDragStart: { store.titleDragActive = true; store.beginDrag(item) },
+                        onDragEnd: { store.clearDrag() }
+                    ))
+
+                    if item.childLineCount > 0 {
+                        ChildLinesDisclosureBadge(
+                            count: item.childLineCount,
+                            expanded: childrenExpanded
+                        ) {
+                            fold.toggleChildren(expandedKey)
+                        }
+                        .padding(.top, 2)
+                    } else if isLongSingleText {
+                        LongTextDisclosureBadge(expanded: fold.isLongTextExpanded(expandedKey)) {
+                            fold.toggleLongText(expandedKey)
+                        }
+                        .padding(.top, 2)
+                    }
+
+                    if hover {
+                        Button(action: onOpenSource) {
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(accent.opacity(0.85))
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(L.s("打开绑定文件", "Open bound file"))
+                    }
+                }
+
+                if childrenExpanded {
+                    OutlineTreeView(
+                        taskKey: expandedKey,
+                        rawChildLines: item.childLines,
+                        fold: fold,
+                        model: model,
+                        contextFilePath: item.filePath,
+                        allowWikiLinks: model.diarySource.isObsidian,
+                        leadingPadding: showDoneToggle ? 28 : 22,
+                        onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
+                    )
+                }
+
+                if let count = pendingDeleteChildCount {
+                    ChildDeleteConfirmBar(
+                        childCount: count,
+                        onCancel: { pendingDeleteChildCount = nil },
+                        onConfirm: {
+                            pendingDeleteChildCount = nil
+                            store.delete(item, spec: spec)
+                        }
+                    )
+                }
+            }
+            .padding(.vertical, 5)
+            .padding(.horizontal, 7)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover ? Theme.hover : .clear))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+            .contextMenu {
+                Button(isPinned ? L.s("取消置顶", "Unpin") : L.s("置顶", "Pin")) {
+                    pins.toggle(pinKey)
+                }
+                Button(L.s("编辑", "Edit")) {
+                    store.beginEdit(item, spec: spec)
+                }
+                Divider()
+                Button(L.s("转为今日 TODO", "Move to Today's TODO")) {
+                    model.convertIdeaToDiary(rawOutline: item.fullOutlineText, keyword: "TODO")
+                }
+                Button(L.s("转为今日 DOING", "Move to Today's DOING")) {
+                    model.convertIdeaToDiary(rawOutline: item.fullOutlineText, keyword: "DOING")
+                }
+                if model.diarySource.isObsidian {
+                    Button(L.s("生成独立选题页…", "Promote to Topic Note…")) {
+                        model.promoteIdeaToTopicNote(title: item.rawTitle, childLines: item.childLines)
+                    }
+                }
+                Menu(L.s("设定时提醒（发到提醒事项）", "Remind via Apple Reminders")) {
+                    ReminderSendMenuItems(
+                        onSend: { dueDate in
+                            model.sendImportantToReminders(title: item.title, priority: nil, dueDate: dueDate)
+                        },
+                        onCustomTime: { showingAlarmPopover = true }
+                    )
+                }
+                Divider()
+                menu()
+                Divider()
+                Button(L.s("删除", "Delete"), role: .destructive) {
+                    if item.childLineCount > 0 {
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            pendingDeleteChildCount = item.childLineCount
+                        }
+                    } else {
+                        store.delete(item, spec: spec)
+                    }
+                }
+            }
+            .popover(isPresented: $showingAlarmPopover, arrowEdge: .bottom) {
+                ReminderSchedulePopover(
+                    model: model,
+                    initialDate: nil,
+                    onSelect: { dueDate in
+                        model.sendImportantToReminders(title: item.title, priority: nil, dueDate: dueDate)
+                    },
+                    onDismiss: { showingAlarmPopover = false }
+                )
+            }
+        }
+    }
+}

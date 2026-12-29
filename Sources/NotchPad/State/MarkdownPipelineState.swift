@@ -82,6 +82,35 @@ final class MarkdownPipelineState: ObservableObject {
         }
     }
 
+    func appendOutline(
+        _ rawText: String,
+        filePath: String,
+        spec: TabSpec,
+        stageIndex: Int = 0,
+        completion: ((Result<Int, MarkdownPipelineError>) -> Void)? = nil
+    ) {
+        let cleaned = rawText.replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        writeNotice = nil
+        let stages = spec.pipelineStages
+        let doneTitle = spec.resolvedDoneTitle
+        Task {
+            switch await backend.appendOutline(filePath: filePath, rawText: rawText, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle) {
+            case .success(let payload):
+                withAnimation(.snappy) {
+                    itemsByFile[filePath] = payload.items
+                    stateByFile[filePath] = .ready
+                }
+                lastLoad[filePath] = Date()
+                completion?(.success(payload.addedCount))
+            case .failure(let err):
+                writeNotice = err.localizedMessage
+                refresh(filePath: filePath, spec: spec, force: true)
+                completion?(.failure(err))
+            }
+        }
+    }
+
     func advance(_ item: MarkdownPipelineItem, spec: TabSpec) {
         let count = spec.pipelineStages.count
         if item.isDone {

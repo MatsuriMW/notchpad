@@ -16,10 +16,20 @@ final class DemoTodos: TodoBackend {
                 let priority: TaskPriority? = ((list == "待办" || list == "To Do") && !done)
                     ? (idx == 0 ? .a : (idx == 1 ? .c : nil))
                     : nil
+                let dueDate: Date? = {
+                    guard !done else { return nil }
+                    if (list == "Urgent, Not Important" || list == "紧急不重要") && idx == 0 {
+                        return now.addingTimeInterval(45 * 60)
+                    }
+                    if (list == "To Do" || list == "待办") && idx == 0 {
+                        return now.addingTimeInterval(-25 * 60)
+                    }
+                    return nil
+                }()
                 return TodoItem(id: UUID().uuidString, title: title, done: done,
                                 created: now.addingTimeInterval(-minutesAgo * 60),
                                 completed: done ? now.addingTimeInterval(-minutesAgo * 20) : nil,
-                                list: list, priority: priority)
+                                list: list, priority: priority, dueDate: dueDate, hasAlarm: dueDate != nil)
             }
         }
     }
@@ -32,9 +42,9 @@ final class DemoTodos: TodoBackend {
         return includeDone ? all : all.filter { !$0.done }
     }
 
-    func add(_ title: String, list: String, priority: TaskPriority? = nil, completed: Bool = false) async -> TodoItem? {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil, dueDate: Date? = nil, completed: Bool = false) async -> TodoItem? {
         let now = Date()
-        let item = TodoItem(id: UUID().uuidString, title: title, done: completed, created: now, completed: completed ? now : nil, list: list, priority: priority)
+        let item = TodoItem(id: UUID().uuidString, title: title, done: completed, created: now, completed: completed ? now : nil, list: list, priority: priority, dueDate: dueDate, hasAlarm: dueDate != nil)
         data[list, default: []].insert(item, at: 0)
         return item
     }
@@ -51,6 +61,15 @@ final class DemoTodos: TodoBackend {
         for key in data.keys {
             if let i = data[key]?.firstIndex(where: { $0.id == id }) {
                 data[key]?[i].priority = priority
+            }
+        }
+    }
+
+    func setDueDate(id: String, _ dueDate: Date?) async {
+        for key in data.keys {
+            if let i = data[key]?.firstIndex(where: { $0.id == id }) {
+                data[key]?[i].dueDate = dueDate
+                data[key]?[i].hasAlarm = dueDate != nil
             }
         }
     }

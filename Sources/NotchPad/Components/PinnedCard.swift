@@ -9,6 +9,7 @@ struct PinnedCard: View {
     let spec: PinnedSpec
     let state: PinnedState?
     var query: SearchQuery = SearchQuery("")
+    @State private var headerHover = false
 
     private let columns = [
         GridItem(.flexible(), spacing: 16, alignment: .leading),
@@ -34,11 +35,11 @@ struct PinnedCard: View {
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(Theme.faint)
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(headerHover ? Theme.dim : Theme.faint)
                                 .rotationEffect(.degrees(collapsed ? 0 : 90))
                                 .animation(.easeOut(duration: 0.14), value: collapsed)
-                                .frame(width: 9)
+                                .frame(width: 10)
                             Text(spec.title ?? spec.heading)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Theme.text)
@@ -49,9 +50,13 @@ struct PinnedCard: View {
                                     .foregroundStyle(Theme.faint)
                             }
                         }
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(headerHover ? Theme.hover : .clear))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .onHover { headerHover = $0 }
                     .help(collapsed ? L.s("展开置顶目标", "Expand pinned goals") : L.s("折叠置顶目标", "Collapse pinned goals"))
 
                     if let list = state?.list, let label = list.monthLabel {

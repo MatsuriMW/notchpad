@@ -148,4 +148,21 @@ final class OutlineEditorEngineTests: XCTestCase {
         XCTAssertEqual(display[2].depth, 0)
         XCTAssertEqual(display[2].text, "另一个一级子项")
     }
+
+    func testIsLongSingleBlockCountsWeightedWidthNewlinesAndWikiLinks() {
+        XCTAssertFalse(OutlineMarkdownFormatter.isLongSingleBlock(""))
+        XCTAssertFalse(OutlineMarkdownFormatter.isLongSingleBlock("短任务标题"))
+        XCTAssertTrue(OutlineMarkdownFormatter.isLongSingleBlock("第一行\n第二行"))
+
+        let longCJK = String(repeating: "汉", count: 44) // 44 * 2 = 88 >= 86
+        XCTAssertTrue(OutlineMarkdownFormatter.isLongSingleBlock(longCJK))
+
+        // Long WikiLink target hidden behind short alias should measure display text width
+        let aliased = "检查 [[a-very-long-internal-note-name-that-would-otherwise-exceed-threshold-easily|短别名]] 完成"
+        XCTAssertFalse(OutlineMarkdownFormatter.isLongSingleBlock(aliased))
+
+        // Long Markdown link URL hidden behind short label should measure visible label width
+        let mdLink = "对照 [HIG 排版指南](https://developer.apple.com/design/human-interface-guidelines/typography) 调整 Theme.swift:18 与 SPEC.md"
+        XCTAssertFalse(OutlineMarkdownFormatter.isLongSingleBlock(mdLink))
+    }
 }

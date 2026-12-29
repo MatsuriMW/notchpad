@@ -30,6 +30,7 @@ struct UnifiedTodoRow: View {
     @State private var progressHandleHover = false
     @State private var progressHandleDragging = false
     @State private var pendingDeleteChildCount: Int?
+    @State private var showingAlarmPopover = false
 
     private var isEditingObsidian: Bool {
         if case .obsidian(let task) = entry {
@@ -86,6 +87,17 @@ struct UnifiedTodoRow: View {
         entry.obsidianTask?.childLineCount ?? 0
     }
 
+    private var isLongSingleText: Bool {
+        childLineCount == 0 && OutlineMarkdownFormatter.isLongSingleBlock(entry.richTitle)
+    }
+
+    private var isTitleExpanded: Bool {
+        if childLineCount > 0 {
+            return fold.isChildrenExpanded(entry.pinKey)
+        }
+        return isLongSingleText && fold.isLongTextExpanded(entry.pinKey)
+    }
+
     private var entitySourceText: String {
         guard let task = entry.obsidianTask, !task.childLines.isEmpty else {
             return entry.richTitle
@@ -113,6 +125,13 @@ struct UnifiedTodoRow: View {
                     },
                     onTogglePin: onTogglePin,
                     onSetPriority: onSetPriority,
+                    onSendToReminders: { dueDate in
+                        model.sendImportantToReminders(
+                            title: task.title,
+                            priority: task.priority,
+                            dueDate: dueDate
+                        )
+                    },
                     onOpenSource: onOpenSource,
                     onOpenWikiLink: task.origin == .obsidian ? onOpenWikiLink : nil,
                     contextFilePath: task.origin == .obsidian ? task.filePath : nil
@@ -132,7 +151,10 @@ struct UnifiedTodoRow: View {
                     onCancel: { reminders.endEdit(save: false) },
                     onDelete: { _ in onDelete(false, nil) },
                     onTogglePin: onTogglePin,
-                    onSetPriority: onSetPriority
+                    onSetPriority: onSetPriority,
+                    dueDate: item.dueDate,
+                    onSetDueDate: { date in reminders.setDueDate(item, to: date) },
+                    onOpenWikiLink: model.diarySource.isObsidian ? onOpenWikiLink : nil
                 )
             } else {
                 let childLines = entry.obsidianTask?.childLines ?? []
@@ -178,6 +200,29 @@ struct UnifiedTodoRow: View {
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
                 .contextMenu { contextMenuItems }
+                .popover(isPresented: $showingAlarmPopover, arrowEdge: .bottom) {
+                    if case .obsidian(let task) = entry {
+                        ReminderSchedulePopover(
+                            model: model,
+                            initialDate: nil,
+                            onSelect: { date in
+                                model.sendImportantToReminders(
+                                    title: task.title,
+                                    priority: task.priority,
+                                    dueDate: date
+                                )
+                            },
+                            onDismiss: { showingAlarmPopover = false }
+                        )
+                    } else if case .reminder(let item) = entry {
+                        ReminderSchedulePopover(
+                            model: model,
+                            initialDate: item.dueDate,
+                            onSelect: { date in reminders.setDueDate(item, to: date) },
+                            onDismiss: { showingAlarmPopover = false }
+                        )
+                    }
+                }
             }
         }
     }
@@ -251,7 +296,7 @@ struct UnifiedTodoRow: View {
                 fontSize: 13,
                 weight: isPinned ? .medium : .regular,
                 color: Theme.text,
-                lineLimit: 2
+                lineLimit: isTitleExpanded ? nil : 2
             )
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 1)
@@ -285,12 +330,24 @@ struct UnifiedTodoRow: View {
             )
             .padding(.top, 1.5)
 
+            if case .reminder(let item) = entry, let dueDate = item.dueDate {
+                ReminderDueBadge(dueDate: dueDate) { next in
+                    reminders.setDueDate(item, to: next)
+                }
+                .padding(.top, 2)
+            }
+
             if childLineCount > 0 {
                 ChildLinesDisclosureBadge(
                     count: childLineCount,
                     expanded: fold.isChildrenExpanded(entry.pinKey)
                 ) {
                     fold.toggleChildren(entry.pinKey)
+                }
+                .padding(.top, 2)
+            } else if isLongSingleText {
+                LongTextDisclosureBadge(expanded: fold.isLongTextExpanded(entry.pinKey)) {
+                    fold.toggleLongText(entry.pinKey)
                 }
                 .padding(.top, 2)
             }
@@ -356,6 +413,30 @@ struct UnifiedTodoRow: View {
                 Button(L.s("标记 DONE（已完成）", "Mark as DONE")) { onToggleDone() }
             }
         }
+        if case .obsidian(let task) = entry {
+            Menu(L.s("设定时提醒（发到提醒事项）", "Remind via Apple Reminders")) {
+                ReminderSendMenuItems(
+                    onSend: { dueDate in
+                        model.sendImportantToReminders(
+                            title: task.title,
+                            priority: task.priority,
+                            dueDate: dueDate
+                        )
+                    },
+                    onCustomTime: { showingAlarmPopover = true }
+                )
+            }
+        } else if case .reminder(let item) = entry {
+            Menu(L.s("提醒时间", "Reminder Time")) {
+                ReminderRescheduleMenuItems(hasDueDate: item.dueDate != nil) { dueDate in
+                    reminders.setDueDate(item, to: dueDate)
+                }
+                Divider()
+                Button(L.s("自定义时间…", "Custom time…")) {
+                    showingAlarmPopover = true
+                }
+            }
+        }
         Button(L.s("编辑", "Edit"), action: onBeginEdit)
         if let onMoveToTomorrow {
             Button(entry.obsidianTask?.origin.moveToTomorrowMenuLabel ?? DiaryTaskOrigin.obsidian.moveToTomorrowMenuLabel, action: onMoveToTomorrow)
@@ -367,7 +448,7 @@ struct UnifiedTodoRow: View {
             for: entitySourceText,
             model: model,
             contextFilePath: isAppleNotesEntry ? nil : entry.obsidianTask?.filePath,
-            allowWikiLinks: entryIsObsidian && !isAppleNotesEntry,
+            allowWikiLinks: !isAppleNotesEntry && model.diarySource.isObsidian,
             onOpenWikiLink: onOpenWikiLink
         )
         Divider()
