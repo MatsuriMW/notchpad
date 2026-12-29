@@ -10,7 +10,8 @@ extension AppModel {
         configSnapshots = ConfigPresetStore.listSnapshots()
     }
 
-    func applyBuiltInPreset(_ preset: BuiltInScenePreset) {
+    @discardableResult
+    func applyBuiltInPreset(_ preset: BuiltInScenePreset) -> Bool {
         let template = ConfigStore.preset(preset.rawValue).config
         let merged = ConfigPresetEngine.mergeBuiltInPreset(template: template, into: config)
         let reason = L.s("切换至「\(preset.title)」前", "Before switching to \(preset.title)")
@@ -20,13 +21,14 @@ extension AppModel {
         }
         guard persistConfigUpdate(merged, preserveRawTabIndex: nil) else {
             refreshPresetLibrary()
-            return
+            return false
         }
         if let snapshotWarning { setConfigNotice(snapshotWarning) }
         refreshPresetLibrary()
         CaptureToastHUD.shared.show(
             L.s("已切换为「\(preset.title)」（个人设置已保留）", "Switched to \(preset.title) (personal settings preserved)")
         )
+        return true
     }
 
     @discardableResult
@@ -63,17 +65,19 @@ extension AppModel {
         }
     }
 
-    func applyUserPreset(_ preset: UserPreset) {
+    @discardableResult
+    func applyUserPreset(_ preset: UserPreset) -> Bool {
         let next = ConfigPresetEngine.applyUserPreset(preset, onto: config)
         let reason = L.s("应用「\(preset.name)」前", "Before applying “\(preset.name)”")
         let snapshotWarning = recordSnapshotIfPersisted(reason: reason)
         guard persistConfigUpdate(next, preserveRawTabIndex: nil) else {
             refreshPresetLibrary()
-            return
+            return false
         }
         if let snapshotWarning { setConfigNotice(snapshotWarning) }
         refreshPresetLibrary()
         CaptureToastHUD.shared.show(L.s("已应用预设「\(preset.name)」", "Applied preset “\(preset.name)”"))
+        return true
     }
 
     func deleteUserPreset(_ preset: UserPreset) {
@@ -89,7 +93,8 @@ extension AppModel {
         }
     }
 
-    func restoreConfigSnapshot(_ snapshot: ConfigSnapshot) {
+    @discardableResult
+    func restoreConfigSnapshot(_ snapshot: ConfigSnapshot) -> Bool {
         let restored = ConfigPresetStore.restoreSnapshot(snapshot)
         var snapshotWarning: String?
         if config != restored {
@@ -97,11 +102,12 @@ extension AppModel {
         }
         guard persistConfigUpdate(restored, preserveRawTabIndex: nil) else {
             refreshPresetLibrary()
-            return
+            return false
         }
         if let snapshotWarning { setConfigNotice(snapshotWarning) }
         refreshPresetLibrary()
         CaptureToastHUD.shared.show(L.s("已恢复配置快照", "Config snapshot restored"))
+        return true
     }
 
     private func recordSnapshotIfPersisted(reason: String) -> String? {

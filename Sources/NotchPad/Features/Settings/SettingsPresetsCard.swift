@@ -74,8 +74,9 @@ struct SettingsPresetsCard: View {
                         .background(Capsule().fill(Theme.cyan.opacity(0.14)))
                 } else {
                     Button {
-                        model.applyBuiltInPreset(preset)
-                        feedback.show(L.s("已切换为「\(preset.title)」", "Switched to \(preset.title)"), color: Theme.cyan)
+                        if model.applyBuiltInPreset(preset) {
+                            feedback.show(L.s("已切换为「\(preset.title)」", "Switched to \(preset.title)"), color: Theme.cyan)
+                        }
                     } label: {
                         Text(L.s("应用", "Apply"))
                             .font(.system(size: 9.5, weight: .medium))
@@ -214,8 +215,9 @@ struct SettingsPresetsCard: View {
             Spacer(minLength: 4)
 
             Button {
-                model.applyUserPreset(preset)
-                feedback.show(L.s("已应用「\(preset.name)」", "Applied “\(preset.name)”"), color: Theme.green)
+                if model.applyUserPreset(preset) {
+                    feedback.show(L.s("已应用「\(preset.name)」", "Applied “\(preset.name)”"), color: Theme.green)
+                }
             } label: {
                 Text(L.s("应用", "Apply"))
                     .font(.system(size: 10, weight: .medium))
@@ -323,8 +325,9 @@ struct SettingsPresetsCard: View {
             Spacer(minLength: 4)
 
             Button {
-                model.restoreConfigSnapshot(snap)
-                feedback.show(L.s("已恢复快照", "Snapshot restored"), color: Theme.amber)
+                if model.restoreConfigSnapshot(snap) {
+                    feedback.show(L.s("已恢复快照", "Snapshot restored"), color: Theme.amber)
+                }
             } label: {
                 Text(L.s("恢复", "Restore"))
                     .font(.system(size: 10, weight: .semibold))
