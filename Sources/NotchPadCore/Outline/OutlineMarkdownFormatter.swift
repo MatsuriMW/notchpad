@@ -22,6 +22,7 @@ public struct OutlineChildDisplayLine: Identifiable, Equatable, Sendable {
 public enum OutlineMarkdownFormatter {
     private static let bulletRegex = try! NSRegularExpression(pattern: #"^([-*+]|\d+[.)])[ \t]+"#)
     private static let unorderedBulletRegex = try! NSRegularExpression(pattern: #"^[-*+][ \t]+"#)
+    private static let bareUnorderedBulletRegex = try! NSRegularExpression(pattern: #"^[-*+][ \t]*$"#)
     private static let checkboxRegex = try! NSRegularExpression(pattern: #"^\[([ xX])\](?=[ \t]|$)"#)
     private static let priorityRegex = try! NSRegularExpression(pattern: #"^\[#([ABCabc])\](?=[ \t]|$)"#)
     private static let keywordRegex = try! NSRegularExpression(pattern: #"^([A-Za-z][A-Za-z0-9_-]*)(?=[ \t]|$)"#)
@@ -53,6 +54,7 @@ public enum OutlineMarkdownFormatter {
         for (idx, line) in normalizedLines.enumerated() {
             let leading = String(line.prefix(while: { $0 == " " || $0 == "\t" }))
             let trimmed = String(line.dropFirst(leading.count))
+            if matches(bareUnorderedBulletRegex, in: trimmed) { continue }
             let isChild = idx > 0 && !leading.isEmpty
 
             if isChild {
@@ -108,6 +110,15 @@ public enum OutlineMarkdownFormatter {
         return out
     }
 
+    /// Returns `true` when editor text has at least one non-empty line beyond bare unordered bullet placeholders.
+    public static func hasMeaningfulContent(_ rawText: String) -> Bool {
+        let collapsed = OutlineEditorEngine.collapseSoftBreaks(rawText)
+        return collapsed.components(separatedBy: "\n").contains { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            return !trimmed.isEmpty && !matches(bareUnorderedBulletRegex, in: trimmed)
+        }
+    }
+
     /// Collapses soft breaks and joins multiple non-empty lines with ` / ` for Apple Reminders.
     public static func normalizeSingleLineSubmission(_ rawText: String) -> String {
         let collapsed = OutlineEditorEngine.collapseSoftBreaks(rawText)
@@ -115,6 +126,7 @@ public enum OutlineMarkdownFormatter {
             .components(separatedBy: "\n")
             .map { line -> String in
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if matches(bareUnorderedBulletRegex, in: trimmed) { return "" }
                 return stripFirstMatch(unorderedBulletRegex, in: trimmed) ?? trimmed
             }
             .filter { !$0.isEmpty }

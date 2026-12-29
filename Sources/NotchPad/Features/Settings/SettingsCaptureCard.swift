@@ -25,9 +25,11 @@ struct SettingsCaptureCard: View {
                     HStack(spacing: 12) {
                         if isObsidian {
                             shortcutLegend(key: "⌘⏎", label: L.s("记入日记", "Save to diary"), color: Theme.cyan)
+                            shortcutLegend(key: "⇧⏎", label: L.s("无序子块", "Child bullet"), color: Theme.dim)
                             shortcutLegend(key: "⏎ / ⇥", label: L.s("换行 · 缩进", "Newline · Indent"), color: Theme.dim)
                         } else {
                             shortcutLegend(key: "⌘⏎", label: L.s("记入备忘录", "Save to Notes"), color: Theme.green)
+                            shortcutLegend(key: "⇧⏎", label: L.s("无序子块", "Child bullet"), color: Theme.dim)
                             shortcutLegend(key: "⏎ / ⇥", label: L.s("换行 · 缩进", "Newline · Indent"), color: Theme.dim)
                         }
                     }

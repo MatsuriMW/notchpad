@@ -43,18 +43,31 @@ struct DoneTabView: View {
                 placeholder: resolvedPlaceholder(hasObsidian: hasObsidian),
                 dotColor: Theme.taskDone,
                 showPriority: false,
+                shiftReturnIndentsChild: true,
                 primaryPillLabel: hasObsidian ? L.s("⏎ DONE 日记", "⏎ Diary DONE") : L.s("⏎ 备忘录 DONE", "⏎ Note DONE"),
                 primaryPillColor: Theme.taskDone,
                 primaryMenuLabel: hasObsidian ? L.s("记入今日日记 DONE", "Log DONE to Today's Diary") : L.s("记入今日备忘录 DONE", "Log DONE to Today's Note"),
                 secondaryMenuLabel: targetReminderList != nil ? L.s("补记到 Apple 提醒事项", "Log to Apple Reminders") : nil,
                 onPrimarySubmit: { text, _, showFeedback, restoreDraft in
                     let msg = hasObsidian ? L.s("已记入今日日记 DONE", "Saved as DONE in diary") : L.s("已记入今日备忘录 DONE", "Saved as DONE in note")
-                    obsidian.append(text, priority: nil, source: model.diarySource, keyword: "DONE", onSuccess: {
-                        showFeedback(msg, Theme.taskDone)
-                    }, onFailure: { err in
-                        restoreDraft()
-                        showFeedback(err, Theme.pink)
-                    })
+                    if text.contains("\n") {
+                        obsidian.appendOutline(text, priority: nil, targetDay: .today, source: model.diarySource, keyword: "DONE") { result in
+                            switch result {
+                            case .success:
+                                showFeedback(msg, Theme.taskDone)
+                            case .failure(let err):
+                                restoreDraft()
+                                showFeedback(err.message, Theme.pink)
+                            }
+                        }
+                    } else {
+                        obsidian.append(text, priority: nil, source: model.diarySource, keyword: "DONE", onSuccess: {
+                            showFeedback(msg, Theme.taskDone)
+                        }, onFailure: { err in
+                            restoreDraft()
+                            showFeedback(err, Theme.pink)
+                        })
+                    }
                 },
                 onSecondarySubmit: targetReminderList != nil ? { text, _, dueDate, showFeedback, restoreDraft in
                     guard let list = targetReminderList else {

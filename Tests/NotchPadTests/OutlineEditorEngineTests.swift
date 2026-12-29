@@ -165,4 +165,116 @@ final class OutlineEditorEngineTests: XCTestCase {
         let mdLink = "对照 [HIG 排版指南](https://developer.apple.com/design/human-interface-guidelines/typography) 调整 Theme.swift:18 与 SPEC.md"
         XCTAssertFalse(OutlineMarkdownFormatter.isLongSingleBlock(mdLink))
     }
+
+    func testShiftReturnBulletWorkflowAndSiblingContinuation() {
+        // Empty document first line seeds "- "
+        let seed = OutlineEditorEngine.shiftReturnBulletEdit(in: "", selection: NSRange(location: 0, length: 0))
+        XCTAssertEqual(seed?.replacement, "- ")
+        XCTAssertEqual(seed?.newSelection, NSRange(location: 2, length: 0))
+
+        // Top-level plain line starts an indented unordered child bullet
+        let top = "准备发版 v1.16"
+        let childEdit = OutlineEditorEngine.shiftReturnBulletEdit(
+            in: top,
+            selection: NSRange(location: (top as NSString).length, length: 0),
+            indentChildFromTopLevel: true
+        )
+        XCTAssertEqual(childEdit?.replacement, "\n\t- ")
+        let withChild = (top as NSString).replacingCharacters(in: childEdit!.replaceRange, with: childEdit!.replacement)
+        XCTAssertEqual(withChild, "准备发版 v1.16\n\t- ")
+
+        // Single-line mode with indentChildFromTopLevel=false starts flat "- "
+        let flatEdit = OutlineEditorEngine.shiftReturnBulletEdit(
+            in: top,
+            selection: NSRange(location: (top as NSString).length, length: 0),
+            indentChildFromTopLevel: false
+        )
+        XCTAssertEqual(flatEdit?.replacement, "\n- ")
+
+        // Inside an existing child bullet, Shift+Return continues a sibling bullet at the same level
+        let childLine = "准备发版 v1.16\n\t- 子项一"
+        let sibEdit = OutlineEditorEngine.shiftReturnBulletEdit(
+            in: childLine,
+            selection: NSRange(location: (childLine as NSString).length, length: 0),
+            indentChildFromTopLevel: true
+        )
+        XCTAssertEqual(sibEdit?.replacement, "\n\t- ")
+
+        // Splitting in the middle of a bullet preserves both sides
+        let midLine = "\t- hello world"
+        let midEdit = OutlineEditorEngine.shiftReturnBulletEdit(in: midLine, selection: NSRange(location: 8, length: 0))
+        let midResult = (midLine as NSString).replacingCharacters(in: midEdit!.replaceRange, with: midEdit!.replacement)
+        XCTAssertEqual(midResult, "\t- hello\n\t-  world")
+
+        // Empty bullet outdents one level or exits list
+        let nestedEmpty = "parent\n\t\t- "
+        let outEdit = OutlineEditorEngine.shiftReturnBulletEdit(
+            in: nestedEmpty,
+            selection: NSRange(location: (nestedEmpty as NSString).length, length: 0)
+        )
+        XCTAssertEqual((nestedEmpty as NSString).replacingCharacters(in: outEdit!.replaceRange, with: outEdit!.replacement), "parent\n\t- ")
+
+        let levelOneEmpty = "parent\n\t- "
+        let exitEdit = OutlineEditorEngine.shiftReturnBulletEdit(
+            in: levelOneEmpty,
+            selection: NSRange(location: (levelOneEmpty as NSString).length, length: 0)
+        )
+        XCTAssertEqual((levelOneEmpty as NSString).replacingCharacters(in: exitEdit!.replaceRange, with: exitEdit!.replacement), "parent\n")
+    }
+
+    func testReturnTabAndBackspaceOnBulletLines() {
+        // Plain Return on non-empty bullet continues sibling bullet
+        let bullet = "\t- 子项一"
+        let ret = OutlineEditorEngine.outlineReturnEdit(in: bullet, selection: NSRange(location: (bullet as NSString).length, length: 0))
+        XCTAssertEqual(ret?.replacement, "\n\t- ")
+
+        // Plain Return on empty nested bullet outdents; level-1 exits
+        let emptyNested = "\t\t- "
+        let retOut = OutlineEditorEngine.outlineReturnEdit(in: emptyNested, selection: NSRange(location: (emptyNested as NSString).length, length: 0))
+        XCTAssertEqual((emptyNested as NSString).replacingCharacters(in: retOut!.replaceRange, with: retOut!.replacement), "\t- ")
+
+        let emptyL1 = "\t- "
+        let retExit = OutlineEditorEngine.outlineReturnEdit(in: emptyL1, selection: NSRange(location: (emptyL1 as NSString).length, length: 0))
+        XCTAssertEqual((emptyL1 as NSString).replacingCharacters(in: retExit!.replaceRange, with: retExit!.replacement), "")
+
+        // Tab with single caret on a bullet line indents the whole line instead of inserting literal tab after "- "
+        let tabBullet = "\t- 子项"
+        let tabEdit = OutlineEditorEngine.indentLinesEdit(in: tabBullet, selection: NSRange(location: (tabBullet as NSString).length, length: 0), outdent: false)
+        XCTAssertEqual((tabBullet as NSString).replacingCharacters(in: tabEdit!.replaceRange, with: tabEdit!.replacement), "\t\t- 子项")
+        XCTAssertTrue(OutlineEditorEngine.isUnorderedBulletLine(in: tabBullet, at: 3))
+        XCTAssertFalse(OutlineEditorEngine.isUnorderedBulletLine(in: "plain text", at: 3))
+
+        // Backspace at end of empty bullet prefix outdents or clears
+        let bsNested = "\t\t- "
+        let bs1 = OutlineEditorEngine.bulletBackspaceEdit(in: bsNested, selection: NSRange(location: (bsNested as NSString).length, length: 0))
+        XCTAssertEqual((bsNested as NSString).replacingCharacters(in: bs1!.replaceRange, with: bs1!.replacement), "\t- ")
+
+        let bsL1 = "\t- "
+        let bs2 = OutlineEditorEngine.bulletBackspaceEdit(in: bsL1, selection: NSRange(location: (bsL1 as NSString).length, length: 0))
+        XCTAssertEqual((bsL1 as NSString).replacingCharacters(in: bs2!.replaceRange, with: bs2!.replacement), "")
+
+        let bsTop = "- "
+        let bs3 = OutlineEditorEngine.bulletBackspaceEdit(in: bsTop, selection: NSRange(location: 2, length: 0))
+        XCTAssertEqual((bsTop as NSString).replacingCharacters(in: bs3!.replaceRange, with: bs3!.replacement), "")
+
+        // Backspace right after "- " on a non-empty line strips only the marker
+        let bsWithText = "\t- foo"
+        let bs4 = OutlineEditorEngine.bulletBackspaceEdit(in: bsWithText, selection: NSRange(location: 3, length: 0))
+        XCTAssertEqual((bsWithText as NSString).replacingCharacters(in: bs4!.replaceRange, with: bs4!.replacement), "\tfoo")
+        XCTAssertEqual(bs4?.newSelection, NSRange(location: 1, length: 0))
+    }
+
+    func testFormatterSkipsBareUnorderedBulletPlaceholders() {
+        let raw = "主任务\n\t- 子项一\n\t- \n\t*\n-"
+        XCTAssertEqual(
+            OutlineMarkdownFormatter.formatOutlineLines(raw, defaultKeyword: "TODO"),
+            ["- TODO 主任务", "\t- 子项一"]
+        )
+        XCTAssertEqual(
+            OutlineMarkdownFormatter.normalizeSingleLineSubmission("买牛奶\n- \n\t- 取快递\n*"),
+            "买牛奶 / 取快递"
+        )
+        XCTAssertFalse(OutlineMarkdownFormatter.hasMeaningfulContent("- \n\t*  \n+"))
+        XCTAssertTrue(OutlineMarkdownFormatter.hasMeaningfulContent("\t- 正文"))
+    }
 }

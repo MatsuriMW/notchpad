@@ -1015,6 +1015,8 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
             let edits: [TextSelectionEdit?] = [
                 OutlineEditorEngine.pairWrapEdit(in: text, selection: sel, insertedChar: rng.pick(insertChars)),
                 OutlineEditorEngine.softBreakDeleteEdit(in: text, selection: sel),
+                OutlineEditorEngine.bulletBackspaceEdit(in: text, selection: sel),
+                OutlineEditorEngine.shiftReturnBulletEdit(in: text, selection: sel, indentChildFromTopLevel: rng.nextBool()),
                 OutlineEditorEngine.outlineReturnEdit(in: text, selection: sel),
                 OutlineEditorEngine.indentLinesEdit(in: text, selection: sel, outdent: rng.nextBool()),
             ]

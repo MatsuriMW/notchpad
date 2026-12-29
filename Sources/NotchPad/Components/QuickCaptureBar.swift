@@ -12,6 +12,7 @@ struct QuickCaptureBar: View {
     var showPriority = true
     var outlineMode = false
     var allowShiftReturnNewline = true
+    var shiftReturnIndentsChild: Bool? = nil
     var targetDay: Binding<CaptureTargetDay>? = nil
     var enableReminderAlarmPicker = false
     var focusTick = 0
@@ -31,10 +32,7 @@ struct QuickCaptureBar: View {
     @StateObject private var feedback = CaptureFeedbackState()
 
     private var hasDraft: Bool {
-        !draft
-            .replacingOccurrences(of: "\u{200B}", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .isEmpty
+        OutlineMarkdownFormatter.hasMeaningfulContent(draft)
     }
 
     private var isTimedReminderArmed: Bool {
@@ -92,6 +90,7 @@ struct QuickCaptureBar: View {
                     placeholder: placeholder,
                     mode: .outline,
                     allowShiftReturnNewline: allowShiftReturnNewline,
+                    shiftReturnIndentsChild: shiftReturnIndentsChild ?? true,
                     focusTick: focusTick,
                     consumeAutoFocus: consumeAutoFocus,
                     primaryMenuTitle: resolvedPrimaryMenuLabel,
@@ -126,7 +125,7 @@ struct QuickCaptureBar: View {
                 if hasDraft, let label = activePillLabel {
                     targetPill(label: label, color: activePillColor, action: triggerPrimary)
                 } else {
-                    Text(L.s("⏎ 换行 · ⇥ 缩进", "⏎ New line · ⇥ Indent"))
+                    Text(L.s("⇧⏎ 子项 · ⏎ 换行 · ⇥ 缩进", "⇧⏎ Sub-item · ⏎ New line · ⇥ Indent"))
                         .font(.system(size: 9.5))
                         .foregroundStyle(Theme.faint.opacity(0.8))
                         .lineLimit(1)
@@ -152,6 +151,7 @@ struct QuickCaptureBar: View {
                 placeholder: placeholder,
                 mode: .singleLineReturnSubmit,
                 allowShiftReturnNewline: allowShiftReturnNewline,
+                shiftReturnIndentsChild: shiftReturnIndentsChild ?? false,
                 minHeight: 20,
                 maxHeight: 72,
                 focusTick: focusTick,
@@ -348,7 +348,7 @@ struct QuickCaptureBar: View {
             return
         }
         let raw = outlineMode ? draft : draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard OutlineMarkdownFormatter.hasMeaningfulContent(raw) else { return }
         let priority = showPriority ? draftPriority : nil
         draft = ""
         draftPriority = nil
@@ -366,7 +366,7 @@ struct QuickCaptureBar: View {
     private func triggerSecondary() {
         guard let onSecondarySubmit else { return }
         let raw = outlineMode ? draft : draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard OutlineMarkdownFormatter.hasMeaningfulContent(raw) else { return }
         let priority = showPriority ? draftPriority : nil
         let dueDate = draftDueDate
         draft = ""
