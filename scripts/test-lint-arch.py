@@ -460,19 +460,19 @@ class LintArchTests(unittest.TestCase):
                 self.assertTrue(bypassed["ok"])
                 self.assertTrue(bypassed["warnings"])
 
-            # Exact 1024 * 1024 boundary passes; +1 byte fails.
-            git("reset", "-q", "HEAD", "大图.png")
-            (root / "大图.png").unlink()
-            (root / "exact.bin").write_bytes(b"a" * (1024 * 1024))
-            git("add", "exact.bin")
-            exact_res = mod.validate_staged_files(root=root, allow_large=False)
-            self.assertTrue(exact_res["ok"], exact_res["errors"])
+                # Exact 1024 * 1024 boundary passes; +1 byte fails.
+                git("reset", "-q", "HEAD", "大图.png")
+                (root / "大图.png").unlink()
+                (root / "exact.bin").write_bytes(b"a" * (1024 * 1024))
+                git("add", "exact.bin")
+                exact_res = mod.validate_staged_files(root=root, allow_large=False)
+                self.assertTrue(exact_res["ok"], exact_res["errors"])
 
-            (root / "over.bin").write_bytes(b"a" * (1024 * 1024 + 1))
-            git("add", "over.bin")
-            over_res = mod.validate_staged_files(root=root, allow_large=False)
-            self.assertFalse(over_res["ok"])
-            self.assertTrue(any("over.bin" in err for err in over_res["errors"]))
+                (root / "over.bin").write_bytes(b"a" * (1024 * 1024 + 1))
+                git("add", "over.bin")
+                over_res = mod.validate_staged_files(root=root, allow_large=False)
+                self.assertFalse(over_res["ok"])
+                self.assertTrue(any("over.bin" in err for err in over_res["errors"]))
 
             # Raw status parsing covers rename/copy destination and skips delete/symlink/submodule.
             sha_a = "a" * 40
@@ -503,7 +503,7 @@ class LintArchTests(unittest.TestCase):
                     return subprocess.CompletedProcess(args=args, returncode=0, stdout="deadbeef missing\n", stderr="")
                 return orig_run(r, args, input_text=input_text)
 
-            with mock.patch.object(mod, "_git_run", side_effect=fake_git_run):
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(mod, "_git_run", side_effect=fake_git_run):
                 missing_res = mod.validate_staged_files(root=root, allow_large=False)
             self.assertFalse(missing_res["ok"])
             self.assertTrue(any("Unable to determine staged blob size" in err for err in missing_res["errors"]))
