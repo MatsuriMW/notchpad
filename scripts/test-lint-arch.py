@@ -460,19 +460,19 @@ class LintArchTests(unittest.TestCase):
                 self.assertTrue(bypassed["ok"])
                 self.assertTrue(bypassed["warnings"])
 
-            # Exact 1024 * 1024 boundary passes; +1 byte fails.
-            git("reset", "-q", "HEAD", "大图.png")
-            (root / "大图.png").unlink()
-            (root / "exact.bin").write_bytes(b"a" * (1024 * 1024))
-            git("add", "exact.bin")
-            exact_res = mod.validate_staged_files(root=root, allow_large=False)
-            self.assertTrue(exact_res["ok"], exact_res["errors"])
+                # Exact 1024 * 1024 boundary passes; +1 byte fails.
+                git("reset", "-q", "HEAD", "大图.png")
+                (root / "大图.png").unlink()
+                (root / "exact.bin").write_bytes(b"a" * (1024 * 1024))
+                git("add", "exact.bin")
+                exact_res = mod.validate_staged_files(root=root, allow_large=False)
+                self.assertTrue(exact_res["ok"], exact_res["errors"])
 
-            (root / "over.bin").write_bytes(b"a" * (1024 * 1024 + 1))
-            git("add", "over.bin")
-            over_res = mod.validate_staged_files(root=root, allow_large=False)
-            self.assertFalse(over_res["ok"])
-            self.assertTrue(any("over.bin" in err for err in over_res["errors"]))
+                (root / "over.bin").write_bytes(b"a" * (1024 * 1024 + 1))
+                git("add", "over.bin")
+                over_res = mod.validate_staged_files(root=root, allow_large=False)
+                self.assertFalse(over_res["ok"])
+                self.assertTrue(any("over.bin" in err for err in over_res["errors"]))
 
             # Raw status parsing covers rename/copy destination and skips delete/symlink/submodule.
             sha_a = "a" * 40
@@ -503,10 +503,73 @@ class LintArchTests(unittest.TestCase):
                     return subprocess.CompletedProcess(args=args, returncode=0, stdout="deadbeef missing\n", stderr="")
                 return orig_run(r, args, input_text=input_text)
 
-            with mock.patch.object(mod, "_git_run", side_effect=fake_git_run):
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(mod, "_git_run", side_effect=fake_git_run):
                 missing_res = mod.validate_staged_files(root=root, allow_large=False)
             self.assertFalse(missing_res["ok"])
             self.assertTrue(any("Unable to determine staged blob size" in err for err in missing_res["errors"]))
+
+    def test_generic_filename_ratchet(self) -> None:
+        repo_root = SCRIPT_DIR.parent
+        for rel_dir in lint_arch.SEMANTIC_DIR_HINTS:
+            self.assertTrue((repo_root / rel_dir).is_dir(), f"Missing hinted directory: {rel_dir}")
+        self.assertEqual(lint_arch.LEGACY_GENERIC_FILES, frozenset())
+
+        violations = lint_arch.check_generic_filename_ratchet(
+            repo_root,
+            [
+                "Sources/NotchPadCore/Utils.swift",
+                "Sources/NotchPad/State/Helpers.swift",
+                "Sources/NotchPad/Features/Manager.swift",
+                "Sources/NotchPad/State/Manager.swift",
+                "./Sources/NotchPad/State/Manager.swift",
+                "Sources/NotchPad//State/Manager.swift",
+                "Sources/NotchPad/Features/Calendar/Service.swift",
+                "Sources/NotchPad/Backends/AppleNotesDiaryStore.swift",
+                "Sources/NotchPadCore/Calendar/CalendarService.swift",
+            ],
+        )
+        hit_paths = [v.path for v in violations]
+        self.assertCountEqual(
+            hit_paths,
+            [
+                "Sources/NotchPadCore/Utils.swift",
+                "Sources/NotchPad/State/Helpers.swift",
+                "Sources/NotchPad/Features/Manager.swift",
+                "Sources/NotchPad/State/Manager.swift",
+            ],
+        )
+        for v in violations:
+            self.assertEqual(v.rule, "generic-filename-ratchet")
+            for rel_dir in lint_arch.SEMANTIC_DIR_HINTS:
+                self.assertIn(rel_dir, v.message)
+
+        bypass_only = lint_arch.check_generic_filename_ratchet(
+            repo_root,
+            [
+                "./Sources/NotchPad/State/Manager.swift",
+                "Sources/NotchPad//Features/Controller.swift",
+                "Sources/NotchPadCore\\./Service.swift",
+            ],
+        )
+        self.assertCountEqual(
+            [v.path for v in bypass_only],
+            [
+                "Sources/NotchPad/State/Manager.swift",
+                "Sources/NotchPad/Features/Controller.swift",
+                "Sources/NotchPadCore/Service.swift",
+            ],
+        )
+
+        stale = lint_arch.check_generic_filename_ratchet(
+            repo_root,
+            ["Sources/NotchPad/Features/Calendar/Service.swift"],
+            legacy_set=frozenset({
+                "Sources/NotchPadCore/GhostUtils.swift",
+                "Sources/NotchPad/Features/Calendar/Service.swift",
+            }),
+        )
+        self.assertEqual(len(stale), 2)
+        self.assertTrue(all("stale LEGACY_GENERIC_FILES" in v.message for v in stale))
 
 
 if __name__ == "__main__":

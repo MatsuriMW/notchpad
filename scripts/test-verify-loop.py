@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT_PATH = Path(__file__).resolve().parent / "verify-loop.py"
 SPEC = importlib.util.spec_from_file_location("verify_loop", SCRIPT_PATH)
@@ -244,13 +245,15 @@ class VerifyLoopTests(unittest.TestCase):
         self.assertEqual(loop_full_scripts, verify_sh_scripts)
 
     def test_collect_git_changes_unions_branch_diff_and_worktree(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True):
             repo = Path(tmp)
 
             def git(*args: str) -> None:
                 res = subprocess.run(
                     ["git", *args],
                     cwd=repo,
+                    env=env,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
