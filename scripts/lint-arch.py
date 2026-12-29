@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Static architecture linter for NotchPad (17 rules).
+"""Static architecture linter for NotchPad (18 rules).
 
 Enforces layer boundaries, dual build-mode compatibility, safe subprocess/EventKit
 ownership (including Tests/), theme color toning, visibleTabs & diarySource discipline,
-no-swiftui-popover boundary, reasoned suppressions, keycap font discipline, file size
-limits, and release hygiene.
+no-swiftui-popover and no-tiny-menu-overlay boundaries, reasoned suppressions, keycap
+font discipline, file size limits, and release hygiene.
 """
 
 from __future__ import annotations
@@ -192,6 +192,50 @@ def strip_swift_comments(source: str) -> tuple[str, list[LineComment]]:
 
 def line_number_at(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
+
+
+def find_tiny_menu_label_lines(code: str) -> list[int]:
+    """Find `Menu { ... } label: { Color.clear / Color.*.opacity(0.0...) }` line numbers."""
+    hits: list[int] = []
+    menu_start_re = re.compile(r'""".*?"""|"(?:\\.|[^"\\])*"|\bMenu\s*(?:\(\s*content:\s*)?(\{)', re.DOTALL)
+    transparent_label_re = re.compile(
+        r'\s*,?\s*(label:\s*\{\s*Color\.(?:clear|[A-Za-z_][A-Za-z0-9_]*\.opacity\(\s*0\.0+\d*\s*\))\s*\})',
+        re.DOTALL,
+    )
+    n = len(code)
+    for m in menu_start_re.finditer(code):
+        if not m.group(1):
+            continue
+        i = m.end(1)
+        depth = 1
+        while i < n and depth > 0:
+            ch = code[i]
+            if code.startswith('"""', i):
+                end_str = code.find('"""', i + 3)
+                i = n if end_str == -1 else end_str + 3
+                continue
+            if ch == '"':
+                i += 1
+                while i < n:
+                    if code[i] == "\\":
+                        i += 2
+                        continue
+                    if code[i] == '"':
+                        i += 1
+                        break
+                    i += 1
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            i += 1
+        if depth != 0:
+            continue
+        lm = transparent_label_re.match(code, i)
+        if lm:
+            hits.append(line_number_at(code, lm.start(1)))
+    return hits
 
 
 def rel_posix(root: Path, path: Path) -> str:
@@ -451,6 +495,14 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
                 violations.append(Violation(
                     "no-swiftui-popover", rel, ln,
                     "keep hints in a non-interactive overlay and route alarms through reminderSchedule",
+                ))
+
+        # 10c. no-tiny-menu-overlay (use DropdownMenuTrigger instead of transparent Menu labels)
+        for ln in find_tiny_menu_label_lines(code):
+            if "no-tiny-menu-overlay" not in allowed.get(ln, set()):
+                violations.append(Violation(
+                    "no-tiny-menu-overlay", rel, ln,
+                    "use DropdownMenuTrigger instead of transparent Color Menu label overlays",
                 ))
 
     # 11. focus-ownership (centralize NSApp.activate / frontmostApplication in FocusCoordinator)

@@ -78,7 +78,7 @@ private struct DoingTaskList: View {
         let query = search.activeQuery
         let allItems = model.unifiedDoingItems()
         let items = query.isEmpty ? allItems : allItems.filter { SearchMatcher.matches(todo: $0, query: query) }
-        let grouped = model.todoSortMode == .wikiLinkGroup ? model.groupedTodoItems(from: items) : []
+        let grouped = model.doingSortMode == .wikiLinkGroup ? model.groupedTodoItems(from: items, useDoingStatusRank: true) : []
         let groupIDs = grouped.map(\.key.id)
 
         VStack(spacing: 6) {
@@ -87,11 +87,11 @@ private struct DoingTaskList: View {
                 Spacer(minLength: 4)
 
                 SortModeMenu(
-                    mode: $model.todoSortMode,
+                    mode: $model.doingSortMode,
                     smartTitle: L.s("默认（置顶 / 优先 / 状态 / 最新）", "Default (Pinned / Priority / Status / Latest)")
                 )
 
-                if model.todoSortMode == .wikiLinkGroup && groupIDs.count > 1 {
+                if model.doingSortMode == .wikiLinkGroup && groupIDs.count > 1 {
                     let allCollapsed = fold.areAllCollapsed(groupIDs, in: .todoGroups)
                     FoldAllToggleButton(allCollapsed: allCollapsed) {
                         if allCollapsed {
@@ -111,17 +111,9 @@ private struct DoingTaskList: View {
                     customRange: DayRangePolicy.diary.allowedRange
                 )
 
-                Button {
+                ToolbarIconButton(systemName: "arrow.clockwise", helpText: L.s("刷新进行中任务", "Refresh doing tasks")) {
                     obsidian.refresh(source: model.diarySource, force: true)
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.dim)
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help(L.s("刷新进行中任务", "Refresh doing tasks"))
             }
             .padding(.horizontal, 6)
 
@@ -165,28 +157,18 @@ private struct DoingTaskList: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if model.todoSortMode == .wikiLinkGroup {
-                        ForEach(grouped, id: \.key.id) { group in
-                            let collapsed = !search.isActive && fold.isCollapsed(group.key.id, in: .todoGroups)
-                            let title = group.key.isUngrouped ? L.s("未分组", "Other") : group.key.title
-                            let titleColor = group.key.isUngrouped ? Theme.dim : Theme.violet
-                            CollapsibleGroupHeader(
-                                title: title,
-                                countText: "\(group.items.count)",
-                                titleColor: titleColor,
-                                collapsed: collapsed,
-                                helpText: (group.key.isUngrouped || !hasObsidian)
-                                    ? L.s("左键折叠", "Click to collapse")
-                                    : L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
-                                onRightClick: (group.key.isUngrouped || !hasObsidian) ? nil : {
-                                    let link = WikiLink(target: group.key.title, raw: "[[\(group.key.title)]]")
-                                    obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
-                                },
-                                onToggle: { fold.toggle(group.key.id, in: .todoGroups) }
-                            )
-                            if !collapsed {
-                                ForEach(group.items) { entry in row(entry, indent: true) }
-                            }
+                    if model.doingSortMode == .wikiLinkGroup {
+                        WikiLinkGroupedSectionList(
+                            groups: grouped,
+                            fold: fold,
+                            domain: .todoGroups,
+                            isSearching: search.isActive,
+                            allowOpenWikiLink: hasObsidian,
+                            onOpenWikiLink: hasObsidian ? { link in
+                                obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
+                            } : nil
+                        ) { entry in
+                            row(entry, indent: false)
                         }
                     } else {
                         ForEach(items) { entry in row(entry, indent: false) }

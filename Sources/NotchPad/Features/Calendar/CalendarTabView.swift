@@ -141,21 +141,17 @@ struct CalendarTabView: View {
                            model: model, allowCustom: true, customRange: DayRangePolicy.calendar.allowedRange)
             Spacer(minLength: 1)
             ForEach(AgendaSource.allCases, id: \.self) { option in
-                let selected = source == option
-                Button { calendar.agendaSource = option } label: {
-                    HStack(spacing: 4) {
-                        if option != .all {
-                            Circle().fill(option == .events ? Theme.violet : Theme.amber).frame(width: 6, height: 6)
-                        }
-                        Text(option.title)
-                    }
-                    .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Theme.text : Theme.dim).lineLimit(1)
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(selected ? Theme.text.opacity(0.15) : Theme.field, in: Capsule())
+                SelectablePill(
+                    title: option.title,
+                    selected: source == option,
+                    accent: Theme.text.opacity(0.15),
+                    selectedForeground: Theme.text,
+                    leadingDotColor: option == .all ? nil : (option == .events ? Theme.violet : Theme.amber),
+                    horizontalPadding: 6,
+                    verticalPadding: 3
+                ) {
+                    calendar.agendaSource = option
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
             }
             if source != .reminders {
                 Menu {
@@ -182,13 +178,10 @@ struct CalendarTabView: View {
                     else { fold.collapseAll(ids, in: .calendarDays) }
                 }
             }
-            Button {
+            ToolbarIconButton(systemName: "arrow.clockwise", helpText: L.s("刷新日程", "Refresh agenda")) {
                 calendar.refresh(force: true)
                 Task { await reminders.reload() }
-            } label: {
-                Image(systemName: "arrow.clockwise").font(.system(size: 10)).foregroundStyle(Theme.dim).frame(width: 18)
             }
-            .buttonStyle(.plain).help(L.s("刷新日程", "Refresh agenda"))
         }
         .padding(.horizontal, 4)
     }

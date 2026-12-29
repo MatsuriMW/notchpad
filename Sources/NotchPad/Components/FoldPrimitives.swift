@@ -165,37 +165,48 @@ struct SortModeMenu: View {
     var smartTitle: String = L.s("默认（置顶 / 优先 / 最新）", "Default (Pinned / Priority / Latest)")
 
     var body: some View {
-        let labelView = HStack(spacing: 3) {
-            Image(systemName: mode == .wikiLinkGroup ? "square.stack.3d.up" : "arrow.up.arrow.down")
-                .font(.system(size: 9.5, weight: .semibold))
-            Text(shortLabel(for: mode))
-                .lineLimit(1)
-        }
-        .font(.system(size: 10, weight: mode == .smart ? .medium : .semibold))
-        .foregroundStyle(mode == .smart ? Theme.dim : Theme.violet)
-        .padding(.horizontal, 6.5)
-        .padding(.vertical, 2.5)
-        .background(Capsule().fill(mode == .smart ? Theme.field : Theme.violet.opacity(0.14)))
-
-        ZStack {
-            labelView
-                .allowsHitTesting(false)
-            Menu {
-                ForEach(modes, id: \.self) { m in
-                    Toggle(title(for: m), isOn: Binding(
-                        get: { mode == m },
-                        set: { if $0 { mode = m } }
-                    ))
+        DropdownMenuTrigger(
+            entries: {
+                modes.map { m in
+                    .action(title: title(for: m), selected: mode == m) {
+                        mode = m
+                    }
                 }
-            } label: {
-                Color.white.opacity(0.001)
+            },
+            helpText: L.s("排序：\(title(for: mode))（点击切换）", "Sort: \(title(for: mode)) (click to change)")
+        ) { isHovered in
+            let isDefault = mode == .smart
+            HStack(spacing: 3.5) {
+                Image(systemName: iconName(for: mode))
+                    .font(.system(size: 9, weight: .semibold))
+                Text(shortLabel(for: mode))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7.5, weight: .bold))
+                    .opacity(isHovered ? 0.9 : 0.65)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
+            .font(.system(size: 10, weight: isDefault ? .medium : .semibold))
+            .foregroundStyle(isDefault ? (isHovered ? Theme.text.opacity(0.88) : Theme.dim) : Theme.violet)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(
+                Capsule()
+                    .fill(isDefault ? (isHovered ? Theme.field.opacity(1.5) : Theme.field) : Theme.violet.opacity(isHovered ? 0.22 : 0.14))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(isHovered ? Theme.hairline : .clear, lineWidth: 0.7)
+                    )
+            )
+            .fixedSize()
         }
-        .fixedSize()
-        .contentShape(Capsule())
-        .help(L.s("排序与关键词分组", "Sort and keyword grouping"))
+    }
+
+    private func iconName(for m: TodoSortMode) -> String {
+        switch m {
+        case .smart: return "arrow.up.arrow.down"
+        case .latest: return "clock"
+        case .wikiLinkGroup: return "square.stack.3d.up"
+        }
     }
 
     private func title(for m: TodoSortMode) -> String {
@@ -211,6 +222,45 @@ struct SortModeMenu: View {
         case .smart: return L.s("默认", "Smart")
         case .latest: return L.s("最新", "Latest")
         case .wikiLinkGroup: return L.s("按关键词", "Keyword")
+        }
+    }
+}
+
+/// Shared WikiLink-grouped collapsible list used across Todo, Doing, and Ideas views.
+struct WikiLinkGroupedSectionList<Item: Identifiable, Row: View>: View {
+    let groups: [(key: TodoWikiLinkGroupKey, items: [Item])]
+    @ObservedObject var fold: FoldState
+    let domain: FoldDomain
+    let isSearching: Bool
+    let allowOpenWikiLink: Bool
+    var onOpenWikiLink: ((WikiLink) -> Void)? = nil
+    @ViewBuilder let row: (Item) -> Row
+
+    var body: some View {
+        ForEach(groups, id: \.key.id) { group in
+            let collapsed = !isSearching && fold.isCollapsed(group.key.id, in: domain)
+            let title = group.key.isUngrouped ? L.s("未分组", "Other") : group.key.title
+            let titleColor = group.key.isUngrouped ? Theme.dim : Theme.violet
+            let canOpen = allowOpenWikiLink && !group.key.isUngrouped && onOpenWikiLink != nil
+            CollapsibleGroupHeader(
+                title: title,
+                countText: "\(group.items.count)",
+                titleColor: titleColor,
+                collapsed: collapsed,
+                helpText: canOpen
+                    ? L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”")
+                    : L.s("左键折叠", "Click to collapse"),
+                onRightClick: canOpen ? {
+                    onOpenWikiLink?(WikiLink(target: group.key.title, raw: "[[\(group.key.title)]]"))
+                } : nil,
+                onToggle: { fold.toggle(group.key.id, in: domain) }
+            )
+            if !collapsed {
+                ForEach(group.items) { item in
+                    row(item)
+                        .padding(.leading, 8)
+                }
+            }
         }
     }
 }

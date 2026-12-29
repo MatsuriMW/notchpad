@@ -63,18 +63,17 @@ extension AppModel {
                 items.append(.reminder(r))
             }
         }
-        return sortedUnifiedTodoItems(items, useDoingStatusRank: false)
+        return sortedUnifiedTodoItems(items, sortMode: todoSortMode, useDoingStatusRank: false)
     }
 
     func unifiedDoingItems() -> [UnifiedTodoItem] {
-        sortedUnifiedTodoItems(obsidian.doingTasks.map(UnifiedTodoItem.obsidian), useDoingStatusRank: true)
+        sortedUnifiedTodoItems(obsidian.doingTasks.map(UnifiedTodoItem.obsidian), sortMode: doingSortMode, useDoingStatusRank: true)
     }
 
-    private func sortedUnifiedTodoItems(_ items: [UnifiedTodoItem], useDoingStatusRank: Bool) -> [UnifiedTodoItem] {
+    private func sortedUnifiedTodoItems(_ items: [UnifiedTodoItem], sortMode mode: TodoSortMode, useDoingStatusRank: Bool) -> [UnifiedTodoItem] {
         guard items.count > 1 else { return items }
         let cal = Calendar.current
         let boundary = diaryDayBoundary
-        let mode = todoSortMode
         let kwConfig = obsidian.keywordConfig
         var dayIntervalStarts: [Date: Date] = [:]
 
@@ -108,14 +107,21 @@ extension AppModel {
         return keyed.map(\.item)
     }
 
-    func groupedTodoItems(from items: [UnifiedTodoItem]) -> [(key: TodoWikiLinkGroupKey, items: [UnifiedTodoItem])] {
+    func groupedTodoItems(from items: [UnifiedTodoItem], useDoingStatusRank: Bool = false) -> [(key: TodoWikiLinkGroupKey, items: [UnifiedTodoItem])] {
         let cal = Calendar.current
         let boundary = diaryDayBoundary
+        let kwConfig = obsidian.keywordConfig
         return TodoWikiLinkGrouping.group(
             items,
             rawTitle: { $0.richTitle },
             sortKey: { entry in
-                entry.sortKey(isPinned: pins.isPinned(entry.pinKey), pinnedAt: pins.pinnedDate(entry.pinKey), boundary: boundary, calendar: cal)
+                let rank: Int
+                if useDoingStatusRank, case .obsidian(let task) = entry {
+                    rank = task.doingSortRank(using: kwConfig)
+                } else {
+                    rank = 0
+                }
+                return entry.sortKey(isPinned: pins.isPinned(entry.pinKey), pinnedAt: pins.pinnedDate(entry.pinKey), statusRank: rank, boundary: boundary, calendar: cal)
             }
         )
     }

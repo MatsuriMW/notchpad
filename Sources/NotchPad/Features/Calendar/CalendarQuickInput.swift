@@ -165,27 +165,41 @@ struct CalendarQuickInput: View {
 
             ForEach([(0, L.s("今天", "Today")), (1, L.s("明天", "Tmr")), (2, L.s("后天", "+2d"))], id: \.0) { offset, label in
                 let on = !explicitDate && !noDate && dayOffset == offset
-                optionChip(label: label, selected: on, color: accent) {
+                SelectablePill(title: label, selected: on, accent: accent, fontSize: 10, horizontalPadding: 6.5, verticalPadding: 2) {
                     dayOffset = offset
                     noDate = false
                 }
                 .opacity(explicitDate ? 0.45 : 1)
             }
 
-            optionChip(label: isReminder ? L.s("仅日期", "Date only") : L.s("全天", "All-day"), selected: effectiveAllDay, color: targetColor) {
+            SelectablePill(
+                title: isReminder ? L.s("仅日期", "Date only") : L.s("全天", "All-day"),
+                selected: effectiveAllDay,
+                accent: targetColor,
+                fontSize: 10,
+                horizontalPadding: 6.5,
+                verticalPadding: 2
+            ) {
                 forceAllDay.toggle()
                 noDate = false
             }
 
             if isReminder {
-                optionChip(label: L.s("未定", "No date"), selected: noDate, color: targetColor) {
+                SelectablePill(
+                    title: L.s("未定", "No date"),
+                    selected: noDate,
+                    accent: targetColor,
+                    fontSize: 10,
+                    horizontalPadding: 6.5,
+                    verticalPadding: 2
+                ) {
                     noDate.toggle()
                     forceAllDay = false
                 }
             } else if !effectiveAllDay && !explicitDuration {
                 Divider().frame(height: 11).overlay(Theme.hairline)
                 ForEach([(30, "30m"), (60, "1h"), (120, "2h")], id: \.0) { mins, label in
-                    optionChip(label: label, selected: durationMinutes == mins, color: accent) {
+                    SelectablePill(title: label, selected: durationMinutes == mins, accent: accent, fontSize: 10, horizontalPadding: 6.5, verticalPadding: 2) {
                         durationMinutes = mins
                     }
                 }
@@ -261,19 +275,6 @@ struct CalendarQuickInput: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
         }
-    }
-
-    private func optionChip(label: String, selected: Bool, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 10, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.black : Theme.dim)
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(selected ? color : Theme.field))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     private func previewLabel(for parsed: CalendarEventDraft) -> String {

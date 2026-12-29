@@ -55,7 +55,7 @@ struct FilePipelineView: View {
             if model.ideasSortMode == .wikiLinkGroup {
                 return grouped.map(\.key.id)
             }
-            if isSinglePool { return [] }
+            if model.ideasSortMode == .latest || isSinglePool { return [] }
             var ids = stages.indices.map { "file:\(filePath):stage:\($0)" }
             if showDone { ids.append("file:\(filePath):done") }
             return ids
@@ -108,6 +108,8 @@ struct FilePipelineView: View {
                 Hint(text: L.s("正在读取 \(fileName)…", "Loading \(fileName)…"))
             } else if model.ideasSortMode == .wikiLinkGroup {
                 groupedContent(grouped: grouped, accent: accent, query: query)
+            } else if model.ideasSortMode == .latest {
+                latestContent(items: filteredOpen, accent: accent, query: query)
             } else if isSinglePool {
                 singlePoolContent(items: filteredOpen, accent: accent, query: query)
             } else {
@@ -128,12 +130,12 @@ struct FilePipelineView: View {
         groupIDs: [String]
     ) -> some View {
         HStack(spacing: 7) {
-            Text(isSearching
-                 ? L.s("命中 \(count) / 共 \(total)", "\(count) / \(total) matched")
-                 : L.s("共 \(count) 条", "\(count) ideas"))
-                .font(.system(size: 10.5, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(isSearching ? Theme.dim : Theme.faint)
+            ListSummaryLabel(
+                text: isSearching
+                    ? L.s("命中 \(count) / 共 \(total)", "\(count) / \(total) matched")
+                    : L.s("共 \(count) 条", "\(count) ideas"),
+                color: isSearching ? Theme.dim : Theme.faint
+            )
 
             Button { model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName) } label: {
                 HStack(spacing: 4) {
@@ -157,7 +159,7 @@ struct FilePipelineView: View {
 
             SortModeMenu(
                 mode: $model.ideasSortMode,
-                modes: [.smart, .wikiLinkGroup],
+                modes: TodoSortMode.allCases,
                 smartTitle: isSinglePool
                     ? L.s("默认（置顶 / 文件顺序）", "Default (Pinned / File Order)")
                     : L.s("默认（按阶段）", "Default (By Stage)")
@@ -174,28 +176,14 @@ struct FilePipelineView: View {
                 }
             }
 
-            Button {
+            ToolbarIconButton(systemName: "slider.horizontal.3", helpText: L.s("在设置中更换或解绑文件", "Change or unbind file in Settings")) {
                 model.endEdit(save: true)
                 model.showingSettings = true
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.dim)
-                    .frame(width: 18, height: 18)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .help(L.s("在设置中更换或解绑文件", "Change or unbind file in Settings"))
 
-            Button { store.refresh(filePath: filePath, spec: spec, force: true) } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.dim)
-                    .frame(width: 18, height: 18)
-                    .contentShape(Rectangle())
+            ToolbarIconButton(systemName: "arrow.clockwise", helpText: L.s("刷新文件", "Refresh file")) {
+                store.refresh(filePath: filePath, spec: spec, force: true)
             }
-            .buttonStyle(.plain)
-            .help(L.s("刷新文件", "Refresh file"))
         }
         .padding(.horizontal, 6)
     }
@@ -227,6 +215,30 @@ struct FilePipelineView: View {
     }
 
     @ViewBuilder
+    private func latestContent(items: [MarkdownPipelineItem], accent: Color, query: SearchQuery) -> some View {
+        let sorted = items.sorted { lhs, rhs in
+            if lhs.lineIndex != rhs.lineIndex { return lhs.lineIndex > rhs.lineIndex }
+            return lhs.id < rhs.id
+        }
+        if sorted.isEmpty {
+            if !query.isEmpty {
+                SearchEmptyState(model: model, search: search, accent: accent)
+            } else {
+                EmptyLine(text: L.s("暂无灵感", "No ideas yet"))
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(sorted) { item in
+                        pipelineRow(item, stageIndex: item.stageIndex ?? 0, accent: accent, showDoneToggle: !isSinglePool)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    @ViewBuilder
     private func groupedContent(
         grouped: [(key: TodoWikiLinkGroupKey, items: [MarkdownPipelineItem])],
         accent: Color,
@@ -241,30 +253,17 @@ struct FilePipelineView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(grouped, id: \.key.id) { group in
-                        let collapsed = query.isEmpty && fold.isCollapsed(group.key.id, in: .pipelineGroups)
-                        let title = group.key.isUngrouped ? L.s("未分组", "Other") : group.key.title
-                        let titleColor = group.key.isUngrouped ? Theme.dim : Theme.violet
-                        let hasObsidian = model.diarySource.isObsidian
-                        CollapsibleGroupHeader(
-                            title: title,
-                            countText: "\(group.items.count)",
-                            titleColor: titleColor,
-                            collapsed: collapsed,
-                            helpText: (group.key.isUngrouped || !hasObsidian)
-                                ? L.s("左键折叠", "Click to collapse")
-                                : L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
-                            onRightClick: (group.key.isUngrouped || !hasObsidian) ? nil : {
-                                model.openObsidianWikiLink(WikiLink(target: group.key.title, raw: "[[\(group.key.title)]]"))
-                            },
-                            onToggle: { fold.toggle(group.key.id, in: .pipelineGroups) }
-                        )
-                        if !collapsed {
-                            ForEach(group.items) { item in
-                                pipelineRow(item, stageIndex: item.stageIndex ?? 0, accent: accent, showDoneToggle: !isSinglePool)
-                                    .padding(.leading, 8)
-                            }
-                        }
+                    WikiLinkGroupedSectionList(
+                        groups: grouped,
+                        fold: fold,
+                        domain: .pipelineGroups,
+                        isSearching: !query.isEmpty,
+                        allowOpenWikiLink: model.diarySource.isObsidian,
+                        onOpenWikiLink: model.diarySource.isObsidian ? { link in
+                            model.openObsidianWikiLink(link)
+                        } : nil
+                    ) { item in
+                        pipelineRow(item, stageIndex: item.stageIndex ?? 0, accent: accent, showDoneToggle: !isSinglePool)
                     }
                 }
             }

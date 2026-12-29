@@ -56,6 +56,12 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(todoSortMode.rawValue, forKey: "todoSortMode")
         }
     }
+    @Published var doingSortMode: TodoSortMode {
+        didSet {
+            guard !demo, doingSortMode != oldValue else { return }
+            UserDefaults.standard.set(doingSortMode.rawValue, forKey: "doingSortMode")
+        }
+    }
     @Published var ideasSortMode: TodoSortMode {
         didSet {
             guard !demo, ideasSortMode != oldValue else { return }
@@ -220,6 +226,8 @@ final class AppModel: ObservableObject {
         updates = UpdateState(demo: demo)
         let savedSort = demo ? nil : UserDefaults.standard.string(forKey: "todoSortMode")
         todoSortMode = savedSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
+        let savedDoingSort = demo ? nil : UserDefaults.standard.string(forKey: "doingSortMode")
+        doingSortMode = savedDoingSort.flatMap(TodoSortMode.init(rawValue:)) ?? savedSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
         let savedIdeasSort = demo ? nil : UserDefaults.standard.string(forKey: "ideasSortMode")
         ideasSortMode = savedIdeasSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
 

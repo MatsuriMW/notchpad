@@ -171,18 +171,10 @@ private struct UnifiedTodoList: View {
                     customRange: DayRangePolicy.diary.allowedRange
                 )
 
-                Button {
+                ToolbarIconButton(systemName: "arrow.clockwise", helpText: L.s("刷新待办", "Refresh todos")) {
                     obsidian.refresh(source: model.diarySource, force: true)
                     Task { await reminders.reload() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.dim)
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help(L.s("刷新待办", "Refresh todos"))
             }
             .padding(.horizontal, 6)
 
@@ -207,20 +199,11 @@ private struct UnifiedTodoList: View {
     @ViewBuilder
     private func summaryText(query: SearchQuery, matched: Int, total: Int, focused: Int) -> some View {
         if !query.isEmpty {
-            Text(L.s("命中 \(matched) / 共 \(total)", "\(matched) / \(total) matched"))
-                .font(.system(size: 10.5, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(Theme.dim)
+            ListSummaryLabel(text: L.s("命中 \(matched) / 共 \(total)", "\(matched) / \(total) matched"), color: Theme.dim)
         } else if focused > 0 {
-            Text(L.s("置顶/优先 \(focused) · 共 \(matched)", "\(focused) focused · \(matched) total"))
-                .font(.system(size: 10.5, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(Theme.dim)
+            ListSummaryLabel(text: L.s("置顶/优先 \(focused) · 共 \(matched)", "\(focused) focused · \(matched) total"), color: Theme.dim)
         } else {
-            Text(L.s("共 \(matched) 条", "\(matched) open"))
-                .font(.system(size: 10.5, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(Theme.faint)
+            ListSummaryLabel(text: L.s("共 \(matched) 条", "\(matched) open"), color: Theme.faint)
         }
     }
 
@@ -275,29 +258,17 @@ private struct UnifiedTodoList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if model.todoSortMode == .wikiLinkGroup {
-                        ForEach(grouped, id: \.key.id) { group in
-                            let collapsed = !search.isActive && fold.isCollapsed(group.key.id, in: .todoGroups)
-                            let title = group.key.isUngrouped ? L.s("未分组", "Other") : group.key.title
-                            let titleColor = group.key.isUngrouped ? Theme.dim : Theme.violet
-                            CollapsibleGroupHeader(
-                                title: title,
-                                countText: "\(group.items.count)",
-                                titleColor: titleColor,
-                                collapsed: collapsed,
-                                helpText: (group.key.isUngrouped || !hasObsidian)
-                                    ? L.s("左键折叠", "Click to collapse")
-                                    : L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
-                                onRightClick: (group.key.isUngrouped || !hasObsidian) ? nil : {
-                                    let link = WikiLink(target: group.key.title, raw: "[[\(group.key.title)]]")
-                                    obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
-                                },
-                                onToggle: { fold.toggle(group.key.id, in: .todoGroups) }
-                            )
-                            if !collapsed {
-                                ForEach(group.items) { entry in
-                                    row(entry, indent: true)
-                                }
-                            }
+                        WikiLinkGroupedSectionList(
+                            groups: grouped,
+                            fold: fold,
+                            domain: .todoGroups,
+                            isSearching: search.isActive,
+                            allowOpenWikiLink: hasObsidian,
+                            onOpenWikiLink: hasObsidian ? { link in
+                                obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
+                            } : nil
+                        ) { entry in
+                            row(entry, indent: false)
                         }
                     } else {
                         ForEach(Array(items.enumerated()), id: \.element.id) { idx, entry in

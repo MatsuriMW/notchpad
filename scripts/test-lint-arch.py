@@ -66,6 +66,56 @@ class LintArchTests(unittest.TestCase):
             bare_reason = [(v.path, v.rule) for v in violations if v.rule == "reasoned-lint-allow"]
             self.assertIn((base + "Components/BareAllow.swift", "reasoned-lint-allow"), bare_reason)
 
+    def test_no_tiny_menu_overlay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = "Sources/NotchPad/"
+            write_file(
+                root,
+                base + "Components/BadMenu.swift",
+                "Menu {\n    Button(\"A\") {}\n} label: {\n    Color.white.opacity(0.001)\n}\n",
+            )
+            write_file(
+                root,
+                base + "Features/Todo/BadClear.swift",
+                "Menu { Button(\"A\") {} } label: { Color.clear }\n",
+            )
+            write_file(
+                root,
+                base + "Features/Todo/BadBlackAndPrimary.swift",
+                "Menu {\n    Button(\"A\") { if true { } }\n} label: {\n    Color.black.opacity(0.001)\n}\n"
+                "Menu(content: {\n    Button(\"B\") {}\n}, label: { Color.primary.opacity(0.01) })\n",
+            )
+            write_file(
+                root,
+                base + "Components/GoodMenu.swift",
+                "Menu { Button(\"A\") {} } label: { Text(\"Open\") }\n"
+                "Button { } label: { Color.clear }\n"
+                "Toggle(isOn: $on) { } label: { Color.white.opacity(0.001) }\n"
+                "DropdownMenuTrigger(entries: { [] }) { _ in Text(\"Sort\") }\n",
+            )
+            write_file(
+                root,
+                base + "Components/AllowedMenu.swift",
+                "Menu {\n    Button(\"A\") {}\n// lint-allow: no-tiny-menu-overlay -- legacy AppKit workaround\n} label: {\n    Color.white.opacity(0.001)\n}\n",
+            )
+            write_file(
+                root,
+                base + "Components/BareAllowMenu.swift",
+                "Menu {\n    Button(\"A\") {}\n// lint-allow: no-tiny-menu-overlay\n} label: {\n    Color.white.opacity(0.001)\n}\n",
+            )
+            violations = lint_arch.check_repo(root)
+            hits = [(v.path, v.line) for v in violations if v.rule == "no-tiny-menu-overlay"]
+            self.assertCountEqual(hits, [
+                (base + "Components/BadMenu.swift", 3),
+                (base + "Features/Todo/BadClear.swift", 1),
+                (base + "Features/Todo/BadBlackAndPrimary.swift", 3),
+                (base + "Features/Todo/BadBlackAndPrimary.swift", 8),
+                (base + "Components/BareAllowMenu.swift", 4),
+            ])
+            bare_reason = [(v.path, v.rule) for v in violations if v.rule == "reasoned-lint-allow"]
+            self.assertIn((base + "Components/BareAllowMenu.swift", "reasoned-lint-allow"), bare_reason)
+
     def test_dual_build_canimport(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

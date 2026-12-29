@@ -29,13 +29,15 @@ struct SettingsGeneralCard: View {
                         }
                     }
                     Spacer()
-                    optionPill(
+                    SelectablePill(
                         title: L.s("小 · \(PanelSizePreset.small.dimensionsText)", "Small · \(PanelSizePreset.small.dimensionsText)"),
-                        selected: model.activePanelSizePreset == .small
+                        selected: model.activePanelSizePreset == .small,
+                        horizontalPadding: 9
                     ) { model.setPanelSize(.small) }
-                    optionPill(
+                    SelectablePill(
                         title: L.s("大 · \(PanelSizePreset.large.dimensionsText)", "Large · \(PanelSizePreset.large.dimensionsText)"),
-                        selected: model.activePanelSizePreset == .large
+                        selected: model.activePanelSizePreset == .large,
+                        horizontalPadding: 9
                     ) { model.setPanelSize(.large) }
                 }
 
@@ -44,8 +46,8 @@ struct SettingsGeneralCard: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.text.opacity(0.9))
                     Spacer()
-                    optionPill(title: "中文", selected: L.zh) { model.setLanguage("zh") }
-                    optionPill(title: "English", selected: !L.zh) { model.setLanguage("en") }
+                    SelectablePill(title: "中文", selected: L.zh, horizontalPadding: 9) { model.setLanguage("zh") }
+                    SelectablePill(title: "English", selected: !L.zh, horizontalPadding: 9) { model.setLanguage("en") }
                 }
 
                 HStack(spacing: 10) {
@@ -174,19 +176,5 @@ struct SettingsGeneralCard: View {
         case .idle:
             return (L.s("点击检查是否有新的 Release 版本", "Check GitHub Releases for newer builds"), Theme.faint)
         }
-    }
-
-    private func optionPill(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
-                .monospacedDigit()
-                .foregroundStyle(selected ? Color.black : Theme.dim)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 2.5)
-                .background(Capsule().fill(selected ? Theme.text.opacity(0.9) : Theme.field))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }

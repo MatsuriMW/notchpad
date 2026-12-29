@@ -23,12 +23,18 @@ struct SettingsGitHubCard: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.text.opacity(0.9))
                     Spacer()
-                    scopePill(title: L.s("整个账号", "Whole account"), selected: isAccount) {
-                        model.setGitHubScope(.account)
-                    }
-                    scopePill(title: L.s("指定仓库", "Selected repos"), selected: !isAccount) {
-                        model.setGitHubScope(.repos)
-                    }
+                    SelectablePill(
+                        title: L.s("整个账号", "Whole account"),
+                        selected: isAccount,
+                        accent: Theme.cyan,
+                        horizontalPadding: 9
+                    ) { model.setGitHubScope(.account) }
+                    SelectablePill(
+                        title: L.s("指定仓库", "Selected repos"),
+                        selected: !isAccount,
+                        accent: Theme.cyan,
+                        horizontalPadding: 9
+                    ) { model.setGitHubScope(.repos) }
                 }
 
                 Divider().overlay(Theme.hairline)
@@ -61,19 +67,6 @@ struct SettingsGitHubCard: View {
                 }
             }
         }
-    }
-
-    private func scopePill(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.black : Theme.dim)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 2.5)
-                .background(Capsule().fill(selected ? Theme.cyan : Theme.field))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     private func githubAccountCaption(extraCount: Int, excludeCount: Int) -> String {
