@@ -39,6 +39,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if args.contains("--expanded") { controller.expand(pin: true) }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let controller else { return }
+        for url in urls {
+            MainActor.assumeIsolated {
+                controller.handleIncomingURL(url)
+            }
+        }
+    }
+
     /// 没有菜单栏也要挂一个 Edit 菜单，否则输入框里 ⌘C / ⌘V / ⌘A / ⌘Z 不生效
     /// An Edit menu is needed even without a menu bar, or ⌘C / ⌘V / ⌘A / ⌘Z won't work in text fields
     private func makeMainMenu() -> NSMenu {
