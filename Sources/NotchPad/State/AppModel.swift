@@ -25,7 +25,7 @@ final class AppModel: ObservableObject {
     @Published var tabIndex: Int {
         didSet {
             guard tabIndex != oldValue else { return }
-            UserDefaults.standard.set(tabIndex, forKey: "tab")
+            if !demo { UserDefaults.standard.set(tabIndex, forKey: "tab") }
             stopRecordingHotKey()
             endEdit(save: true)
             clearFocus()
@@ -40,6 +40,11 @@ final class AppModel: ObservableObject {
             case .pipeline: refreshPipelineFile(for: tab)
             default: break
             }
+        }
+    }
+    @Published var showTimeHints: Bool {
+        didSet {
+            if !demo { UserDefaults.standard.set(showTimeHints, forKey: "showTimeHints") }
         }
     }
     @Published var expanded = false
@@ -173,6 +178,7 @@ final class AppModel: ObservableObject {
 
     init(demo: Bool, preset: String?) {
         self.demo = demo
+        showTimeHints = demo || (UserDefaults.standard.object(forKey: "showTimeHints") as? Bool ?? true)
         fixedPreset = preset
         let resolvedPreset = preset ?? (demo ? "personal" : nil)
         let loaded = resolvedPreset.map(ConfigStore.preset) ?? ConfigStore.load()
@@ -186,7 +192,7 @@ final class AppModel: ObservableObject {
         calendar = CalendarState(
             backend: demo ? DemoCalendar() : CalendarStore(hub: eventKitHub),
             initialDays: calTab?.resolvedCalendarDays ?? 1,
-            presets: calTab?.resolvedCalendarDayPresets ?? [1, 3, 7]
+            presets: calTab?.resolvedCalendarDayPresets ?? [1, 3, 7], demo: demo
         )
         notes = JotsState(backend: demo ? DemoJots() : AppleNotesJotsStore())
         pipelineFiles = MarkdownPipelineState(backend: demo ? DemoMarkdownPipeline() : MarkdownPipelineStore())
@@ -198,7 +204,7 @@ final class AppModel: ObservableObject {
             obsidianBackend: demo ? demoDiary : ObsidianDiaryStore(),
             appleNotesBackend: demo ? demoDiary : AppleNotesDiaryStore(),
             initialDays: defaultDays,
-            presets: presets
+            presets: presets, demo: demo
         )
         let initialGitHubTab = loaded.config.visibleTabs.first(where: { $0.type == .github })
         let initialGitHubConfig = initialGitHubTab?.resolvedGitHubConfig ?? GitHubTrackConfig()

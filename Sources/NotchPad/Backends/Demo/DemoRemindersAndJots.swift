@@ -29,7 +29,21 @@ final class DemoTodos: TodoBackend {
                 return TodoItem(id: UUID().uuidString, title: title, done: done,
                                 created: now.addingTimeInterval(-minutesAgo * 60),
                                 completed: done ? now.addingTimeInterval(-minutesAgo * 20) : nil,
-                                list: list, priority: priority, dueDate: dueDate, dateOnly: false)
+                                list: list, priority: priority, dueDate: dueDate)
+            }
+            if list == "待办" || list == "To Do" {
+                let cal = Calendar.current
+                func sample(_ zh: String, _ en: String, day: Int, hour: Int?, repeats: Bool = false) {
+                    let start = cal.date(byAdding: .day, value: day, to: cal.startOfDay(for: now)) ?? now
+                    let due = hour.flatMap { cal.date(bySettingHour: $0, minute: 0, second: 0, of: start) } ?? start
+                    data[list, default: []].append(TodoItem(id: UUID().uuidString, title: L.s(zh, en), done: false,
+                        created: now, list: list, dueDate: due, dateOnly: hour == nil, repeats: repeats))
+                }
+                sample("缴纳本月电费", "Pay electricity bill", day: 0, hour: nil)
+                sample("提交评审材料", "Send review slides", day: 0, hour: 14)
+                sample("同步今日课堂笔记", "Sync class notes", day: 0, hour: 19, repeats: true)
+                sample("确认评审名单", "Confirm review list", day: 1, hour: 10)
+                sample("归还图书", "Return books", day: 4, hour: nil)
             }
         }
     }
@@ -49,12 +63,10 @@ final class DemoTodos: TodoBackend {
         return item
     }
 
-    func setDone(id: String, _ done: Bool) async {
-        for key in data.keys {
-            guard let i = data[key]?.firstIndex(where: { $0.id == id }) else { continue }
-            data[key]?[i].done = done
-            data[key]?[i].completed = done ? Date() : nil
-        }
+    func update(_ item: TodoItem, from previous: TodoItem) async -> Bool {
+        guard let i = data[item.list]?.firstIndex(where: { $0.id == item.id }) else { return false }
+        data[item.list]?[i] = item
+        return true
     }
 
     func setPriority(id: String, _ priority: TaskPriority?) async {
@@ -65,23 +77,9 @@ final class DemoTodos: TodoBackend {
         }
     }
 
-    func setDueDate(id: String, _ dueDate: Date?) async {
-        for key in data.keys {
-            if let i = data[key]?.firstIndex(where: { $0.id == id }) {
-                data[key]?[i].dueDate = dueDate
-                data[key]?[i].dateOnly = false
-            }
-        }
-    }
-
-    func rename(id: String, title: String) async {
-        for key in data.keys {
-            if let i = data[key]?.firstIndex(where: { $0.id == id }) { data[key]?[i].title = title }
-        }
-    }
-
-    func delete(id: String) async {
-        for key in data.keys { data[key]?.removeAll { $0.id == id } }
+    func delete(_ item: TodoItem) async -> Bool {
+        data[item.list]?.removeAll { $0.id == item.id }
+        return true
     }
 
     func move(id: String, toList list: String) async {

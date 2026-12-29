@@ -95,7 +95,7 @@ struct CalendarNowMarkerRow: View {
                     .fill(Theme.pink.opacity(0.72))
                     .frame(height: 1)
                 Text(nextMinutes.map { mins in
-                    L.s("现在 · \(CalendarTimelineBuilder.formatDuration(minutes: mins, zh: L.zh))后下场",
+                    L.s("现在 · \(CalendarTimelineBuilder.formatDuration(minutes: mins, zh: L.zh))后下一项",
                         "Now · next in \(CalendarTimelineBuilder.formatDuration(minutes: mins, zh: L.zh))")
                 } ?? L.s("现在 · 今日日程已结束", "Now · all done for today"))
                 .font(.system(size: 10, weight: .semibold))
@@ -115,6 +115,7 @@ struct CalendarNowMarkerRow: View {
 
 struct CalendarGapRow: View {
     let minutes: Int
+    let longest: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -125,11 +126,11 @@ struct CalendarGapRow: View {
                     .frame(width: 1.2)
             }
             .frame(width: 18)
-            Text(L.s("空闲 \(CalendarTimelineBuilder.formatDuration(minutes: minutes, zh: L.zh))",
-                     "Free \(CalendarTimelineBuilder.formatDuration(minutes: minutes, zh: L.zh))"))
+            let duration = CalendarTimelineBuilder.formatDuration(minutes: minutes, zh: L.zh)
+            Text((longest ? L.s("最长空档 ", "Longest gap ") : L.s("空闲 ", "Free ")) + duration)
                 .font(.system(size: 10))
                 .monospacedDigit()
-                .foregroundStyle(Theme.faint)
+                .foregroundStyle(longest ? Theme.amber : Theme.faint)
                 .padding(.leading, 8)
             Spacer()
         }
@@ -142,6 +143,7 @@ struct CalendarEventRow: View {
     let event: CalendarEvent
     let status: CalendarEventStatus
     let isOverlapping: Bool
+    let gutter: TimelineGutterBand?
     let isFirst: Bool
     let isLast: Bool
     let accent: Color
@@ -191,6 +193,13 @@ struct CalendarEventRow: View {
                     .foregroundStyle(Theme.faint)
             }
             .frame(width: 54, alignment: .trailing)
+            .overlay(alignment: .leading) {
+                if let gutter {
+                    Capsule()
+                        .fill(gutter == .live ? Theme.green : (gutter == .elapsed ? Theme.hairline : eventColor.opacity(0.65)))
+                        .frame(width: 2)
+                }
+            }
             .padding(.trailing, 4)
 
             CalendarTimelineSpine(isFirst: isFirst, isLast: isLast) {
@@ -370,5 +379,23 @@ struct CalendarEventRow: View {
             }
         }
         .help(L.s("点击在系统日历中打开（\(event.calendarTitle)）", "Click to open in Calendar.app (\(event.calendarTitle))"))
+    }
+}
+
+struct CalendarDayCutoffRow: View {
+    let time: Date
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(Fmt.time.string(from: time)).frame(width: 54, alignment: .trailing)
+            Divider().frame(height: 14).padding(.horizontal, 7)
+            Text(label)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+        }
+        .monospacedDigit()
+        .font(.system(size: 10))
+        .foregroundStyle(Theme.dim)
+        .frame(height: 19)
     }
 }

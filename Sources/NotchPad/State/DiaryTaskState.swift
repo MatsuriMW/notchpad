@@ -12,10 +12,11 @@ final class DiaryTaskState: ObservableObject {
     @Published var writeNotice: String?
     @Published var editingTaskID: String?
     @Published var editDraft = ""
+    private let demo: Bool
     @Published var diaryDays: Int {
         didSet {
             guard diaryDays != oldValue else { return }
-            UserDefaults.standard.set(diaryDays, forKey: "diaryDays")
+            if !demo { UserDefaults.standard.set(diaryDays, forKey: "diaryDays") }
             if !suppressDaysChangedCallback {
                 onDaysChanged()
             }
@@ -53,10 +54,11 @@ final class DiaryTaskState: ObservableObject {
         tasks.filter(\.isInDoneLane)
     }
 
-    init(obsidianBackend: DiaryTaskBackend, appleNotesBackend: DiaryTaskBackend, initialDays: Int, presets: [Int]) {
+    init(obsidianBackend: DiaryTaskBackend, appleNotesBackend: DiaryTaskBackend, initialDays: Int, presets: [Int], demo: Bool) {
+        self.demo = demo
         self.obsidianBackend = obsidianBackend
         self.appleNotesBackend = appleNotesBackend
-        let saved = UserDefaults.standard.integer(forKey: "diaryDays")
+        let saved = demo ? 0 : UserDefaults.standard.integer(forKey: "diaryDays")
         diaryDays = DayRangePolicy.diary.resolveInitial(saved: saved, configured: initialDays)
         self.watcher = ObsidianDiaryWatcher { [weak self] in
             self?.handleWatcherEvent()

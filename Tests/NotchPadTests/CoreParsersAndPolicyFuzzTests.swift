@@ -60,6 +60,27 @@ final class CoreParsersAndPolicyFuzzTests: XCTestCase {
         }
     }
 
+    func testHorizonHitTestingAndBusyUnionFuzz() {
+        var rng = SplitMix64(seed: fuzzSeed)
+        let f = HorizonFixture()
+        for _ in 0..<fuzzIterations {
+            let count = rng.nextInt(in: 1...365)
+            let layout = HorizonStripLayout(width: Double(rng.nextInt(in: 320...1200)), count: count)
+            let index = rng.nextInt(in: 0...(count - 1))
+            XCTAssertEqual(layout.binIndex(at: Double(index) * layout.stride + layout.binWidth / 2), index)
+            var hours = Set<Int>()
+            let events = (0..<15).map { i -> CalendarEvent in
+                let start = rng.nextInt(in: 0...23)
+                let end = rng.nextInt(in: (start + 1)...24)
+                hours.formUnion(start..<end)
+                return f.event("e\(i)", Double(start), Double(end))
+            }
+            let strip = HorizonStripBuilder.buildCalendar(f.timelines(events, days: 1), calendar: f.calendar)
+            XCTAssertEqual(strip.bins.first?.busyMinutes, hours.count * 60)
+            XCTAssertLessThanOrEqual(strip.bins[0].heightRatio, 1)
+        }
+    }
+
     // MARK: - ObsidianTaskParser
 
     func testObsidianTaskParserFuzzInvariants() {

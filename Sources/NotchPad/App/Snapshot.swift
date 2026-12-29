@@ -29,6 +29,32 @@ enum Snapshot {
                 let url = dir.appendingPathComponent("\(lang)-\(i + 1)-\(tab.type.rawValue).png")
                 await capture(model: model, geometry: g, canvas: canvas, transparent: transparent, to: url)
 
+                if model.demo && (tab.type == .calendar || tab.type == .done) {
+                    let previousDays = tab.type == .calendar ? model.calendar.rangeDays : model.obsidian.diaryDays
+                    for days in [7, 30] {
+                        if tab.type == .calendar {
+                            model.calendar.setRangeDaysSilently(days)
+                            await model.calendar.reload(force: true)
+                        } else {
+                            model.obsidian.diaryDays = days
+                        }
+                        try? await Task.sleep(for: .milliseconds(250))
+                        let prefix = "\(lang)-\(tab.type.rawValue)-\(days)d"
+                        await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                                      to: dir.appendingPathComponent("\(prefix).png"))
+                        model.search.open(scope: .currentTab)
+                        model.search.queryText = L.s("评审", "review")
+                        await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                                      to: dir.appendingPathComponent("\(prefix)-search.png"))
+                        model.search.close()
+                    }
+                    if tab.type == .calendar {
+                        model.calendar.rangeDays = previousDays
+                    } else {
+                        model.obsidian.diaryDays = previousDays
+                    }
+                }
+
                 if tab.type == .github {
                     model.github.filter = .handledToday
                     try? await Task.sleep(for: .milliseconds(250))
@@ -188,6 +214,15 @@ enum Snapshot {
             await capture(model: model, geometry: smallG, canvas: smallCanvas, transparent: transparent,
                           to: dir.appendingPathComponent("\(lang)-small-search.png"))
             model.search.close()
+
+            if model.demo, let index = model.visibleTabs.firstIndex(where: { $0.type == .calendar }) {
+                model.tabIndex = index
+                model.calendar.setRangeDaysSilently(365)
+                await model.calendar.reload(force: true)
+                await capture(model: model, geometry: smallG, canvas: smallCanvas, transparent: transparent,
+                              to: dir.appendingPathComponent("\(lang)-small-calendar-365d.png"))
+                model.tabIndex = 0
+            }
 
             model.showingSettings = true
             model.settingsSection = .general

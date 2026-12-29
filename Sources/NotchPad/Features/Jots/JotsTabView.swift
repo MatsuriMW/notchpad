@@ -104,7 +104,7 @@ struct JotsView: View {
         let cal = Calendar.current
         let groups = Dictionary(grouping: jots) { cal.startOfDay(for: $0.date) }
             .sorted { $0.key > $1.key }
-        let dayIDs = groups.map { Fmt.yearMonth.string(from: $0.key) + "-" + String(cal.component(.day, from: $0.key)) }
+        let dayIDs = groups.map { DayKeyPolicy.legacyFoldDayKey($0.key, calendar: cal) }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 if groups.count > 1 && query.isEmpty {

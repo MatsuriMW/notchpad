@@ -11,6 +11,6 @@ let package = Package(
     targets: [
         .target(name: "NotchPadCore", path: "Sources/NotchPadCore"),
         .executableTarget(name: "NotchPad", dependencies: ["NotchPadCore"], path: "Sources/NotchPad"),
-        .testTarget(name: "NotchPadTests", dependencies: ["NotchPadCore"], path: "Tests/NotchPadTests"),
+        .testTarget(name: "NotchPadTests", dependencies: ["NotchPadCore", "NotchPad"], path: "Tests/NotchPadTests"),
     ]
 )

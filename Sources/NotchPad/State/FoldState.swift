@@ -21,6 +21,7 @@ final class FoldState: ObservableObject {
     @Published var pinnedCardCollapsed: Bool = false {
         didSet { persistBool(pinnedCardCollapsed, key: "fold.pinnedCardCollapsed") }
     }
+    @Published var showOverdue = false
     @Published var showEmptyCalendarDays: Bool = false {
         didSet { persistBool(showEmptyCalendarDays, key: "fold.showEmptyCalendarDays") }
     }

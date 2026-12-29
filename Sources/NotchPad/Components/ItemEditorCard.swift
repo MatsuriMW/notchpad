@@ -27,7 +27,7 @@ struct ItemEditorCard: View {
     var onTogglePin: (() -> Void)? = nil
     var onSetPriority: ((TaskPriority?) -> Void)? = nil
     var dueDate: Date? = nil
-    var dateOnly: Bool = false
+    var dateOnly = false
     var onSetDueDate: ((Date?) -> Void)? = nil
     var onSendToReminders: ((Date?) -> Void)? = nil
     var onOpenSource: (() -> Void)? = nil
@@ -114,14 +114,7 @@ struct ItemEditorCard: View {
                     .fixedSize()
                     .contentShape(Rectangle())
                     .help(L.s("发送到 Apple 提醒事项并设闹钟", "Send to Apple Reminders with alarm"))
-                    .popover(isPresented: $showingAlarmPopover, arrowEdge: .bottom) {
-                        ReminderSchedulePopover(
-                            model: model,
-                            initialDate: nil,
-                            onSelect: { date in onSendToReminders(date) },
-                            onDismiss: { showingAlarmPopover = false }
-                        )
-                    }
+                    .reminderSchedule(isPresented: $showingAlarmPopover, model: model, onSelect: onSendToReminders)
                 }
 
                 if let onTogglePin {
@@ -189,8 +182,7 @@ struct ItemEditorCard: View {
             if source == .reminder, let onSetDueDate {
                 ReminderEditorScheduleRow(
                     model: model,
-                    dueDate: dueDate,
-                    dateOnly: dateOnly,
+                    dueDate: dueDate, dateOnly: dateOnly,
                     onSetDueDate: onSetDueDate
                 )
             }

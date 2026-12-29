@@ -223,15 +223,8 @@ struct FilePipelineRow<M: View>: View {
                     }
                 }
             }
-            .popover(isPresented: $showingAlarmPopover, arrowEdge: .bottom) {
-                ReminderSchedulePopover(
-                    model: model,
-                    initialDate: nil,
-                    onSelect: { dueDate in
-                        model.sendImportantToReminders(title: item.title, priority: nil, dueDate: dueDate)
-                    },
-                    onDismiss: { showingAlarmPopover = false }
-                )
+            .reminderSchedule(isPresented: $showingAlarmPopover, model: model) { dueDate in
+                model.sendImportantToReminders(title: item.title, priority: nil, dueDate: dueDate)
             }
         }
     }

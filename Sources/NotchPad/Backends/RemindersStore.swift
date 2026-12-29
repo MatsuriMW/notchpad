@@ -99,10 +99,15 @@ final class RemindersStore: TodoBackend {
         return (r.alarms?.compactMap(\.absoluteDate).min(), false)
     }
 
-    func setDone(id: String, _ done: Bool) async {
-        guard let r = reminder(id) else { return }
-        r.isCompleted = done
-        try? store.save(r, commit: true)
+    func update(_ item: TodoItem, from previous: TodoItem) async -> Bool {
+        guard let r = reminder(item.id) else { return false }
+        if item.title != previous.title { r.title = item.title }
+        if item.dueDate != previous.dueDate || item.dateOnly != previous.dateOnly {
+            Self.schedule(r, due: item.dueDate, dateOnly: item.dateOnly)
+        }
+        if item.done != previous.done { r.isCompleted = item.done }
+        do { try store.save(r, commit: true); return true }
+        catch { r.reset(); return false }
     }
 
     func setPriority(id: String, _ priority: TaskPriority?) async {
@@ -111,21 +116,10 @@ final class RemindersStore: TodoBackend {
         try? store.save(r, commit: true)
     }
 
-    func setDueDate(id: String, _ dueDate: Date?) async {
-        guard let r = reminder(id) else { return }
-        Self.schedule(r, due: dueDate, dateOnly: false)
-        try? store.save(r, commit: true)
-    }
-
-    func rename(id: String, title: String) async {
-        guard let r = reminder(id) else { return }
-        r.title = title
-        try? store.save(r, commit: true)
-    }
-
-    func delete(id: String) async {
-        guard let r = reminder(id) else { return }
-        try? store.remove(r, commit: true)
+    func delete(_ item: TodoItem) async -> Bool {
+        guard let r = reminder(item.id), (r.title ?? "") == item.title, r.isCompleted == item.done else { return false }
+        do { try store.remove(r, commit: true); return true }
+        catch { return false }
     }
 
     func move(id: String, toList list: String) async {
@@ -149,7 +143,7 @@ final class RemindersStore: TodoBackend {
                                     done: r.isCompleted, created: r.creationDate ?? .distantPast,
                                     completed: r.completionDate, list: list,
                                     priority: TaskPriority.fromEventKit(r.priority),
-                                    dueDate: timing.date, dateOnly: timing.dateOnly)
+                                    dueDate: timing.date, dateOnly: timing.dateOnly, repeats: r.hasRecurrenceRules)
                 }
                 cont.resume(returning: items)
             }

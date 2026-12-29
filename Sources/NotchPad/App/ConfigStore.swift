@@ -232,7 +232,6 @@ enum ConfigStore {
             TabSpec(
                 type: .done,
                 title: "Done",
-                enabled: false,
                 color: TaskKeywordPalette.doneHex,
                 days: 3
             ),

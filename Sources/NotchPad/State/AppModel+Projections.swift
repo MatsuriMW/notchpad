@@ -47,6 +47,9 @@ extension AppModel {
                 add(listName, accent(i), sectionSince, true)
             }
         }
+        if plan.isEmpty, tabs.contains(where: { $0.type == .calendar }), let fallback = primaryReminderListName {
+            add(fallback, Theme.amber, sectionSince, hasDoneTab)
+        }
         return plan
     }
 

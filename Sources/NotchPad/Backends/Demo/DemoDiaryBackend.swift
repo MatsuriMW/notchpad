@@ -13,7 +13,7 @@ final class DemoDiaryBackend: DiaryTaskBackend {
         let key: (Date) -> String = { d in
             let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: d)
         }
-        return [
+        var samples = [
             ObsidianTask(
                 id: "/demo/2026_12_23.md:12", filePath: "/demo/2026_12_23.md", fileName: "2026_12_23.md", day: today, dayKey: key(today),
                 lineIndex: 12, keyword: "TODO", isCheckbox: false, isDone: false, priority: .b,
@@ -120,6 +120,21 @@ final class DemoDiaryBackend: DiaryTaskBackend {
                 timePrefix: nil, rawLine: "- TOREVIEW ..."
             ),
         ]
+        let titles = [L.s("整理课程评审反馈", "Summarize review feedback"), L.s("备课与阅读", "Lesson planning"),
+                      L.s("整理课堂笔记", "Organize class notes"), L.s("校对讲义", "Proofread handouts")]
+        for (offset, count) in [0, 0, 4, 0, 2, 3, 1, 0, 2, 1, 4, 1, 2, 0, 1, 3, 0, 2, 0, 1, 4, 1, 3, 2, 1, 0, 4, 1, 2, 3].enumerated() {
+            let day = cal.date(byAdding: .day, value: -offset, to: today) ?? today
+            let dayKey = key(day)
+            for i in 0..<count {
+                let title = titles[(i + offset) % titles.count]
+                samples.append(ObsidianTask(
+                    id: "/demo/\(dayKey).md:\(i)", filePath: "/demo/\(dayKey).md", fileName: "\(dayKey).md",
+                    day: day, dayKey: dayKey, lineIndex: i, keyword: "DONE", isCheckbox: false, isDone: true,
+                    title: title, rawTitle: title, timePrefix: nil, rawLine: "- DONE \(title)"
+                ))
+            }
+        }
+        return samples
     }()
 
     func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<[ObsidianTask], BackendError> {

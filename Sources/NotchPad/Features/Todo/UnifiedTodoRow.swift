@@ -152,8 +152,7 @@ struct UnifiedTodoRow: View {
                     onDelete: { _ in onDelete(false, nil) },
                     onTogglePin: onTogglePin,
                     onSetPriority: onSetPriority,
-                    dueDate: item.dueDate,
-                    dateOnly: item.dateOnly,
+                    dueDate: item.dueDate, dateOnly: item.dateOnly,
                     onSetDueDate: { date in reminders.setDueDate(item, to: date) },
                     onOpenWikiLink: model.diarySource.isObsidian ? onOpenWikiLink : nil
                 )
@@ -201,27 +200,12 @@ struct UnifiedTodoRow: View {
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
                 .contextMenu { contextMenuItems }
-                .popover(isPresented: $showingAlarmPopover, arrowEdge: .bottom) {
-                    if case .obsidian(let task) = entry {
-                        ReminderSchedulePopover(
-                            model: model,
-                            initialDate: nil,
-                            onSelect: { date in
-                                model.sendImportantToReminders(
-                                    title: task.title,
-                                    priority: task.priority,
-                                    dueDate: date
-                                )
-                            },
-                            onDismiss: { showingAlarmPopover = false }
-                        )
-                    } else if case .reminder(let item) = entry {
-                        ReminderSchedulePopover(
-                            model: model,
-                            initialDate: item.dueDate,
-                            onSelect: { date in reminders.setDueDate(item, to: date) },
-                            onDismiss: { showingAlarmPopover = false }
-                        )
+                .reminderSchedule(isPresented: $showingAlarmPopover, model: model, initialDate: entry.reminderItem?.dueDate) { date in
+                    switch entry {
+                    case .obsidian(let task):
+                        model.sendImportantToReminders(title: task.title, priority: task.priority, dueDate: date)
+                    case .reminder(let item):
+                        reminders.setDueDate(item, to: date)
                     }
                 }
             }

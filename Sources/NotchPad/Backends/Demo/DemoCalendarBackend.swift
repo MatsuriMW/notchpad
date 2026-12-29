@@ -44,7 +44,7 @@ final class DemoCalendar: CalendarBackend {
         let e5Start = isLateNight ? at(primaryDay, 15, 0) : at(primaryDay, 19, 0)
         let e5End = isLateNight ? at(primaryDay, 16, 30) : at(primaryDay, 20, 30)
 
-        return [
+        var samples = [
             CalendarEvent(
                 id: "demo-all-day", eventIdentifier: "demo-all-day",
                 title: L.s("年度总结材料准备", "Year-end summary prep"),
@@ -106,6 +106,21 @@ final class DemoCalendar: CalendarBackend {
                 calendarID: "cal-work", calendarTitle: L.s("工作", "Work"), calendarColorHex: "#B589BF"
             ),
         ]
+        let reviews = [5, 12, 19, 26]
+        for offset in 3..<30 where offset % 7 != 4 {
+            let day = cal.date(byAdding: .day, value: offset, to: today) ?? today
+            let start = at(day, 9, 0)
+            let trip = offset == 3
+            let hours = trip ? 26 : [2, 5, 3, 1, 4, 8, 4][offset % 7]
+            let title = reviews.contains(offset) ? L.s("课程方案评审", "Course plan review")
+                : (trip ? L.s("跨年出行", "Overnight trip") : L.s("备课与阅读", "Lesson planning and reading"))
+            samples.append(CalendarEvent(
+                id: "sample-\(offset)", eventIdentifier: "sample-\(offset)", title: title,
+                startDate: start, endDate: start.addingTimeInterval(Double(hours * 3600)), isAllDay: false,
+                calendarID: "cal-main", calendarTitle: L.s("日历", "Calendar"), calendarColorHex: "#6D8EB8"
+            ))
+        }
+        return samples
     }()
 
     var authorized: Bool { true }
@@ -142,6 +157,12 @@ final class DemoCalendar: CalendarBackend {
         )
         events.append(created)
         return .success(created)
+    }
+
+    func undoAddition(_ event: CalendarEvent) async -> Bool {
+        guard let index = events.firstIndex(of: event) else { return false }
+        events.remove(at: index)
+        return true
     }
 
     func openEvent(_ event: CalendarEvent) {}

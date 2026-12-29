@@ -46,6 +46,17 @@ class LintArchTests(unittest.TestCase):
             self.assertIn(("Sources/NotchPadCore/Bad/Leak.swift", "core-public-types"), rules)
             self.assertNotIn(("Sources/NotchPadCore/Good/Clean.swift", "core-public-types"), rules)
 
+    def test_popover_boundary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = "Sources/NotchPad/"
+            write_file(root, base + "Features/Calendar/Bad.swift", "button.popover(isPresented: $open) {}")
+            write_file(root, base + "Components/Horizon/Bad.swift", "view\n    .popover /* tooltip */\n    (item: $item) {}")
+            write_file(root, base + "Components/Hint.swift", 'Text(".popover(") // .popover(\nview.overlay { label }')
+            write_file(root, base + "App/ReminderSchedulePresentation.swift", "popover(isPresented: flag) {}")
+            hits = [(v.path, v.line) for v in lint_arch.check_repo(root) if v.rule == "no-swiftui-popover"]
+            self.assertCountEqual(hits, [(base + "Features/Calendar/Bad.swift", 1), (base + "Components/Horizon/Bad.swift", 2)])
+
     def test_dual_build_canimport(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
