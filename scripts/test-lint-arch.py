@@ -53,9 +53,18 @@ class LintArchTests(unittest.TestCase):
             write_file(root, base + "Features/Calendar/Bad.swift", "button.popover(isPresented: $open) {}")
             write_file(root, base + "Components/Horizon/Bad.swift", "view\n    .popover /* tooltip */\n    (item: $item) {}")
             write_file(root, base + "Components/Hint.swift", 'Text(".popover(") // .popover(\nview.overlay { label }')
+            write_file(root, base + "Components/Allowed.swift", "// lint-allow: no-swiftui-popover -- legacy interactive picker\nview.popover(isPresented: $open) {}")
+            write_file(root, base + "Components/BareAllow.swift", "// lint-allow: no-swiftui-popover\nview.popover(isPresented: $open) {}")
             write_file(root, base + "App/ReminderSchedulePresentation.swift", "popover(isPresented: flag) {}")
-            hits = [(v.path, v.line) for v in lint_arch.check_repo(root) if v.rule == "no-swiftui-popover"]
-            self.assertCountEqual(hits, [(base + "Features/Calendar/Bad.swift", 1), (base + "Components/Horizon/Bad.swift", 2)])
+            violations = lint_arch.check_repo(root)
+            hits = [(v.path, v.line) for v in violations if v.rule == "no-swiftui-popover"]
+            self.assertCountEqual(hits, [
+                (base + "Features/Calendar/Bad.swift", 1),
+                (base + "Components/Horizon/Bad.swift", 2),
+                (base + "Components/BareAllow.swift", 2),
+            ])
+            bare_reason = [(v.path, v.rule) for v in violations if v.rule == "reasoned-lint-allow"]
+            self.assertIn((base + "Components/BareAllow.swift", "reasoned-lint-allow"), bare_reason)
 
     def test_dual_build_canimport(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -88,10 +97,22 @@ class LintArchTests(unittest.TestCase):
                 "Sources/NotchPad/Features/Calendar/Bad.swift",
                 "import EventKit\n",
             )
+            write_file(
+                root,
+                "Tests/NotchPadTests/BadEventKitTest.swift",
+                "let store = EKEventStore()\n",
+            )
+            write_file(
+                root,
+                "Tests/NotchPadTests/AllowedEventKitTest.swift",
+                "// lint-allow: single-eventkit-store -- unit test constructing detached EKReminder\nlet store = EKEventStore()\n",
+            )
             rules = {(v.path, v.rule) for v in lint_arch.check_repo(root)}
             self.assertNotIn(("Sources/NotchPad/Infrastructure/EventKitHub.swift", "single-eventkit-store"), rules)
             self.assertIn(("Sources/NotchPad/Backends/CalendarStore.swift", "single-eventkit-store"), rules)
             self.assertIn(("Sources/NotchPad/Features/Calendar/Bad.swift", "single-eventkit-store"), rules)
+            self.assertIn(("Tests/NotchPadTests/BadEventKitTest.swift", "single-eventkit-store"), rules)
+            self.assertNotIn(("Tests/NotchPadTests/AllowedEventKitTest.swift", "single-eventkit-store"), rules)
 
     def test_safe_subprocess_and_reasoned_suppressions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

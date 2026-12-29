@@ -350,6 +350,7 @@ class VerifyLoopTests(unittest.TestCase):
                 "hasWorktreeChanges": False,
                 "hasStaged": False,
                 "changedFiles": ["scripts/verify-loop.py"],
+                "worktreeFiles": [],
             }
             fake_plan = {
                 "mode": "fast",
@@ -385,6 +386,113 @@ class VerifyLoopTests(unittest.TestCase):
             self.assertEqual(len(summaries), 1)
             payload = json.loads(summaries[0].read_text(encoding="utf-8"))
             self.assertEqual(payload.get("metrics"), {"totalDurationMs": 375})
+
+    def test_fast_mode_scopes_bundle_build_to_worktree_files(self) -> None:
+        branch_only = verify_loop.plan_verification(
+            changed_files=["Package.swift", "Sources/NotchPad/Features/Calendar/Agenda.swift"],
+            worktree_files=["Sources/NotchPad/Features/Calendar/Agenda.swift"],
+            mode="fast",
+        )
+        branch_ids = [s["id"] for s in branch_only["steps"]]
+        self.assertIn("swift-build", branch_ids)
+        self.assertNotIn("build-app", branch_ids)
+
+        wt_touched = verify_loop.plan_verification(
+            changed_files=["Package.swift", "Sources/NotchPad/Features/Calendar/Agenda.swift"],
+            worktree_files=["Package.swift"],
+            mode="fast",
+        )
+        wt_ids = [s["id"] for s in wt_touched["steps"]]
+        self.assertIn("build-app", wt_ids)
+        self.assertNotIn("swift-build", wt_ids)
+
+    def test_release_mode_plan_and_artifact_verification(self) -> None:
+        import plistlib
+        import zipfile
+
+        plan = verify_loop.plan_verification(changed_files=[], mode="release")
+        self.assertEqual(
+            [s["id"] for s in plan["steps"]],
+            [
+                "test-lint-arch",
+                "test-verify-loop",
+                "lint-arch",
+                "swift-test",
+                "swift-build",
+                "build-release",
+                "release-artifact-check",
+                "git-diff-check",
+            ],
+        )
+
+        def write_plist(path: Path, version: str, build: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(plistlib.dumps({
+                "CFBundleShortVersionString": version,
+                "CFBundleVersion": build,
+            }))
+
+        def write_zip(path: Path, entries: list[str]) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(path, "w") as zf:
+                for entry in entries:
+                    zf.writestr(entry, "data")
+
+        good_lipo = lambda _p: subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="Architectures in the fat file: NotchPad are: x86_64 arm64\n", stderr=""
+        )
+        arm_only_lipo = lambda _p: subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="Non-fat file: /tmp/x86_64-build/NotchPad is architecture: arm64\n", stderr=""
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_plist(root / "Info.plist", "1.15.0", "19")
+            app = root / "build" / "NotchPad.app" / "Contents"
+            write_plist(app / "Info.plist", "1.15.0", "19")
+            binary = app / "MacOS" / "NotchPad"
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_bytes(b"bin")
+            binary.chmod(0o755)
+            lic = app / "Resources" / "LICENSE"
+            lic.parent.mkdir(parents=True, exist_ok=True)
+            lic.write_text("MIT\n", encoding="utf-8")
+            zip_path = root / "dist" / "NotchPad-1.15.0.zip"
+            write_zip(zip_path, [
+                "NotchPad.app/Contents/MacOS/NotchPad",
+                "NotchPad.app/Contents/Resources/LICENSE",
+            ])
+
+            ok, errors, _ = verify_loop.verify_release_artifacts(root, lipo_runner=good_lipo)
+            self.assertTrue(ok, errors)
+
+            # Missing x86_64 fails
+            ok, errors, _ = verify_loop.verify_release_artifacts(root, lipo_runner=arm_only_lipo)
+            self.assertFalse(ok)
+            self.assertTrue(any("x86_64" in e for e in errors), errors)
+
+            # Version mismatch fails
+            write_plist(app / "Info.plist", "1.14.0", "18")
+            ok, errors, _ = verify_loop.verify_release_artifacts(root, lipo_runner=good_lipo)
+            self.assertFalse(ok)
+            self.assertTrue(any("mismatch" in e for e in errors), errors)
+            write_plist(app / "Info.plist", "1.15.0", "19")
+
+            # AppleDouble junk in zip fails
+            write_zip(zip_path, [
+                "NotchPad.app/Contents/MacOS/NotchPad",
+                "NotchPad.app/Contents/Resources/LICENSE",
+                "NotchPad.app/Contents/Resources/._LICENSE",
+            ])
+            ok, errors, _ = verify_loop.verify_release_artifacts(root, lipo_runner=good_lipo)
+            self.assertFalse(ok)
+            self.assertTrue(any("metadata" in e for e in errors), errors)
+
+            # Missing LICENSE in zip fails
+            write_zip(zip_path, ["NotchPad.app/Contents/MacOS/NotchPad"])
+            ok, errors, _ = verify_loop.verify_release_artifacts(root, lipo_runner=good_lipo)
+            self.assertFalse(ok)
+            self.assertTrue(any("LICENSE" in e for e in errors), errors)
 
 
 if __name__ == "__main__":
