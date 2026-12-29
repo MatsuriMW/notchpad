@@ -85,6 +85,7 @@ struct SettingsPipelineCard: View {
 
                 if let resolvedPath {
                     let sourceKind = MissingFileSourceKind.pipeline(
+                        mode: tab.resolvedPipelineMode,
                         stages: (tab.stages ?? []).map(\.title),
                         doneTitle: tab.resolvedDoneTitle,
                         showDone: tab.showDone ?? true
@@ -409,9 +410,13 @@ struct SettingsPipelineCard: View {
 
         guard response == .OK, let url = panel.url else { return }
         if !FileManager.default.fileExists(atPath: url.path) {
-            let headings = (tab.stages ?? []).map { "## \($0.title)\n" }
-                + ((tab.showDone ?? true) ? ["## \(tab.resolvedDoneTitle)\n"] : [])
-            let template = headings.joined(separator: "\n")
+            let template = MarkdownPipelineConfig.initialMarkdownTemplate(
+                mode: tab.resolvedPipelineMode,
+                stages: (tab.stages ?? []).map(\.title),
+                doneTitle: tab.resolvedDoneTitle,
+                showDone: tab.showDone ?? true,
+                defaultSectionTitle: L.s("常规", "General")
+            )
             try? template.write(to: url, atomically: true, encoding: .utf8)
         }
         model.setPipelineFile(at: rawIndex, path: url.path)

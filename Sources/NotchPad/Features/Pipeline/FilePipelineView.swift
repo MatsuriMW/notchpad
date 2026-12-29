@@ -39,7 +39,7 @@ struct FilePipelineView: View {
     }
     private var fileName: String { (filePath as NSString).lastPathComponent }
     private var missingFileSourceKind: MissingFileSourceKind {
-        .pipeline(stages: stages.map(\.title), doneTitle: doneTitle, showDone: showDone)
+        .pipeline(mode: spec.resolvedPipelineMode, stages: stages.map(\.title), doneTitle: doneTitle, showDone: showDone)
     }
 
     private static func sectionStorageKey(_ filePath: String) -> String {

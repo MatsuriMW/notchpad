@@ -175,12 +175,14 @@ extension AppModel {
                 "# 目标\n\n## \(heading) (\(month))\n- \n",
                 "# Goals\n\n## \(heading) (\(month))\n- \n"
             )
-        case .pipeline(let stages, let doneTitle, let showDone):
-            var headings = stages.map { "## \($0)\n" }
-            if showDone {
-                headings.append("## \(doneTitle)\n")
-            }
-            return headings.joined(separator: "\n")
+        case .pipeline(let mode, let stages, let doneTitle, let showDone):
+            return MarkdownPipelineConfig.initialMarkdownTemplate(
+                mode: mode,
+                stages: stages,
+                doneTitle: doneTitle,
+                showDone: showDone,
+                defaultSectionTitle: L.s("常规", "General")
+            )
         }
     }
 

@@ -68,6 +68,26 @@ public struct MarkdownPipelineConfig: Equatable, Sendable {
         let capturePart = defaultCaptureTags.joined(separator: ",")
         return "\(mode.rawValue)||\(stagePart)||\(doneTitle)||\(tagOptions.cacheKeyFragment)||\(capturePart)"
     }
+
+    public static func initialMarkdownTemplate(
+        mode: PipelineMode,
+        stages: [String],
+        doneTitle: String,
+        showDone: Bool,
+        defaultSectionTitle: String
+    ) -> String {
+        switch mode {
+        case .headings:
+            var headings = stages.map { "## \($0)\n" }
+            if showDone {
+                headings.append("## \(doneTitle)\n")
+            }
+            return headings.joined(separator: "\n")
+        case .tags:
+            let section = defaultSectionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "## \(section.isEmpty ? "General" : section)\n"
+        }
+    }
 }
 
 public struct MarkdownPipelineDocument: Equatable, Sendable {

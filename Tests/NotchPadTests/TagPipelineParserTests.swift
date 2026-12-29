@@ -317,6 +317,47 @@ final class TagPipelineParserTests: XCTestCase {
         XCTAssertEqual(item.displayTitleWithoutTags, "审美 [[Review Loop]]")
         XCTAssertEqual(item.plainTitleWithoutTags, "审美 Review Loop")
     }
+
+    func testInitialMarkdownTemplateDiffersByMode() {
+        let headingWithDone = MarkdownPipelineConfig.initialMarkdownTemplate(
+            mode: .headings,
+            stages: ["Draft", "Recorded"],
+            doneTitle: "Published",
+            showDone: true,
+            defaultSectionTitle: "General"
+        )
+        XCTAssertEqual(headingWithDone, "## Draft\n\n## Recorded\n\n## Published\n")
+
+        let headingNoDone = MarkdownPipelineConfig.initialMarkdownTemplate(
+            mode: .headings,
+            stages: ["Backlog", "Doing"],
+            doneTitle: "Done",
+            showDone: false,
+            defaultSectionTitle: "General"
+        )
+        XCTAssertEqual(headingNoDone, "## Backlog\n\n## Doing\n")
+
+        XCTAssertEqual(
+            MarkdownPipelineConfig.initialMarkdownTemplate(
+                mode: .tags,
+                stages: ["Draft", "Recorded"],
+                doneTitle: "Published",
+                showDone: true,
+                defaultSectionTitle: "常规"
+            ),
+            "## 常规\n"
+        )
+        XCTAssertEqual(
+            MarkdownPipelineConfig.initialMarkdownTemplate(
+                mode: .tags,
+                stages: ["Draft"],
+                doneTitle: "Done",
+                showDone: true,
+                defaultSectionTitle: "   "
+            ),
+            "## General\n"
+        )
+    }
 }
 
 private struct SplitMix64 {

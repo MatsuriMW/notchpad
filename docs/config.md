@@ -119,16 +119,62 @@
 
 ## 流水线 `pipeline`
 
-几段按顺序往下走，最后一段之后是「完成」。点圆圈往下一段走；完成的点一下会退回原来那段。
+几段按顺序往下走，最后一段之后是「完成」。点圆圈往下一段走；完成的点一下会退回原来那段。未绑定文件时使用 Apple 提醒事项；绑定本地 Markdown 文件后支持两种同步模式（`"headings"` 按标题搬移，或 `"tags"` 保持原分组原地改写行内标签），并内置 `DispatchSource` 文件实时监听与 `(mtime, size)` 双指纹缓存。
 
 | 字段 | 说明 |
 |---|---|
-| `file` | 可选。绑定一个自定义 Markdown 文件路径（支持 `/`、`~`，或相对于 Obsidian Vault / 配置目录），按 `## 阶段名` 标题读写完整流水线（兼容无标题纯列表）；留空时使用 Apple 提醒事项。也可在内置设置「流水线文件绑定」中直接选择、新建或解绑 |
-| `stages` | 从上到下的几段，每段是 `{ "title": "显示名", "list": "提醒事项里的列表名" }`。`list` 不写就和 `title` 一样 |
-| `doneTitle` | 「完成」那一段叫什么，比如 `"已拍"`。只显示最近 10 条，旁边写着本月完成了几条 |
+| `file` | 可选。绑定一个自定义 Markdown 文件路径（支持 `/`、`~`，或相对于 Obsidian Vault / 配置目录）；留空时使用 Apple 提醒事项。也可在内置设置「流水线文件绑定」中直接选择、新建或解绑 |
+| `pipelineMode` | 可选。`"headings"`（默认，按 `## 阶段名` 搬移条目）或 `"tags"`（保留原有 `## 分组` 标题，原地改写 `#<stageTagPrefix>/<stage>` 行内标签；展示与全局搜索会自动隐藏标签，并把活跃推进阶段排在初始阶段前） |
+| `stageTagPrefix` | 可选（`tags` 模式）。行内阶段标签前缀，默认 `"status"`，对应 `#status/<stage>` |
+| `omitFirstStageTag` | 可选（`tags` 模式）。布尔值，默认 `true`。无阶段标签的条目归入第 0 阶段；退回第 0 阶段时移除阶段标签 |
+| `excludedStageTags` | 可选（`tags` 模式）。需从主视图与完成区隐藏的终态标签名数组，例如 `["archived"]` |
+| `filterTags` | 可选。顶部固定的筛选标签胶囊，如 `["#video", "#article"]`；省略时自动从文件中聚合最多 5 个高频非阶段标签 |
+| `defaultCaptureTags` | 可选。通过输入框新增顶层条目时自动附加的标签（若已包含则不重复追加） |
+| `stages` | 从上到下的几段，每段是 `{ "title": "显示名", "list": "提醒事项列表名", "tag": "行内阶段标签名" }`。`list` 与 `tag` 不写时均默认与 `title` 一样 |
+| `doneTitle` | 「完成」那一段叫什么，比如 `"已发布"`。默认只显示最近 10 条（筛选/搜索时展示全部命中） |
+| `doneTag` | 可选（`tags` 模式）。完成态对应的行内标签名，默认同 `doneTitle` |
 | `showDone` | 布尔值，默认 `true`。设为 `false` 可隐藏底部的完成区 |
+| `promoteFolder` | 可选。右键「生成独立笔记…」的目标子目录（相对于 Obsidian Vault） |
+| `promoteTemplate` | 可选。右键「生成独立笔记…」使用的模板相对路径（相对于 Obsidian Vault） |
 
-在提醒事项里，每一段是一个列表，「完成」就是勾掉。所以在手机上把一条从「选题」列表移到「待拍」列表，刘海里它也会跟着换段。
+在提醒事项模式下，每一段是一个列表，「完成」就是勾掉。所以在手机上把一条从「待规划」列表移到「进行中」列表，刘海里它也会跟着换段。
+
+`"tags"` 模式示例（配合通用 Markdown 分组文件使用）：
+
+```json
+{
+  "type": "pipeline",
+  "title": "Ideas",
+  "color": "#68C28E",
+  "pipelineMode": "tags",
+  "file": "ContentPipeline.md",
+  "stageTagPrefix": "status",
+  "omitFirstStageTag": true,
+  "excludedStageTags": ["archived"],
+  "filterTags": ["#video", "#article"],
+  "defaultCaptureTags": ["#video"],
+  "showDone": true,
+  "doneTitle": "Published",
+  "stages": [
+    { "title": "Draft", "tag": "draft" },
+    { "title": "In Progress", "tag": "in-progress" },
+    { "title": "Recorded", "tag": "recorded" }
+  ]
+}
+```
+
+## URL Scheme
+
+刘海记注册了轻量 `notchpad://` URL Scheme，方便与 Keyboard Maestro、Raycast 或快捷指令联动：
+
+| URL | 作用 |
+|---|---|
+| `notchpad://toggle` | 等价于全局热键展开/收起面板 |
+| `notchpad://tab?name=<TabTitle>` | 展开并切换到同名可见 Tab（需 URL 编码） |
+| `notchpad://shield?enabled=1\|0\|toggle` | 开启、关闭或切换演示/录制免打扰锁 |
+| `notchpad://cue?action=stop` | 退出当前刘海提词聚焦条 |
+
+> **安全边界与平台说明**：URL Scheme 仅限轻量 UI 与模式切换，拒绝接受任何文件路径或执行磁盘写入。开启免打扰锁时会禁用顶部悬停展开并把窗体 `sharingType` 设为 `.none`；由于 macOS 14+ ScreenCaptureKit 在部分全屏采集模式下可能忽略 `sharingType`，请以「禁用悬停展开」作为硬防穿帮兜底，正式录屏前建议试录确认。
 
 ## 分段清单 `sections`
 
