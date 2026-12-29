@@ -125,6 +125,13 @@ private struct DoingTaskList: View {
             }
             .padding(.horizontal, 6)
 
+            if model.showTimeHints {
+                TimelineView(.everyMinute) { context in
+                    DoingAmbientObserver(calendar: model.calendar, progress: model.todoProgress, items: allItems,
+                                         spec: model.calendarTabSpec, boundary: model.diaryDayBoundary, now: context.date)
+                }
+            }
+
             if let err = obsidian.writeNotice {
                 InlineNoticeBanner(text: err)
             }

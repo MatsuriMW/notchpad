@@ -430,6 +430,13 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
 
     # 10. fold-state-ownership (persistent fold state must live in FoldState)
     if rel.startswith(("Sources/NotchPad/Features/", "Sources/NotchPad/Components/")):
+        for m in re.finditer(r'""".*?"""|"(?:\\.|[^"\\])*"|(\bpopover\s*\()', code, re.DOTALL):
+            if not m.group(1):
+                continue
+            violations.append(Violation(
+                "no-swiftui-popover", rel, line_number_at(code, m.start()),
+                "keep hints in a non-interactive overlay and route alarms through reminderSchedule",
+            ))
         for m in FOLD_STATE_RE.finditer(code):
             ln = line_number_at(code, m.start())
             if "fold-state-ownership" not in allowed.get(ln, set()):

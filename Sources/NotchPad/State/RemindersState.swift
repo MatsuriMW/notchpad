@@ -23,6 +23,7 @@ final class RemindersState: ObservableObject {
 
     private let backend: TodoBackend
     private var gate = RefreshGate(minInterval: 15)
+    private var revision = 0
     private var reloadTask: Task<Void, Never>?
 
     init(backend: TodoBackend) {
@@ -68,6 +69,8 @@ final class RemindersState: ObservableObject {
 
     func reload() async {
         guard state == .ready else { return }
+        revision += 1
+        let token = revision
         gate.recordLoaded()
         let plan = planProvider()
         let backendRef = backend
@@ -83,6 +86,7 @@ final class RemindersState: ObservableObject {
                 result[name] = sorted(items)
             }
         }
+        guard token == revision else { return }
         withAnimation(.easeOut(duration: 0.14)) { lists = result }
     }
 
@@ -98,16 +102,24 @@ final class RemindersState: ObservableObject {
         return (limited, done.filter { ($0.completed ?? .distantPast) >= monthStart }.count)
     }
 
-    func add(_ title: String, list: String, priority: TaskPriority? = nil, dueDate: Date? = nil, dateOnly: Bool = false, completed: Bool = false, onAdded: ((TodoItem?) -> Void)? = nil) {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil, dueDate: Date? = nil, dateOnly: Bool = false,
+             completed: Bool = false, onAdded: ((TodoItem?) -> Void)? = nil) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         Task {
-            guard let item = await backend.add(t, list: list, priority: priority, dueDate: dueDate, dateOnly: dateOnly, completed: completed) else {
-                onAdded?(nil)
+            guard let item = await backend.add(t, list: list, priority: priority, dueDate: dueDate,
+                                               dateOnly: dateOnly, completed: completed) else {
+                if let onAdded {
+                    onAdded(nil)
+                    scheduleReload()
+                } else {
+                    writeFailed()
+                }
                 return
             }
+            revision += 1
             withAnimation(.snappy) {
-                lists[list] = sorted((lists[list] ?? []) + [item])
+                lists[list] = sorted((lists[list] ?? []).filter { $0.id != item.id } + [item])
             }
             onAdded?(item)
         }
@@ -116,6 +128,7 @@ final class RemindersState: ObservableObject {
     func setPriority(_ item: TodoItem, to priority: TaskPriority?) {
         guard item.priority != priority else { return }
         if let i = lists[item.list]?.firstIndex(where: { $0.id == item.id }) {
+            revision += 1
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                 lists[item.list]?[i].priority = priority
             }
@@ -123,30 +136,60 @@ final class RemindersState: ObservableObject {
         Task { await backend.setPriority(id: item.id, priority) }
     }
 
-    func setDueDate(_ item: TodoItem, to dueDate: Date?) {
-        guard item.dueDate != dueDate || item.dateOnly else { return }
-        if let i = lists[item.list]?.firstIndex(where: { $0.id == item.id }) {
-            withAnimation(.easeOut(duration: 0.14)) {
-                lists[item.list]?[i].dueDate = dueDate
-                lists[item.list]?[i].dateOnly = false
+    private func writeFailed() {
+        CaptureToastHUD.shared.show(L.s("未能保存，请检查提醒事项权限与清单。", "Save failed. Check Reminders access and list."), isError: true)
+        scheduleReload()
+    }
+
+    func update(_ item: TodoItem, from previous: TodoItem, onSaved: (() -> Void)? = nil) {
+        var current: TodoItem
+        if let i = lists[previous.list]?.firstIndex(where: { $0.id == previous.id }),
+           var existing = lists[previous.list]?[i] {
+            if item.title != previous.title { existing.title = item.title }
+            if item.dueDate != previous.dueDate || item.dateOnly != previous.dateOnly {
+                existing.dueDate = item.dueDate
+                existing.dateOnly = item.dateOnly
+            }
+            if item.done != previous.done {
+                existing.done = item.done
+                existing.completed = item.done ? Date() : nil
+            }
+            current = existing
+            lists[previous.list]?[i] = current
+        } else {
+            // Undo can fire after a reload stripped a completed item from lists (when includeDone == false).
+            current = item
+            current.completed = item.done ? Date() : nil
+            if !current.done {
+                lists[item.list] = sorted((lists[item.list] ?? []).filter { $0.id != current.id } + [current])
             }
         }
-        Task { await backend.setDueDate(id: item.id, dueDate) }
+        revision += 1
+        Task {
+            guard await backend.update(current, from: previous) else { writeFailed(); return }
+            onSaved?()
+            if item.done != previous.done {
+                if item.repeats { scheduleReload() }
+                try? await Task.sleep(for: .milliseconds(240))
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                    lists[item.list] = sorted(lists[item.list] ?? [])
+                }
+            }
+        }
+    }
+
+    func setDueDate(_ item: TodoItem, to dueDate: Date?) {
+        guard item.dueDate != dueDate || item.dateOnly else { return }
+        var changed = item
+        changed.dueDate = dueDate
+        changed.dateOnly = false
+        update(changed, from: item)
     }
 
     func toggle(_ item: TodoItem) {
-        let done = !item.done
-        if let i = lists[item.list]?.firstIndex(where: { $0.id == item.id }) {
-            lists[item.list]?[i].done = done
-            lists[item.list]?[i].completed = done ? Date() : nil
-        }
-        Task { await backend.setDone(id: item.id, done) }
-        Task {
-            try? await Task.sleep(for: .milliseconds(240))
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                lists[item.list] = sorted(lists[item.list] ?? [])
-            }
-        }
+        var changed = item
+        changed.done.toggle()
+        update(changed, from: item)
     }
 
     func advance(_ item: TodoItem, in tab: TabSpec) {
@@ -166,12 +209,18 @@ final class RemindersState: ObservableObject {
         moved.list = list
         moved.done = done
         moved.completed = done ? (item.done ? item.completed : Date()) : nil
+        revision += 1
         withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
             lists[item.list]?.removeAll { $0.id == item.id }
             lists[list] = sorted((lists[list] ?? []) + [moved])
         }
         Task {
-            if done != item.done { await backend.setDone(id: item.id, done) }
+            if done != item.done {
+                var changed = item
+                changed.done = done
+                changed.completed = moved.completed
+                guard await backend.update(changed, from: item) else { writeFailed(); return }
+            }
             if list != item.list { await backend.move(id: item.id, toList: list) }
             scheduleReload()
         }
@@ -198,8 +247,9 @@ final class RemindersState: ObservableObject {
     func rename(_ item: TodoItem, to title: String) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, t != item.title else { return }
-        if let i = lists[item.list]?.firstIndex(where: { $0.id == item.id }) { lists[item.list]?[i].title = t }
-        Task { await backend.rename(id: item.id, title: t) }
+        var changed = item
+        changed.title = t
+        update(changed, from: item)
     }
 
     func delete(_ item: TodoItem) {
@@ -209,7 +259,8 @@ final class RemindersState: ObservableObject {
         }
         onItemKeyRemoved(item.pinKey)
         withAnimation(.snappy) { lists[item.list]?.removeAll { $0.id == item.id } }
-        Task { await backend.delete(id: item.id) }
+        revision += 1
+        Task { if !(await backend.delete(item)) { writeFailed() } }
     }
 
     // MARK: 拖拽

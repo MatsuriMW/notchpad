@@ -62,7 +62,15 @@ extension AppModel {
                 ))
             }
         case .calendar:
-            for ev in calendar.events {
+            let agenda = agendaItems(now: Date())
+            for item in agenda.reminders {
+                guard let score = SearchMatcher.score(reminder: item, query: query), let due = item.dueDate else { continue }
+                let when = ReminderScheduleFormatter.display(for: due, zh: L.zh, dateOnly: item.dateOnly).text
+                push(GlobalSearchHit(id: "cal-rem:\(index):\(item.id)", tabIndex: index, icon: "bell",
+                    iconColor: Theme.amber, title: item.title, subtitle: when, badge: item.list, badgeColor: Theme.amber,
+                    isDone: false, isPinned: false, score: score, openExternal: nil))
+            }
+            for ev in agenda.events {
                 guard let s = SearchMatcher.score(event: ev, query: query) else { continue }
                 let timeLabel = ev.isAllDay ? L.s("全天", "All-day") : "\(Fmt.shortMonthDay.string(from: ev.startDate)) \(Fmt.time.string(from: ev.startDate))"
                 let sub = [timeLabel, ev.location].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")

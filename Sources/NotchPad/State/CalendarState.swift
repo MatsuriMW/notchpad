@@ -7,15 +7,24 @@ import NotchPadCore
 /// macOS Calendar domain state: tracks selected calendars and exposes natural-day vertical timelines.
 @MainActor
 final class CalendarState: ObservableObject {
-    @Published private(set) var availableCalendars: [CalendarSourceInfo] = []
-    @Published private(set) var events: [CalendarEvent] = []
-    @Published private(set) var state: SourceState = .idle
+    private struct Snapshot: Equatable {
+        var state: SourceState
+        var calendars: [CalendarSourceInfo] = []
+        var events: [CalendarEvent] = []
+    }
+
+    @Published private var snapshot = Snapshot(state: .idle)
+    var availableCalendars: [CalendarSourceInfo] { snapshot.calendars }
+    var events: [CalendarEvent] { snapshot.events }
+    var state: SourceState { snapshot.state }
     @Published var writeNotice: String?
+    @Published var agendaSource: AgendaSource = .all
     @Published var selectedCalendarID: String?
+    private let demo: Bool
     @Published var rangeDays: Int {
         didSet {
             guard rangeDays != oldValue else { return }
-            UserDefaults.standard.set(rangeDays, forKey: "calendarRangeDays")
+            if !demo { UserDefaults.standard.set(rangeDays, forKey: "calendarRangeDays") }
             if !suppressRangeChangedCallback {
                 onRangeDaysChanged()
             }
@@ -31,9 +40,10 @@ final class CalendarState: ObservableObject {
     private var suppressRangeChangedCallback = false
     private var connecting = false
 
-    init(backend: CalendarBackend, initialDays: Int, presets: [Int]) {
+    init(backend: CalendarBackend, initialDays: Int, presets: [Int], demo: Bool) {
+        self.demo = demo
         self.backend = backend
-        let saved = UserDefaults.standard.integer(forKey: "calendarRangeDays")
+        let saved = demo ? 0 : UserDefaults.standard.integer(forKey: "calendarRangeDays")
         rangeDays = DayRangePolicy.calendar.resolveInitial(saved: saved, configured: initialDays)
     }
 
@@ -55,9 +65,10 @@ final class CalendarState: ObservableObject {
 
     func connect() async {
         guard state != .ready else {
-            refreshCalendarsList()
             if gate.shouldRefresh() {
                 await reload(force: true)
+            } else {
+                refreshCalendarsList()
             }
             return
         }
@@ -67,13 +78,14 @@ final class CalendarState: ObservableObject {
         }
         connecting = true
         defer { connecting = false }
-        state = await backend.start { [weak self] in
+        let access = await backend.start { [weak self] in
             self?.scheduleReload()
         }
-        if state == .ready {
-            refreshCalendarsList()
-            await reload(force: true)
+        guard access == .ready else {
+            snapshot = Snapshot(state: access)
+            return
         }
+        await loadSnapshot()
     }
 
     func didExpand() {
@@ -91,7 +103,6 @@ final class CalendarState: ObservableObject {
         reloadTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, let self else { return }
-            self.refreshCalendarsList()
             await self.reload(force: true)
         }
     }
@@ -100,7 +111,7 @@ final class CalendarState: ObservableObject {
         guard state == .ready else { return }
         let list = backend.availableCalendars()
         if list != availableCalendars {
-            availableCalendars = list
+            snapshot.calendars = list
         }
     }
 
@@ -114,30 +125,29 @@ final class CalendarState: ObservableObject {
     }
 
     func reload(force: Bool = false) async {
-        guard state == .ready, let spec = specProvider() else { return }
-        guard gate.shouldRefresh(force: force) else { return }
+        guard state == .ready, gate.shouldRefresh(force: force) else { return }
+        await loadSnapshot()
+    }
+
+    // Publishing .ready with an empty placeholder briefly advertises a completely free day.
+    private func loadSnapshot() async {
         gate.recordLoaded()
-        refreshCalendarsList()
-
-        let selectors = spec.resolvedCalendarSelectors
-        guard !selectors.isEmpty else {
-            if !events.isEmpty {
-                withAnimation(.easeOut(duration: 0.16)) { events = [] }
-            }
-            selectedCalendarID = nil
-            return
-        }
-
+        let calendars = backend.availableCalendars()
+        let selectors = specProvider()?.resolvedCalendarSelectors ?? []
         let range = CalendarTimelineBuilder.dateRange(days: rangeDays)
-        let fetched = await backend.fetchEvents(calendarSelectors: selectors, start: range.start, end: range.end)
-        let tracked = trackedCalendars(for: spec)
+        let fetched = selectors.isEmpty ? [] : await backend.fetchEvents(
+            calendarSelectors: selectors, start: range.start, end: range.end
+        )
+        let tracked = CalendarTimelineBuilder.filterCalendars(calendars, selectedSelectors: selectors)
         if let selectedCalendarID, !tracked.contains(where: { $0.id == selectedCalendarID }) {
             self.selectedCalendarID = nil
         }
-        if fetched != events {
-            withAnimation(.easeOut(duration: 0.18)) {
-                events = fetched
-            }
+        let next = Snapshot(state: .ready, calendars: calendars, events: fetched)
+        guard next != snapshot else { return }
+        if state == .ready {
+            withAnimation(.easeOut(duration: 0.18)) { snapshot = next }
+        } else {
+            snapshot = next
         }
     }
 
@@ -153,6 +163,7 @@ final class CalendarState: ObservableObject {
     func addEvent(
         _ draft: CalendarEventDraft,
         calendarID: String?,
+        onFailure: (() -> Void)? = nil,
         onSuccess: ((CalendarEvent) -> Void)? = nil
     ) {
         writeNotice = nil
@@ -168,13 +179,25 @@ final class CalendarState: ObservableObject {
                         next.removeAll { $0.id == created.id }
                         next.append(created)
                         next.sort { $0.startDate < $1.startDate }
-                        events = next
+                        snapshot.events = next
                     }
                 }
                 refresh(force: true)
                 onSuccess?(created)
             case .failure(let err):
                 writeNotice = err.message
+                onFailure?()
+            }
+        }
+    }
+
+    func undoAddition(_ event: CalendarEvent) {
+        Task {
+            if await backend.undoAddition(event) {
+                snapshot.events.removeAll { $0.id == event.id }
+                refresh(force: true)
+            } else {
+                writeNotice = L.s("无法撤销，请检查系统日历。", "Cannot undo. Check Calendar.")
             }
         }
     }

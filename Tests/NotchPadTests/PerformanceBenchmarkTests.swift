@@ -15,6 +15,21 @@ final class PerformanceBenchmarkTests: XCTestCase {
         return elapsedMs
     }
 
+    func testHorizonAggregationBenchmark() {
+        let f = HorizonFixture()
+        let events = (0..<500).map { i -> CalendarEvent in
+            let start = Double((i % 365) * 24 + 8 + i % 10)
+            return f.event("e\(i)", start, start + 2, allDay: i % 15 == 0)
+        }
+        let days = f.timelines(events, days: 365)
+        var count = 0
+        let ms = Self.measureMs("horizon_365d_500ev", iterations: 50) {
+            count = HorizonStripBuilder.buildCalendar(days, calendar: f.calendar).bins.count
+        }
+        XCTAssertEqual(count, 365)
+        XCTAssertLessThan(ms / 50, 1)
+    }
+
     func testCoreHotPathBenchmarks() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!

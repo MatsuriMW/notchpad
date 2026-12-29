@@ -47,8 +47,7 @@ struct TodoRow<M: View>: View {
                 onCancel: { reminders.endEdit(save: false) },
                 onDelete: { _ in reminders.delete(item) },
                 onSetPriority: { p in reminders.setPriority(item, to: p) },
-                dueDate: item.dueDate,
-                dateOnly: item.dateOnly,
+                dueDate: item.dueDate, dateOnly: item.dateOnly,
                 onSetDueDate: { date in reminders.setDueDate(item, to: date) },
                 onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
             )

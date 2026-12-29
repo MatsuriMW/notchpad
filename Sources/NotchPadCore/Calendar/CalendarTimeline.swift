@@ -81,6 +81,7 @@ public enum CalendarEventStatus: Equatable, Sendable {
 public enum CalendarTimelineEntry: Identifiable, Equatable, Sendable {
     case event(event: CalendarEvent, status: CalendarEventStatus, isOverlappingPrevious: Bool)
     case nowMarker(now: Date, nextEventInMinutes: Int?)
+    case dayCutoff(Date)
     case gap(start: Date, end: Date, minutes: Int)
 
     public var id: String {
@@ -89,6 +90,8 @@ public enum CalendarTimelineEntry: Identifiable, Equatable, Sendable {
             return "ev:\(event.id)"
         case .nowMarker:
             return "now"
+        case .dayCutoff:
+            return "day-cutoff"
         case .gap(let start, let end, _):
             return "gap:\(Int(start.timeIntervalSince1970))-\(Int(end.timeIntervalSince1970))"
         }
@@ -181,6 +184,7 @@ public enum CalendarTimelineBuilder {
         days: Int,
         now: Date = Date(),
         gapThresholdMinutes: Int = 45,
+        dayCutoff: DayBoundary = .midnight,
         calendar: Calendar = .current
     ) -> [CalendarDayTimeline] {
         let count = DayRangePolicy.calendar.clamp(days)
@@ -295,15 +299,21 @@ public enum CalendarTimelineBuilder {
                 entries.append(.nowMarker(now: now, nextEventInMinutes: nil))
             }
 
-            let comps = calendar.dateComponents([.year, .month, .day], from: dayStart)
-            let y = comps.year ?? 0
-            let m = comps.month ?? 1
-            let d = comps.day ?? 1
-            let dayKey = "\(y)-\(m < 10 ? "0" : "")\(m)-\(d < 10 ? "0" : "")\(d)"
+            if isToday, let cutoff = DayAmbientTimelineBuilder.cutoff(on: dayStart, boundary: dayCutoff, calendar: calendar) {
+                let index = entries.firstIndex { entry in
+                    switch entry {
+                    case .event(let event, _, _): return event.startDate >= cutoff
+                    case .nowMarker(let time, _): return time >= cutoff
+                    case .gap(let start, _, _): return start >= cutoff
+                    case .dayCutoff: return false
+                    }
+                } ?? entries.endIndex
+                entries.insert(.dayCutoff(cutoff), at: index)
+            }
 
             return CalendarDayTimeline(
                 day: dayStart,
-                dayKey: dayKey,
+                dayKey: DayKeyPolicy.canonicalDayKey(dayStart, calendar: calendar),
                 isToday: isToday,
                 allDayEvents: allDay,
                 entries: entries,

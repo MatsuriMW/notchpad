@@ -53,6 +53,10 @@ enum Fmt {
 }
 
 extension DiarySourceConfig {
+    var cutoffLabel: String {
+        isObsidian ? L.s("日记日切", "Diary rollover") : L.s("备忘录日切", "Notes rollover")
+    }
+
     var shortSourceLabel: String {
         isObsidian ? L.s("日记", "Diary") : L.s("备忘录", "Notes")
     }

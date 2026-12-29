@@ -13,7 +13,8 @@ struct TodoItem: Identifiable, Equatable {
     var list: String
     var priority: TaskPriority? = nil
     var dueDate: Date? = nil
-    var dateOnly: Bool = false
+    var dateOnly = false
+    var repeats = false
 
     var pinKey: String { "rem:\(id)" }
 }
@@ -224,11 +225,9 @@ protocol TodoBackend: AnyObject {
     func ensureLists(_ lists: [(name: String, color: Color)])
     func items(list: String, doneSince: Date, includeDone: Bool) async -> [TodoItem]
     func add(_ title: String, list: String, priority: TaskPriority?, dueDate: Date?, dateOnly: Bool, completed: Bool) async -> TodoItem?
-    func setDone(id: String, _ done: Bool) async
+    func update(_ item: TodoItem, from previous: TodoItem) async -> Bool
     func setPriority(id: String, _ priority: TaskPriority?) async
-    func setDueDate(id: String, _ dueDate: Date?) async
-    func rename(id: String, title: String) async
-    func delete(id: String) async
+    func delete(_ item: TodoItem) async -> Bool
     func move(id: String, toList: String) async
 }
 
@@ -268,6 +267,7 @@ protocol CalendarBackend: AnyObject {
     func availableCalendars() -> [CalendarSourceInfo]
     func fetchEvents(calendarSelectors: [String], start: Date, end: Date) async -> [CalendarEvent]
     func addEvent(_ draft: CalendarEventDraft, calendarID: String?) async -> Result<CalendarEvent, BackendError>
+    func undoAddition(_ event: CalendarEvent) async -> Bool
     func openEvent(_ event: CalendarEvent)
 }
 

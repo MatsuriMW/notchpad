@@ -105,8 +105,8 @@ extension AppModel {
             let items = unifiedDoneItems(days: obsidian.diaryDays)
             return (items.filter { SearchMatcher.matches(done: $0, query: query) }.count, items.count)
         case .calendar:
-            let items = calendar.filteredEvents()
-            return (items.filter { SearchMatcher.matches(event: $0, query: query) }.count, items.count)
+            let items = agendaItems(now: Date())
+            return (items.filtered(query).count, items.count)
         case .github:
             let base = github.hideBots ? github.items.filter { !$0.isBot } : github.items
             let open = GitHubGraphQL.openItems(base)

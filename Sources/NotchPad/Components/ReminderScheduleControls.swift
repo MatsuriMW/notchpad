@@ -310,14 +310,7 @@ struct ReminderEditorScheduleRow: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .popover(isPresented: $showingPopover, arrowEdge: .bottom) {
-                        ReminderSchedulePopover(
-                            model: model,
-                            initialDate: dueDate,
-                            onSelect: onSetDueDate,
-                            onDismiss: { showingPopover = false }
-                        )
-                    }
+                    .reminderSchedule(isPresented: $showingPopover, model: model, initialDate: dueDate, onSelect: onSetDueDate)
                 }
             }
             .scrollIndicators(.never)

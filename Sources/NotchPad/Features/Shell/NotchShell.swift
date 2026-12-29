@@ -164,7 +164,10 @@ private struct PanelBodyContainer: View {
                     switch tab.type {
                     case .todo: TodoTabView(model: model, search: search, spec: tab, index: i)
                     case .doing: DoingTabView(model: model, search: search, spec: tab, index: i)
-                    case .calendar: CalendarTabView(model: model, calendar: model.calendar, search: search, spec: tab, index: i)
+                    case .calendar:
+                        TimelineView(.everyMinute) { context in
+                            CalendarTabView(model: model, calendar: model.calendar, search: search, spec: tab, index: i, now: context.date)
+                        }
                     case .github: GitHubTabView(model: model, github: model.github, search: search, spec: tab, index: i)
                     case .pipeline: PipelineView(model: model, reminders: model.reminders, search: search, spec: tab, index: i)
                     case .sections: SectionsView(model: model, search: search, spec: tab, index: i)
@@ -357,6 +360,7 @@ struct HeaderRight: View {
                     Toggle("English", isOn: Binding(get: { !L.zh }, set: { if $0 { model.setLanguage("en") } }))
                 }
                 Divider()
+                Toggle(L.s("时间提示", "Time hints"), isOn: $model.showTimeHints)
                 Toggle(L.s("开机时启动", "Launch at Login"), isOn: Binding(get: { LoginItem.enabled }, set: { LoginItem.set($0) }))
                 Divider()
                 Button(L.s("退出刘海记", "Quit NotchPad")) { NSApp.terminate(nil) }

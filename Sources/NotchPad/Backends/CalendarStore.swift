@@ -103,6 +103,13 @@ final class CalendarStore: CalendarBackend {
         }
     }
 
+    func undoAddition(_ event: CalendarEvent) async -> Bool {
+        guard let saved = store.event(withIdentifier: event.eventIdentifier),
+              !saved.hasRecurrenceRules, mapEvent(saved) == event else { return false }
+        do { try store.remove(saved, span: .thisEvent, commit: true); return true }
+        catch { return false }
+    }
+
     private func mapEvent(_ ev: EKEvent) -> CalendarEvent {
         let occStart = Int(ev.startDate.timeIntervalSince1970)
         let safeNotes = ev.notes?

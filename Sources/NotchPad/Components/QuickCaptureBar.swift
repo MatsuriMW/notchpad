@@ -207,13 +207,8 @@ struct QuickCaptureBar: View {
             .help(draftDueDate != nil
                   ? L.s("已设定定时提醒，点击修改时间（提交时将发送到提醒事项）", "Timed reminder armed — click to change (saves to Apple Reminders)")
                   : L.s("为这条任务设定定时提醒（发送到 Apple 提醒事项）", "Schedule a timed alarm in Apple Reminders"))
-            .popover(isPresented: $showingAlarmPopover, arrowEdge: .bottom) {
-                ReminderSchedulePopover(
-                    model: model,
-                    initialDate: draftDueDate,
-                    onSelect: { draftDueDate = $0 },
-                    onDismiss: { showingAlarmPopover = false }
-                )
+            .reminderSchedule(isPresented: $showingAlarmPopover, model: model, initialDate: draftDueDate) {
+                draftDueDate = $0
             }
 
             if draftDueDate != nil {
