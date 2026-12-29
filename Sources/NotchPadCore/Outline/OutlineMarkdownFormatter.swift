@@ -45,28 +45,40 @@ public enum OutlineMarkdownFormatter {
         let knownKeywords = keywords.openSet.union(keywords.doneSet)
         let normalizedDefault = defaultKeyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
-        let baseIndent = nonEmpty.map { MarkdownLinePrimitives.visualIndent(of: $0) }.min() ?? 0
+        let baseIndent = nonEmpty.map { OutlinePasteNormalizer.visualIndent(of: $0) }.min() ?? 0
         let normalizedLines = baseIndent > 0
-            ? nonEmpty.map { MarkdownLinePrimitives.stripVisualIndent($0, columns: baseIndent) }
+            ? nonEmpty.map { OutlinePasteNormalizer.stripVisualIndent($0, columns: baseIndent) }
             : nonEmpty
+        let depths = OutlinePasteNormalizer.computeDepths(indents: normalizedLines.map { OutlinePasteNormalizer.visualIndent(of: $0) })
 
         var out: [String] = []
         for (idx, line) in normalizedLines.enumerated() {
-            let leading = String(line.prefix(while: { $0 == " " || $0 == "\t" }))
-            let trimmed = String(line.dropFirst(leading.count))
-            if matches(bareUnorderedBulletRegex, in: trimmed) { continue }
-            let isChild = idx > 0 && !leading.isEmpty
+            let leadingCount = line.prefix(while: { $0 == " " || $0 == "\t" || $0 == "\u{00A0}" || $0 == "\u{3000}" }).count
+            let trimmed = String(line.dropFirst(leadingCount))
+            if matches(bareUnorderedBulletRegex, in: trimmed) || OutlinePasteNormalizer.isBareListPlaceholder(trimmed) { continue }
+            let depth = depths[idx]
+            let isChild = idx > 0 && depth > 0
 
             if isChild {
-                if matches(bulletRegex, in: trimmed) {
-                    out.append(leading + trimmed)
+                let indent = String(repeating: "\t", count: depth)
+                if let m = OutlinePasteNormalizer.matchLeadingMarker(in: trimmed) {
+                    let rest = String(trimmed.dropFirst(m.consumedLength))
+                    let canonical = m.isOrdered ? "\(m.ordinal ?? 1). " : "- "
+                    out.append(indent + canonical + rest)
+                } else if matches(bulletRegex, in: trimmed) {
+                    out.append(indent + trimmed)
                 } else {
-                    out.append(leading + "- " + trimmed)
+                    out.append(indent + "- " + trimmed)
                 }
                 continue
             }
 
-            let body = stripFirstMatch(unorderedBulletRegex, in: trimmed) ?? trimmed
+            let body: String = {
+                if let m = OutlinePasteNormalizer.matchLeadingMarker(in: trimmed) {
+                    return String(trimmed.dropFirst(m.consumedLength))
+                }
+                return stripFirstMatch(unorderedBulletRegex, in: trimmed) ?? trimmed
+            }()
             if body.isEmpty { continue }
 
             // Preserve explicit checkbox marker; skip bare markers with no displayable title.
@@ -115,7 +127,9 @@ public enum OutlineMarkdownFormatter {
         let collapsed = OutlineEditorEngine.collapseSoftBreaks(rawText)
         return collapsed.components(separatedBy: "\n").contains { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            return !trimmed.isEmpty && !matches(bareUnorderedBulletRegex, in: trimmed)
+            return !trimmed.isEmpty
+                && !matches(bareUnorderedBulletRegex, in: trimmed)
+                && !OutlinePasteNormalizer.isBareListPlaceholder(trimmed)
         }
     }
 
@@ -126,7 +140,10 @@ public enum OutlineMarkdownFormatter {
             .components(separatedBy: "\n")
             .map { line -> String in
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if matches(bareUnorderedBulletRegex, in: trimmed) { return "" }
+                if matches(bareUnorderedBulletRegex, in: trimmed) || OutlinePasteNormalizer.isBareListPlaceholder(trimmed) { return "" }
+                if let m = OutlinePasteNormalizer.matchLeadingMarker(in: trimmed) {
+                    return String(trimmed.dropFirst(m.consumedLength))
+                }
                 return stripFirstMatch(unorderedBulletRegex, in: trimmed) ?? trimmed
             }
             .filter { !$0.isEmpty }

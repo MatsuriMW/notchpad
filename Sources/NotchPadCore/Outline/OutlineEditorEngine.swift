@@ -252,7 +252,8 @@ public enum OutlineEditorEngine {
                 return exitOrOutdentBulletLine(lineRange: lineRange, lineText: withoutNewline, info: info, marker: marker)
             }
             guard selection.location >= lineRange.location + info.prefixLength else { return nil }
-            let replacement = "\n" + info.indent + marker
+            let nextMarker = info.nextSiblingMarker ?? marker
+            let replacement = "\n" + info.indent + nextMarker
             return TextSelectionEdit(
                 replaceRange: selection,
                 replacement: replacement,
@@ -341,11 +342,14 @@ public enum OutlineEditorEngine {
     private struct OutlineLineInfo {
         let indent: String
         let bulletMarker: String?
+        let nextSiblingMarker: String?
         let content: String
 
         var indentLength: Int { (indent as NSString).length }
         var prefixLength: Int { indentLength + ((bulletMarker ?? "") as NSString).length }
     }
+
+    private static let orderedMarkerRegex = try! NSRegularExpression(pattern: #"^(\d+)([.)]|、)[ \t]*"#)
 
     private static func parseLineInfo(_ line: String) -> OutlineLineInfo {
         let indent = leadingWhitespace(of: line)
@@ -354,10 +358,30 @@ public enum OutlineEditorEngine {
             return OutlineLineInfo(
                 indent: indent,
                 bulletMarker: marker,
+                nextSiblingMarker: marker,
                 content: String(remainder.dropFirst(marker.count))
             )
         }
-        return OutlineLineInfo(indent: indent, bulletMarker: nil, content: remainder)
+        let ns = remainder as NSString
+        if let m = orderedMarkerRegex.firstMatch(in: remainder, range: NSRange(location: 0, length: ns.length)),
+           let fullRange = Range(m.range, in: remainder),
+           let numRange = Range(m.range(at: 1), in: remainder),
+           let sepRange = Range(m.range(at: 2), in: remainder),
+           let num = Int(remainder[numRange]) {
+            let marker = String(remainder[fullRange])
+            let sep = String(remainder[sepRange])
+            let hasTrailingSpace = marker.hasSuffix(" ") || marker.hasSuffix("\t")
+            let nextMarker = "\(num + 1)\(sep)" + (hasTrailingSpace ? " " : "")
+            if hasTrailingSpace || sep == "、" {
+                return OutlineLineInfo(
+                    indent: indent,
+                    bulletMarker: marker,
+                    nextSiblingMarker: nextMarker,
+                    content: String(remainder[fullRange.upperBound...])
+                )
+            }
+        }
+        return OutlineLineInfo(indent: indent, bulletMarker: nil, nextSiblingMarker: nil, content: remainder)
     }
 
     private static func stripTrailingNewlines(_ line: String) -> String {
