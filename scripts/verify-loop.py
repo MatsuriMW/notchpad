@@ -442,7 +442,8 @@ def verify_release_artifacts(
         if res.returncode != 0:
             errors.append(f"lipo -info failed ({res.returncode}): {lipo_out}")
         else:
-            missing_arches = [arch for arch in ("arm64", "x86_64") if arch not in lipo_out]
+            arches = set(lipo_out.rsplit(":", 1)[-1].split())
+            missing_arches = sorted({"arm64", "x86_64"} - arches)
             if missing_arches:
                 errors.append(f"universal binary missing architecture(s): {', '.join(missing_arches)} (got: {lipo_out})")
 

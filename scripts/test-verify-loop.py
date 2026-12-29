@@ -442,7 +442,7 @@ class VerifyLoopTests(unittest.TestCase):
             args=[], returncode=0, stdout="Architectures in the fat file: NotchPad are: x86_64 arm64\n", stderr=""
         )
         arm_only_lipo = lambda _p: subprocess.CompletedProcess(
-            args=[], returncode=0, stdout="Non-fat file: NotchPad is architecture: arm64\n", stderr=""
+            args=[], returncode=0, stdout="Non-fat file: /tmp/x86_64-build/NotchPad is architecture: arm64\n", stderr=""
         )
 
         with tempfile.TemporaryDirectory() as tmp:
