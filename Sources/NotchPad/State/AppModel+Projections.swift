@@ -13,7 +13,11 @@ extension AppModel {
         let tabs = visibleTabs
         let hasDoneTab = tabs.contains { $0.type == .done }
         let maxDoneDays = max(obsidian.diaryDays, dayPresets.max() ?? 7)
-        let doneTabSince = boundary.lookbackInterval(days: maxDoneDays).realStart
+        let nominalDoneSince = boundary.lookbackInterval(days: maxDoneDays).realStart
+        let resolvedDoneSince = obsidian.resolvedWindow.map {
+            boundary.interval(forLogicalDay: $0.oldestLogicalDay).start
+        }
+        let doneTabSince = resolvedDoneSince.map { min(nominalDoneSince, $0) } ?? nominalDoneSince
         let pipelineSince = min(monthStart, cal.date(byAdding: .day, value: -30, to: today) ?? today, hasDoneTab ? doneTabSince : today)
         let sectionSince = hasDoneTab ? min(today, doneTabSince) : today
 
@@ -132,9 +136,16 @@ extension AppModel {
         let cal = Calendar.current
         let boundary = diaryDayBoundary
         let bounds = boundary.lookbackInterval(days: days, calendar: cal)
+        let effectiveOldest: Date
+        if let window = obsidian.resolvedWindow, window.requestedDays == max(1, days) {
+            effectiveOldest = min(bounds.oldestLogicalDay, window.oldestLogicalDay)
+        } else {
+            effectiveOldest = bounds.oldestLogicalDay
+        }
+        let effectiveRealStart = boundary.interval(forLogicalDay: effectiveOldest, calendar: cal).start
 
         var out: [UnifiedDoneItem] = []
-        for task in obsidian.doneTasks where cal.startOfDay(for: task.day) >= bounds.oldestLogicalDay {
+        for task in obsidian.doneTasks where cal.startOfDay(for: task.day) >= effectiveOldest {
             out.append(.obsidian(task))
         }
 
@@ -145,7 +156,7 @@ extension AppModel {
                 for stage in tab.stages ?? [] {
                     for item in reminders.items(stage.listName) where item.done {
                         let d = item.completed ?? item.created
-                        guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
+                        guard d >= effectiveRealStart, seenIDs.insert(item.id).inserted else { continue }
                         out.append(.reminder(item, sourceLabel: stage.title, color: c))
                     }
                 }
@@ -155,7 +166,7 @@ extension AppModel {
                     let c = sectionColor(tab, j)
                     for item in reminders.items(s.listName) where item.done {
                         let d = item.completed ?? item.created
-                        guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
+                        guard d >= effectiveRealStart, seenIDs.insert(item.id).inserted else { continue }
                         out.append(.reminder(item, sourceLabel: s.title, color: c))
                     }
                 }
@@ -165,7 +176,7 @@ extension AppModel {
                 for listName in tab.todoListNames {
                     for item in reminders.items(listName) where item.done {
                         let d = item.completed ?? item.created
-                        guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
+                        guard d >= effectiveRealStart, seenIDs.insert(item.id).inserted else { continue }
                         out.append(.reminder(item, sourceLabel: L.s("提醒", "Reminder"), color: c))
                     }
                 }
@@ -174,7 +185,7 @@ extension AppModel {
                 let c = accent(i)
                 for item in reminders.items(listName) where item.done {
                     let d = item.completed ?? item.created
-                    guard d >= bounds.realStart, seenIDs.insert(item.id).inserted else { continue }
+                    guard d >= effectiveRealStart, seenIDs.insert(item.id).inserted else { continue }
                     out.append(.reminder(item, sourceLabel: L.s("提醒", "Reminder"), color: c))
                 }
             }

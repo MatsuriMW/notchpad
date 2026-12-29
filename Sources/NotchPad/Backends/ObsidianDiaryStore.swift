@@ -12,7 +12,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
         private var entries: [String: (mtime: Date, size: UInt64, tasks: [ObsidianTask])] = [:]
         private var keywordCache: (vault: String, mtime: Date?, config: ObsidianKeywordConfig)?
 
-        func load(spec: ObsidianSpec, days: Int) async -> Result<[ObsidianTask], BackendError> {
+        func load(spec: ObsidianSpec, days: Int) async -> Result<DiaryLoadResult, BackendError> {
             let fm = FileManager.default
             let vault = spec.resolvedVaultPath
             guard fm.fileExists(atPath: vault) else {
@@ -20,13 +20,8 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
             }
 
             let keywords = resolveKeywords(spec: spec, fm: fm)
-            let targets = ObsidianTaskParser.diaryPaths(
-                vaultPath: vault,
-                diaryFolder: spec.resolvedDiaryFolder,
-                dateFormat: spec.resolvedDateFormat,
-                days: days,
-                dayBoundary: spec.resolvedDayBoundary
-            )
+            let resolved = ObsidianDiaryFileLocator.resolveTargets(spec: spec, days: days, fm: fm)
+            let targets = resolved.targets
 
             let validPaths = Set(targets.map(\.path))
             if entries.count > validPaths.count {
@@ -80,7 +75,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
             for tasks in perTarget {
                 if let tasks { all.append(contentsOf: tasks) }
             }
-            return .success(all)
+            return .success(DiaryLoadResult(tasks: all, window: resolved.window))
         }
 
         func activeKeywordConfig(spec: ObsidianSpec) -> ObsidianKeywordConfig {
@@ -524,8 +519,10 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
 
     private let cache = Cache()
 
-    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<[ObsidianTask], BackendError> {
-        guard let spec = source.obsidianSpec else { return .success([]) }
+    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<DiaryLoadResult, BackendError> {
+        guard let spec = source.obsidianSpec else {
+            return .success(DiaryLoadResult(tasks: [], window: .nominal(days: days, boundary: source.resolvedDayBoundary)))
+        }
         return await cache.load(spec: spec, days: days)
     }
 

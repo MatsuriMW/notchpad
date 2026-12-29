@@ -63,6 +63,10 @@ extension AppModel {
             self.obsidian.refresh(source: self.diarySource, force: true)
             Task { await self.reminders.reload() }
         }
+        obsidian.onEffectiveWindowExpanded = { [weak self] in
+            guard let self else { return }
+            Task { await self.reminders.reload() }
+        }
     }
 
     func setFieldFocused(_ id: UUID, _ focused: Bool) {

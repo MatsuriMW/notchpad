@@ -43,10 +43,10 @@ public enum HorizonStripBuilder {
 
     /// The caller groups diary dates and reminder timestamps using their respective logical-day rules.
     public static func buildDone(
-        counts: [Date: Int], matches: [Date: Int]? = nil, days: Int,
+        counts: [Date: Int], matches: [Date: Int]? = nil, days: Int, spanDays: Int? = nil,
         boundary: DayBoundary, now: Date = Date(), calendar: Calendar = .current
     ) -> HorizonStripSnapshot {
-        let count = DayRangePolicy.diary.clamp(days)
+        let count = spanDays.map { min(max($0, 1), 365) } ?? DayRangePolicy.diary.clamp(days)
         let today = boundary.logicalDay(for: now, calendar: calendar)
         let scale = log1p(Double(max(4, counts.values.max() ?? 0)))
         let bins = (0..<count).map { i in

@@ -137,14 +137,22 @@ final class DemoDiaryBackend: DiaryTaskBackend {
         return samples
     }()
 
-    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<[ObsidianTask], BackendError> {
-        let bounds = source.resolvedDayBoundary.lookbackInterval(days: days)
+    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<DiaryLoadResult, BackendError> {
         let origin: DiaryTaskOrigin = source.isObsidian ? .obsidian : .appleNotes
-        let filtered = tasks.filter { $0.day >= bounds.oldestLogicalDay && (source.isObsidian || !$0.isAgentRecord) }
+        let candidateTasks = tasks.filter { source.isObsidian || !$0.isAgentRecord }
+        let existingKeys = Set(candidateTasks.map(\.dayKey))
+        let resolved = DiaryWindowResolver.resolve(
+            requestedDays: days,
+            existingNames: existingKeys,
+            dateFormat: "YYYY-MM-DD",
+            dayBoundary: source.resolvedDayBoundary
+        )
+        let matchedKeys = Set(resolved.targets.map(\.dayKey))
+        let filtered = candidateTasks.filter { matchedKeys.contains($0.dayKey) }
         if origin == .obsidian {
-            return .success(filtered)
+            return .success(DiaryLoadResult(tasks: filtered, window: resolved.window))
         }
-        return .success(filtered.map { t in
+        let mapped = filtered.map { t in
             ObsidianTask(
                 id: t.id, filePath: AppleNotesOutlineCodec.noteVirtualPath(folder: source.notesSpec?.resolvedFolder ?? "NotchPad", dayKey: t.dayKey),
                 fileName: t.dayKey, day: t.day, dayKey: t.dayKey, lineIndex: t.lineIndex,
@@ -153,7 +161,8 @@ final class DemoDiaryBackend: DiaryTaskBackend {
                 timePrefix: t.timePrefix, effectiveTimePrefix: t.effectiveTimePrefix,
                 isAgentRecord: t.isAgentRecord, timeRangeText: t.timeRangeText, origin: .appleNotes, rawLine: t.rawLine
             )
-        })
+        }
+        return .success(DiaryLoadResult(tasks: mapped, window: resolved.window))
     }
 
     private static func stripWikiLinks(_ text: String) -> String {
