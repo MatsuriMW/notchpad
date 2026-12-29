@@ -262,13 +262,18 @@ struct SettingsPresetsCard: View {
     private var snapshotsSection: some View {
         let displayed = showingHistory ? model.configSnapshots : Array(model.configSnapshots.prefix(1))
         let extraCount = model.configSnapshots.count - 1
+        let hasLegacyBackup = model.configSnapshots.contains(where: \.isLegacyBackup)
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(L.s("历史快照", "Snapshots"))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Theme.text.opacity(0.92))
-                Text(L.s("自动保留最近 \(ConfigPresetStore.maxSnapshots) 份", "Last \(ConfigPresetStore.maxSnapshots)"))
+                Text(
+                    hasLegacyBackup
+                        ? L.s("自动保留最近 \(ConfigPresetStore.maxSnapshots) 份（另含旧备份）", "Last \(ConfigPresetStore.maxSnapshots) (+ legacy backup)")
+                        : L.s("自动保留最近 \(ConfigPresetStore.maxSnapshots) 份", "Last \(ConfigPresetStore.maxSnapshots)")
+                )
                     .font(.system(size: 9.5))
                     .foregroundStyle(Theme.faint)
                 Spacer()

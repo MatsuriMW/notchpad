@@ -362,7 +362,7 @@ struct HeaderRight: View {
                     }
                     if let latest = model.configSnapshots.first {
                         Divider()
-                        Button(L.s("恢复上次配置（\(latest.reason)）", "Restore Last Config")) {
+                        Button(L.s("恢复上次配置（\(latest.reason)）", "Restore Last Config (\(latest.reason))")) {
                             model.restoreConfigSnapshot(latest)
                         }
                     }
