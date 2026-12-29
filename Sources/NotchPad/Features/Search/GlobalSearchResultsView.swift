@@ -185,7 +185,12 @@ private struct GlobalSearchHitRow: View {
             if let openExternal = hit.openExternal {
                 Button(L.s("直接打开", "Open directly"), action: openExternal)
             }
-            EntityActionMenu.items(for: hit.title, model: model, allowWikiLinks: false)
+            EntityActionMenu.items(
+                for: hit.title,
+                model: model,
+                allowWikiLinks: model.diarySource.isObsidian,
+                onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
+            )
         }
     }
 }

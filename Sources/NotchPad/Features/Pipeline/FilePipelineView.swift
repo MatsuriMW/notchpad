@@ -3,17 +3,15 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// File-backed pipeline view reading/writing `## Stage` headings (or flat bullet lists) in a Markdown file.
+/// File-backed pipeline view (Obsidian-first Ideas inbox or multi-stage Markdown file).
 struct FilePipelineView: View {
-    let model: AppModel
+    @ObservedObject var model: AppModel
     @ObservedObject var store: MarkdownPipelineState
     @ObservedObject var search: SearchState
     @ObservedObject var fold: FoldState
     let spec: TabSpec
     let filePath: String
     let index: Int
-
-    @State private var draft = ""
 
     init(model: AppModel, store: MarkdownPipelineState, search: SearchState, spec: TabSpec, filePath: String, index: Int) {
         self.model = model
@@ -28,6 +26,7 @@ struct FilePipelineView: View {
     private var stages: [ListSpec] { spec.stages ?? [] }
     private var doneTitle: String { spec.resolvedDoneTitle }
     private var showDone: Bool { spec.showDone ?? true }
+    private var isSinglePool: Bool { stages.count <= 1 && !showDone }
     private var fileName: String { (filePath as NSString).lastPathComponent }
     private var missingFileSourceKind: MissingFileSourceKind {
         .pipeline(stages: stages.map(\.title), doneTitle: doneTitle, showDone: showDone)
@@ -35,68 +34,84 @@ struct FilePipelineView: View {
 
     var body: some View {
         let accent = model.accent(index)
-        VStack(spacing: 8) {
-            InputShell {
-                Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(accent)
-                    .frame(width: 14)
-                CaptureField(
-                    model: model,
-                    placeholder: spec.placeholder ?? L.s("写一条到 \(fileName)，回车保存", "Add to \(fileName) — press Return"),
-                    text: $draft
-                ) {
-                    store.add(draft, filePath: filePath, spec: spec, stageIndex: 0)
-                    draft = ""
-                }
+        let sourceState = store.state(for: filePath)
+        let query = search.activeQuery
+        let allOpen = stages.indices.flatMap { store.openItems(for: filePath, stageIndex: $0) }
+        let filteredOpen = query.isEmpty ? allOpen : allOpen.filter { item in
+            let title = item.stageIndex.flatMap { stages.indices.contains($0) ? stages[$0].title : nil } ?? ""
+            return SearchMatcher.matches(pipelineFileItem: item, stageTitle: title, query: query)
+        }
+        let grouped = model.ideasSortMode == .wikiLinkGroup
+            ? model.groupedPipelineItems(
+                filteredOpen,
+                rawTitle: \.rawTitle,
+                pinKey: { "pipe:\($0.filePath)|\($0.title)" },
+                timestamp: { Date(timeIntervalSince1970: Double($0.lineIndex)) },
+                stableID: \.id
+            )
+            : []
+        let activeFoldDomain: FoldDomain = model.ideasSortMode == .wikiLinkGroup ? .pipelineGroups : .pipelineSections
+        let activeGroupIDs: [String] = {
+            if model.ideasSortMode == .wikiLinkGroup {
+                return grouped.map(\.key.id)
             }
+            if isSinglePool { return [] }
+            var ids = stages.indices.map { "file:\(filePath):stage:\($0)" }
+            if showDone { ids.append("file:\(filePath):done") }
+            return ids
+        }()
 
-            fileToolbar(accent: accent)
+        VStack(spacing: 8) {
+            QuickCaptureBar(
+                model: model,
+                placeholder: spec.placeholder ?? L.s("记一条灵感…（⌘⏎ 写入 \(fileName)）", "Capture an idea… (⌘⏎ Save to \(fileName))"),
+                dotColor: accent,
+                showPriority: false,
+                outlineMode: true,
+                primaryPillLabel: L.s("⌘⏎ 记入灵感", "⌘⏎ Save"),
+                primaryPillColor: accent,
+                primaryMenuLabel: L.s("记入 \(fileName)", "Save to \(fileName)"),
+                onPrimarySubmit: { rawText, _, showFeedback, restoreDraft in
+                    store.appendOutline(rawText, filePath: filePath, spec: spec, stageIndex: 0) { result in
+                        switch result {
+                        case .success(let count):
+                            let msg = count > 1
+                                ? L.s("已记入 \(fileName)（\(count) 条）", "Saved to \(fileName) (\(count))")
+                                : L.s("已记入 \(fileName)", "Saved to \(fileName)")
+                            showFeedback(msg, accent)
+                            model.onQuickCaptureSubmitted?(msg, false)
+                        case .failure(let err):
+                            restoreDraft()
+                            showFeedback(err.localizedMessage, Theme.pink)
+                            model.onQuickCaptureSubmitted?(err.localizedMessage, true)
+                        }
+                    }
+                }
+            )
+
+            fileToolbar(
+                accent: accent,
+                count: filteredOpen.count,
+                total: allOpen.count,
+                isSearching: !query.isEmpty,
+                foldDomain: activeFoldDomain,
+                groupIDs: activeGroupIDs
+            )
 
             if let notice = store.writeNotice {
                 InlineNoticeBanner(text: notice)
             }
 
-            let sourceState = store.state(for: filePath)
             if case .failed(let msg) = sourceState {
                 Hint(text: msg)
             } else if sourceState != .ready {
                 Hint(text: L.s("正在读取 \(fileName)…", "Loading \(fileName)…"))
+            } else if model.ideasSortMode == .wikiLinkGroup {
+                groupedContent(grouped: grouped, accent: accent, query: query)
+            } else if isSinglePool {
+                singlePoolContent(items: filteredOpen, accent: accent, query: query)
             } else {
-                let query = search.activeQuery
-                let matchedStageCounts = stages.enumerated().map { idx, stage in
-                    store.openItems(for: filePath, stageIndex: idx)
-                        .filter { query.isEmpty || SearchMatcher.matches(pipelineFileItem: $0, stageTitle: stage.title, query: query) }
-                        .count
-                }
-                let matchedDoneCount = showDone
-                    ? store.doneItems(for: filePath, limit: query.isEmpty ? 10 : nil)
-                        .filter { query.isEmpty || SearchMatcher.matches(pipelineFileItem: $0, stageTitle: doneTitle, query: query) }
-                        .count
-                    : 0
-                let totalMatches = matchedStageCounts.reduce(0, +) + matchedDoneCount
-
-                if !query.isEmpty && totalMatches == 0 {
-                    SearchEmptyState(model: model, search: search, accent: accent)
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(stages.enumerated()), id: \.offset) { i, stage in
-                                if query.isEmpty || matchedStageCounts[i] > 0 {
-                                    DropSection(accent: accent, drop: { store.drop(onStage: i, filePath: filePath, spec: spec) }) {
-                                        stageRows(i, stage, accent, query: query)
-                                    }
-                                }
-                            }
-                            if showDone && (query.isEmpty || matchedDoneCount > 0) {
-                                DropSection(accent: accent, drop: { store.dropDone(filePath: filePath, spec: spec) }) {
-                                    doneRows(accent, query: query)
-                                }
-                            }
-                        }
-                    }
-                    .scrollIndicators(.never)
-                }
+                multiStageContent(accent: accent, query: query)
             }
         }
         .onAppear {
@@ -104,20 +119,33 @@ struct FilePipelineView: View {
         }
     }
 
-    private func fileToolbar(accent: Color) -> some View {
-        HStack(spacing: 6) {
+    private func fileToolbar(
+        accent: Color,
+        count: Int,
+        total: Int,
+        isSearching: Bool,
+        foldDomain: FoldDomain,
+        groupIDs: [String]
+    ) -> some View {
+        HStack(spacing: 7) {
+            Text(isSearching
+                 ? L.s("命中 \(count) / 共 \(total)", "\(count) / \(total) matched")
+                 : L.s("共 \(count) 条", "\(count) ideas"))
+                .font(.system(size: 10.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(isSearching ? Theme.dim : Theme.faint)
+
             Button { model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName) } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "doc.text")
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .font(.system(size: 9, weight: .semibold))
                     Text(fileName)
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(accent.opacity(0.9))
-                .padding(.horizontal, 7)
+                .padding(.horizontal, 6.5)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(accent.opacity(0.12)))
                 .contentShape(Capsule())
@@ -125,7 +153,26 @@ struct FilePipelineView: View {
             .buttonStyle(.plain)
             .help(filePath)
 
-            Spacer()
+            Spacer(minLength: 4)
+
+            SortModeMenu(
+                mode: $model.ideasSortMode,
+                modes: [.smart, .wikiLinkGroup],
+                smartTitle: isSinglePool
+                    ? L.s("默认（置顶 / 文件顺序）", "Default (Pinned / File Order)")
+                    : L.s("默认（按阶段）", "Default (By Stage)")
+            )
+
+            if groupIDs.count > 1 {
+                let allCollapsed = fold.areAllCollapsed(groupIDs, in: foldDomain)
+                FoldAllToggleButton(allCollapsed: allCollapsed) {
+                    if allCollapsed {
+                        fold.expandAll(in: foldDomain, ids: groupIDs)
+                    } else {
+                        fold.collapseAll(groupIDs, in: foldDomain)
+                    }
+                }
+            }
 
             Button {
                 model.endEdit(save: true)
@@ -154,22 +201,130 @@ struct FilePipelineView: View {
     }
 
     @ViewBuilder
+    private func singlePoolContent(items: [MarkdownPipelineItem], accent: Color, query: SearchQuery) -> some View {
+        let sorted = items.sorted { lhs, rhs in
+            let lp = model.pins.isPinned("pipe:\(lhs.filePath)|\(lhs.title)")
+            let rp = model.pins.isPinned("pipe:\(rhs.filePath)|\(rhs.title)")
+            if lp != rp { return lp }
+            return lhs.lineIndex > rhs.lineIndex
+        }
+        if sorted.isEmpty {
+            if !query.isEmpty {
+                SearchEmptyState(model: model, search: search, accent: accent)
+            } else {
+                EmptyLine(text: L.s("想到什么，先在上面敲下来（支持 ⏎ 换行、⇥ 缩进）", "Capture an idea above (⏎ newline, ⇥ indent)"))
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(sorted) { item in
+                        pipelineRow(item, stageIndex: 0, accent: accent, showDoneToggle: false)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    @ViewBuilder
+    private func groupedContent(
+        grouped: [(key: TodoWikiLinkGroupKey, items: [MarkdownPipelineItem])],
+        accent: Color,
+        query: SearchQuery
+    ) -> some View {
+        if grouped.isEmpty {
+            if !query.isEmpty {
+                SearchEmptyState(model: model, search: search, accent: accent)
+            } else {
+                EmptyLine(text: L.s("暂无灵感", "No ideas yet"))
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(grouped, id: \.key.id) { group in
+                        let collapsed = query.isEmpty && fold.isCollapsed(group.key.id, in: .pipelineGroups)
+                        let title = group.key.isUngrouped ? L.s("未分组", "Other") : group.key.title
+                        let titleColor = group.key.isUngrouped ? Theme.dim : Theme.violet
+                        let hasObsidian = model.diarySource.isObsidian
+                        CollapsibleGroupHeader(
+                            title: title,
+                            countText: "\(group.items.count)",
+                            titleColor: titleColor,
+                            collapsed: collapsed,
+                            helpText: (group.key.isUngrouped || !hasObsidian)
+                                ? L.s("左键折叠", "Click to collapse")
+                                : L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
+                            onRightClick: (group.key.isUngrouped || !hasObsidian) ? nil : {
+                                model.openObsidianWikiLink(WikiLink(target: group.key.title, raw: "[[\(group.key.title)]]"))
+                            },
+                            onToggle: { fold.toggle(group.key.id, in: .pipelineGroups) }
+                        )
+                        if !collapsed {
+                            ForEach(group.items) { item in
+                                pipelineRow(item, stageIndex: item.stageIndex ?? 0, accent: accent, showDoneToggle: !isSinglePool)
+                                    .padding(.leading, 8)
+                            }
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    @ViewBuilder
+    private func multiStageContent(accent: Color, query: SearchQuery) -> some View {
+        let matchedStageCounts = stages.enumerated().map { idx, stage in
+            store.openItems(for: filePath, stageIndex: idx)
+                .filter { query.isEmpty || SearchMatcher.matches(pipelineFileItem: $0, stageTitle: stage.title, query: query) }
+                .count
+        }
+        let matchedDoneCount = showDone
+            ? store.doneItems(for: filePath, limit: query.isEmpty ? 10 : nil)
+                .filter { query.isEmpty || SearchMatcher.matches(pipelineFileItem: $0, stageTitle: doneTitle, query: query) }
+                .count
+            : 0
+        let totalMatches = matchedStageCounts.reduce(0, +) + matchedDoneCount
+
+        if !query.isEmpty && totalMatches == 0 {
+            SearchEmptyState(model: model, search: search, accent: accent)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(stages.enumerated()), id: \.offset) { i, stage in
+                        if query.isEmpty || matchedStageCounts[i] > 0 {
+                            DropSection(accent: accent, drop: { store.drop(onStage: i, filePath: filePath, spec: spec) }) {
+                                stageRows(i, stage, accent, query: query)
+                            }
+                        }
+                    }
+                    if showDone && (query.isEmpty || matchedDoneCount > 0) {
+                        DropSection(accent: accent, drop: { store.dropDone(filePath: filePath, spec: spec) }) {
+                            doneRows(accent, query: query)
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    @ViewBuilder
     private func stageRows(_ i: Int, _ stage: ListSpec, _ accent: Color, query: SearchQuery) -> some View {
         let baseItems = store.openItems(for: filePath, stageIndex: i)
         let items = query.isEmpty
             ? baseItems
             : baseItems.filter { SearchMatcher.matches(pipelineFileItem: $0, stageTitle: stage.title, query: query) }
-        let last = i + 1 == stages.count
-        let next = last ? doneTitle : stages[i + 1].title
         let sectionKey = "file:\(filePath):stage:\(i)"
         let collapsed = query.isEmpty && fold.isCollapsed(sectionKey, in: .pipelineSections)
-        SectionHeader(
+        CollapsibleGroupHeader(
             title: stage.title,
-            count: items.isEmpty ? nil : "\(items.count)",
-            color: i == 0 ? Theme.text.opacity(0.75) : accent,
-            first: i == 0,
+            countText: items.isEmpty ? "0" : "\(items.count)",
+            titleColor: i == 0 ? Theme.text.opacity(0.85) : accent,
             collapsed: collapsed,
-            onToggleCollapse: { fold.toggle(sectionKey, in: .pipelineSections) }
+            topPadding: i == 0 ? 4 : 8,
+            bottomPadding: 2,
+            onToggle: { fold.toggle(sectionKey, in: .pipelineSections) }
         )
         if !collapsed {
             if items.isEmpty {
@@ -178,45 +333,7 @@ struct FilePipelineView: View {
                           : L.s("拖到这里，或点上一段条目前面的圆圈", "Drag items here, or click a circle in the section above"))
             }
             ForEach(items) { item in
-                FilePipelineRow(
-                    model: model,
-                    store: store,
-                    fold: fold,
-                    item: item,
-                    accent: accent,
-                    spec: spec,
-                    toggle: { store.advance(item, spec: spec) },
-                    hint: last
-                        ? L.s("点一下标记「\(next)」", "Click to mark as “\(next)”")
-                        : L.s("点一下移到「\(next)」", "Click to move to “\(next)”")
-                ) {
-                    ForEach(Array(stages.enumerated()), id: \.offset) { j, s in
-                        if j != i {
-                            Button(L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
-                                store.place(item, toStageIndex: j, toDone: false, spec: spec)
-                            }
-                        }
-                    }
-                    Button(L.s("标记「\(doneTitle)」", "Mark as “\(doneTitle)”")) {
-                        store.place(item, toStageIndex: nil, toDone: true, spec: spec)
-                    }
-                    Button(L.s("打开绑定文件", "Open bound file")) {
-                        model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName)
-                    }
-                    EntityActionMenu.items(
-                        for: item.rawTitle,
-                        model: model,
-                        contextFilePath: filePath,
-                        allowWikiLinks: model.diarySource.isObsidian,
-                        onOpenWikiLink: { link in
-                            model.obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
-                        }
-                    )
-                    Divider()
-                    Button(L.s("删除", "Delete"), role: .destructive) {
-                        store.delete(item, spec: spec)
-                    }
-                }
+                pipelineRow(item, stageIndex: i, accent: accent, showDoneToggle: true)
             }
         }
     }
@@ -229,151 +346,81 @@ struct FilePipelineView: View {
             : baseDone.filter { SearchMatcher.matches(pipelineFileItem: $0, stageTitle: doneTitle, query: query) }
         let doneKey = "file:\(filePath):done"
         let collapsed = query.isEmpty && fold.isCollapsed(doneKey, in: .pipelineSections)
-        SectionHeader(
+        CollapsibleGroupHeader(
             title: doneTitle,
-            count: done.isEmpty ? nil : "\(done.count)",
-            color: Theme.faint,
+            countText: done.isEmpty ? "0" : "\(done.count)",
+            titleColor: Theme.dim,
             collapsed: collapsed,
-            onToggleCollapse: { fold.toggle(doneKey, in: .pipelineSections) }
+            topPadding: 8,
+            bottomPadding: 2,
+            onToggle: { fold.toggle(doneKey, in: .pipelineSections) }
         )
         if !collapsed {
             ForEach(done) { item in
-                let back = stages.last?.title ?? ""
-                FilePipelineRow(
-                    model: model,
-                    store: store,
-                    fold: fold,
-                    item: item,
-                    accent: accent,
-                    spec: spec,
-                    toggle: { store.advance(item, spec: spec) },
-                    hint: L.s("点一下退回「\(back)」", "Click to move back to “\(back)”")
-                ) {
-                    ForEach(Array(stages.enumerated()), id: \.offset) { j, s in
-                        Button(L.s("退回「\(s.title)」", "Move back to “\(s.title)”")) {
-                            store.place(item, toStageIndex: j, toDone: false, spec: spec)
-                        }
-                    }
-                    Button(L.s("打开绑定文件", "Open bound file")) {
-                        model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName)
-                    }
-                    EntityActionMenu.items(
-                        for: item.rawTitle,
-                        model: model,
-                        contextFilePath: filePath,
-                        allowWikiLinks: model.diarySource.isObsidian,
-                        onOpenWikiLink: { link in
-                            model.obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
-                        }
-                    )
-                    Divider()
-                    Button(L.s("删除", "Delete"), role: .destructive) {
-                        store.delete(item, spec: spec)
-                    }
-                }
+                pipelineRow(item, stageIndex: nil, accent: accent, showDoneToggle: true)
             }
         }
     }
-}
 
-private struct FilePipelineRow<M: View>: View {
-    let model: AppModel
-    @ObservedObject var store: MarkdownPipelineState
-    @ObservedObject var fold: FoldState
-    let item: MarkdownPipelineItem
-    let accent: Color
-    let spec: TabSpec
-    let toggle: () -> Void
-    var hint: String?
-    @ViewBuilder let menu: () -> M
+    private func pipelineRow(
+        _ item: MarkdownPipelineItem,
+        stageIndex: Int?,
+        accent: Color,
+        showDoneToggle: Bool
+    ) -> some View {
+        let last = stageIndex.map { $0 + 1 == stages.count } ?? false
+        let hint: String = {
+            if item.isDone {
+                let back = stages.last?.title ?? ""
+                return L.s("点一下退回「\(back)」", "Click to move back to “\(back)”")
+            }
+            let next = last ? doneTitle : (stageIndex.flatMap { stages.indices.contains($0 + 1) ? stages[$0 + 1].title : nil } ?? doneTitle)
+            return last
+                ? L.s("点一下标记「\(next)」", "Click to mark as “\(next)”")
+                : L.s("点一下移到「\(next)」", "Click to move to “\(next)”")
+        }()
 
-    @State private var hover = false
-
-    var body: some View {
-        let isEditing = store.editingItemID == item.id
-        let expandedKey = "pipe:\(item.id)"
-        let childrenExpanded = !item.childLines.isEmpty && fold.isChildrenExpanded(expandedKey)
-
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .top, spacing: 8) {
-                Button(action: toggle) {
-                    ZStack {
-                        if item.isDone {
-                            Circle()
-                                .fill(Theme.taskDone.opacity(0.14))
-                                .overlay(Circle().strokeBorder(Theme.taskDone.opacity(0.75), lineWidth: 1.3))
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 7, weight: .black))
-                                .foregroundStyle(Theme.taskDone)
-                        } else {
-                            Circle().strokeBorder(accent, lineWidth: 1.3)
+        return FilePipelineRow(
+            model: model,
+            store: store,
+            pins: model.pins,
+            fold: fold,
+            item: item,
+            accent: accent,
+            spec: spec,
+            showDoneToggle: showDoneToggle,
+            toggle: { store.advance(item, spec: spec) },
+            hint: hint,
+            onOpenSource: {
+                model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName)
+            }
+        ) {
+            if !isSinglePool {
+                ForEach(Array(stages.enumerated()), id: \.offset) { j, s in
+                    if item.isDone || j != stageIndex {
+                        Button(item.isDone
+                               ? L.s("退回「\(s.title)」", "Move back to “\(s.title)”")
+                               : L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
+                            store.place(item, toStageIndex: j, toDone: false, spec: spec)
                         }
                     }
-                    .frame(width: 14, height: 14)
-                    .frame(width: 20, height: 18)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help(hint ?? "")
-
-                if isEditing {
-                    EditField(
-                        text: $store.editDraft,
-                        onCancel: { store.endEdit(save: false, spec: spec) },
-                        onSave: { store.endEdit(save: true, spec: spec) }
-                    )
-                    .padding(.top, 1)
-                } else {
-                    HStack(spacing: 6) {
-                        RichEntityText(
-                            text: item.rawTitle,
-                            fontSize: 13,
-                            color: item.isDone ? Theme.dim : Theme.text,
-                            strikethrough: item.isDone,
-                            strikethroughColor: Theme.dim,
-                            lineLimit: 2
-                        )
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(TitleHitArea(
-                            text: item.title,
-                            onClick: { store.beginEdit(item, spec: spec) },
-                            onDragStart: { store.titleDragActive = true; store.beginDrag(item) },
-                            onDragEnd: { store.clearDrag() }
-                        ))
-                        if item.childLineCount > 0 {
-                            ChildLinesDisclosureBadge(
-                                count: item.childLineCount,
-                                expanded: childrenExpanded
-                            ) {
-                                fold.toggleChildren(expandedKey)
-                            }
-                        }
+                if !item.isDone && showDone {
+                    Button(L.s("标记「\(doneTitle)」", "Mark as “\(doneTitle)”")) {
+                        store.place(item, toStageIndex: nil, toDone: true, spec: spec)
                     }
-                    .padding(.top, 1)
                 }
             }
-
-            if childrenExpanded {
-                OutlineTreeView(
-                    taskKey: expandedKey,
-                    rawChildLines: item.childLines,
-                    fold: fold,
-                    model: model,
-                    contextFilePath: item.filePath,
-                    allowWikiLinks: true,
-                    leadingPadding: 28,
-                    onOpenWikiLink: { link in
-                        model.obsidian.openWikiLink(link, source: model.diarySource, demo: model.demo, collapse: model.collapse)
-                    }
-                )
+            Button(L.s("打开绑定文件", "Open bound file")) {
+                model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName)
             }
+            EntityActionMenu.items(
+                for: item.fullOutlineText,
+                model: model,
+                contextFilePath: filePath,
+                allowWikiLinks: model.diarySource.isObsidian,
+                onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
+            )
         }
-        .padding(.vertical, 5)
-        .padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(isEditing ? Theme.field : (hover ? Theme.hover : .clear)))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .contextMenu { menu() }
     }
 }

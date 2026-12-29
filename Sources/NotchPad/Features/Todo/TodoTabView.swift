@@ -28,6 +28,7 @@ struct TodoTabView: View {
                 showPriority: true,
                 outlineMode: true,
                 targetDay: $model.captureTargetDay,
+                enableReminderAlarmPicker: spec.primaryTodoListName != nil,
                 focusTick: model.todoFocusTick,
                 consumeAutoFocus: { model.consumePendingTodoFocus() },
                 primaryPillLabel: isObsidian
@@ -58,16 +59,35 @@ struct TodoTabView: View {
                         }
                     }
                 },
-                onSecondarySubmit: spec.primaryTodoListName != nil ? { rawText, priority, showFeedback, _ in
+                onSecondarySubmit: spec.primaryTodoListName != nil ? { rawText, priority, explicitDueDate, showFeedback, _ in
                     guard let targetList = spec.primaryTodoListName else {
                         showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
                         return
                     }
                     let normalized = OutlineMarkdownFormatter.normalizeSingleLineSubmission(rawText)
                     guard !normalized.isEmpty else { return }
-                    model.reminders.add(normalized, list: targetList, priority: priority)
-                    let msg = L.s("已记入提醒事项", "Saved to Reminders")
-                    showFeedback(msg, Theme.pink)
+                    let resolvedTitle: String
+                    let resolvedDue: Date?
+                    if let explicitDueDate {
+                        resolvedTitle = normalized
+                        resolvedDue = explicitDueDate
+                    } else {
+                        let parsed = ReminderScheduleParser.extractInlineSchedule(from: normalized)
+                        resolvedTitle = parsed.title.isEmpty ? normalized : parsed.title
+                        resolvedDue = parsed.dueDate
+                    }
+                    model.reminders.add(resolvedTitle, list: targetList, priority: priority, dueDate: resolvedDue)
+                    let msg: String
+                    let tint: Color
+                    if let resolvedDue {
+                        let formatted = ReminderScheduleFormatter.display(for: resolvedDue, zh: L.zh).text
+                        msg = L.s("已设提醒 · \(formatted)", "Reminder set · \(formatted)")
+                        tint = Theme.amber
+                    } else {
+                        msg = L.s("已记入提醒事项", "Saved to Reminders")
+                        tint = Theme.pink
+                    }
+                    showFeedback(msg, tint)
                     model.onQuickCaptureSubmitted?(msg, false)
                 } : nil
             )
@@ -129,7 +149,7 @@ private struct UnifiedTodoList: View {
                 summaryText(query: query, matched: items.count, total: allItems.count, focused: focusedCount)
                 Spacer(minLength: 4)
 
-                sortMenu
+                SortModeMenu(mode: $model.todoSortMode)
 
                 if model.todoSortMode == .wikiLinkGroup && groupIDs.count > 1 {
                     let allCollapsed = fold.areAllCollapsed(groupIDs, in: .todoGroups)
@@ -201,53 +221,6 @@ private struct UnifiedTodoList: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(Theme.faint)
-        }
-    }
-
-    private var sortMenu: some View {
-        Menu {
-            ForEach(TodoSortMode.allCases, id: \.self) { mode in
-                Toggle(sortModeTitle(mode), isOn: Binding(
-                    get: { model.todoSortMode == mode },
-                    set: { if $0 { model.todoSortMode = mode } }
-                ))
-            }
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: model.todoSortMode == .wikiLinkGroup ? "square.stack.3d.up" : "arrow.up.arrow.down")
-                    .font(.system(size: 9.5, weight: .semibold))
-                Text(sortModeShortLabel(model.todoSortMode))
-                    .lineLimit(1)
-            }
-            .font(.system(size: 10, weight: model.todoSortMode == .smart ? .medium : .semibold))
-            .foregroundStyle(model.todoSortMode == .smart ? Theme.dim : Theme.violet)
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 2.5)
-            .background(
-                Capsule()
-                    .fill(model.todoSortMode == .smart ? Theme.field : Theme.violet.opacity(0.14))
-            )
-            .contentShape(Capsule())
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(L.s("排序与关键词分组", "Sort and keyword grouping"))
-    }
-
-    private func sortModeTitle(_ mode: TodoSortMode) -> String {
-        switch mode {
-        case .smart: return L.s("默认（置顶 / 优先 / 最新）", "Default (Pinned / Priority / Latest)")
-        case .latest: return L.s("按最新时间", "Latest First")
-        case .wikiLinkGroup: return L.s("按关键词分组", "Group by Keyword")
-        }
-    }
-
-    private func sortModeShortLabel(_ mode: TodoSortMode) -> String {
-        switch mode {
-        case .smart: return L.s("默认", "Smart")
-        case .latest: return L.s("最新", "Latest")
-        case .wikiLinkGroup: return L.s("按关键词", "Keyword")
         }
     }
 

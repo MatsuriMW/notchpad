@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 // MARK: - 速记（备忘录，保留向后兼容）
 
@@ -6,11 +9,22 @@ struct JotsView: View {
     let model: AppModel
     @ObservedObject var notes: JotsState
     @ObservedObject var search: SearchState
+    @ObservedObject var fold: FoldState
     let spec: TabSpec
     let index: Int
 
     @State private var draft = ""
+    @State private var editorHeight: CGFloat = 22
     @State private var stamp: Date?
+
+    init(model: AppModel, notes: JotsState, search: SearchState, spec: TabSpec, index: Int) {
+        self.model = model
+        self.notes = notes
+        self.search = search
+        self.fold = model.fold
+        self.spec = spec
+        self.index = index
+    }
 
     var body: some View {
         let accent = model.accent(index)
@@ -19,29 +33,46 @@ struct JotsView: View {
         let query = search.activeQuery
         let jots = query.isEmpty ? allJots : allJots.filter { SearchMatcher.matches(jot: $0, query: query) }
         VStack(spacing: 8) {
-            InputShell(alignment: .firstTextBaseline) {
+            InputShell(alignment: .top) {
                 Group {
                     if let stamp {
                         Text(Fmt.time.string(from: stamp))
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     } else {
-                        Image(systemName: "plus").font(.system(size: 11, weight: .bold))
+                        Circle()
+                            .fill(accent)
+                            .frame(width: 7, height: 7)
                     }
                 }
                 .foregroundStyle(accent)
-                .frame(width: 40, alignment: .leading)
-                CaptureField(model: model,
-                             placeholder: spec.placeholder ?? L.s("想到什么，写下来，或点右边的话筒说出来",
-                                                                  "Jot it down, or click the mic to dictate"),
-                             text: $draft, multiline: true, focusTick: notes.focusTick,
-                             onFocusChange: { focused in
-                                 if focused, draft.isEmpty { stamp = Date() }
-                                 if !focused, draft.isEmpty { stamp = nil }
-                             }) {
-                    notes.add(draft, folder: folder)
-                    draft = ""
-                    stamp = Date()
-                }
+                .frame(width: 40, height: 18, alignment: .leading)
+                .padding(.top, 2)
+
+                OutlineCaptureEditor(
+                    model: model,
+                    text: $draft,
+                    measuredHeight: $editorHeight,
+                    placeholder: spec.placeholder ?? L.s("想到什么，写下来，或点右边的话筒说出来",
+                                                         "Jot it down, or click the mic to dictate"),
+                    mode: .singleLineReturnSubmit,
+                    allowShiftReturnNewline: true,
+                    minHeight: 22,
+                    maxHeight: 92,
+                    focusTick: notes.focusTick,
+                    onFocusChange: { focused in
+                        if focused, draft.isEmpty { stamp = Date() }
+                        if !focused, draft.isEmpty { stamp = nil }
+                    },
+                    primaryMenuTitle: L.s("记入备忘录", "Save to Notes"),
+                    onPrimarySubmit: {
+                        notes.add(draft, folder: folder)
+                        draft = ""
+                        editorHeight = 22
+                        stamp = Date()
+                    }
+                )
+                .frame(height: max(22, min(editorHeight, 92)))
+
                 Button { notes.dictate(makeKey: model.makeKey) } label: {
                     Image(systemName: "mic.fill")
                         .font(.system(size: 12))
@@ -50,6 +81,7 @@ struct JotsView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.top, 2)
                 .help(L.s("语音输入（也可以直接按键盘上的 🎤 键）", "Dictate (or press the 🎤 key)"))
             }
             SourceGate(state: notes.state, what: L.s("备忘录", "Notes"), pane: .automation) {
@@ -62,28 +94,53 @@ struct JotsView: View {
                              : L.s("正在打开备忘录…", "Opening Notes…"))
                     }
                 } else {
-                    list(jots, folder: folder, accent: accent)
+                    list(jots, folder: folder, accent: accent, query: query)
                 }
             }
         }
     }
 
-    private func list(_ jots: [Jot], folder: String, accent: Color) -> some View {
+    private func list(_ jots: [Jot], folder: String, accent: Color, query: SearchQuery) -> some View {
         let cal = Calendar.current
         let groups = Dictionary(grouping: jots) { cal.startOfDay(for: $0.date) }
             .sorted { $0.key > $1.key }
+        let dayIDs = groups.map { Fmt.yearMonth.string(from: $0.key) + "-" + String(cal.component(.day, from: $0.key)) }
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(groups, id: \.key) { day, items in
-                    Text(Fmt.dayLabel(day))
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(Theme.faint)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
-                        .padding(.bottom, 2)
-                    ForEach(items) { jot in
-                        JotRow(model: model, jot: jot, accent: accent, open: { notes.open(jot, collapse: model.collapse) },
-                               delete: { notes.delete(jot, folder: folder) })
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if groups.count > 1 && query.isEmpty {
+                    HStack {
+                        Spacer()
+                        let allCollapsed = fold.areAllCollapsed(dayIDs, in: .jotsDays)
+                        FoldAllToggleButton(allCollapsed: allCollapsed) {
+                            if allCollapsed {
+                                fold.expandAll(in: .jotsDays, ids: dayIDs)
+                            } else {
+                                fold.collapseAll(dayIDs, in: .jotsDays)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                }
+                ForEach(Array(groups.enumerated()), id: \.element.key) { idx, entry in
+                    let day = entry.key
+                    let items = entry.value
+                    let dayID = dayIDs[idx]
+                    let collapsed = query.isEmpty && fold.isCollapsed(dayID, in: .jotsDays)
+                    CollapsibleGroupHeader(
+                        title: Fmt.dayLabel(day),
+                        countText: "\(items.count)",
+                        titleColor: Theme.dim,
+                        titleFont: .system(size: 10.5, weight: .semibold),
+                        collapsed: collapsed,
+                        topPadding: idx == 0 ? 4 : 8,
+                        bottomPadding: 2,
+                        onToggle: { fold.toggle(dayID, in: .jotsDays) }
+                    )
+                    if !collapsed {
+                        ForEach(items) { jot in
+                            JotRow(model: model, fold: fold, jot: jot, accent: accent, open: { notes.open(jot, collapse: model.collapse) },
+                                   delete: { notes.delete(jot, folder: folder) })
+                        }
                     }
                 }
             }
@@ -94,6 +151,7 @@ struct JotsView: View {
 
 struct JotRow: View {
     let model: AppModel
+    @ObservedObject var fold: FoldState
     let jot: Jot
     let accent: Color
     let open: () -> Void
@@ -101,19 +159,30 @@ struct JotRow: View {
 
     @State private var hover = false
 
+    private var expandKey: String { "jot:\(jot.id)" }
+    private var isLong: Bool { OutlineMarkdownFormatter.isLongSingleBlock(jot.text) }
+    private var isExpanded: Bool { isLong && fold.isLongTextExpanded(expandKey) }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             Text(Fmt.time.string(from: jot.date))
                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(accent.opacity(0.75))
                 .frame(width: 40, alignment: .leading)
+                .padding(.top, 1)
             RichEntityText(
-                text: jot.headline,
+                text: isExpanded ? jot.text : jot.headline,
                 fontSize: 13,
                 color: Theme.text,
-                lineLimit: 1
+                lineLimit: isExpanded ? nil : 2
             )
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if isLong {
+                LongTextDisclosureBadge(expanded: isExpanded) {
+                    fold.toggleLongText(expandKey)
+                }
+                .padding(.top, 1.5)
+            }
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 12)
@@ -127,9 +196,10 @@ struct JotRow: View {
             EntityActionMenu.items(
                 for: jot.text,
                 model: model,
-                allowWikiLinks: false,
+                allowWikiLinks: model.diarySource.isObsidian,
                 leadingDivider: true,
-                trailingDivider: true
+                trailingDivider: true,
+                onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
             )
             Button(L.s("删除（移到最近删除）", "Delete (moves to Recently Deleted)"), role: .destructive, action: delete)
         }

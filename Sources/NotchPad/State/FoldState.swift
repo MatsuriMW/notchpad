@@ -5,8 +5,10 @@ enum FoldDomain: String, CaseIterable {
     case githubRepos
     case doneDays
     case pipelineSections
+    case pipelineGroups
     case sections
     case calendarDays
+    case jotsDays
 }
 
 /// Centralized persistent fold/expand state shared across all views, surviving tab switches and panel close/reopen.
@@ -15,6 +17,7 @@ final class FoldState: ObservableObject {
     @Published private var collapsed: [FoldDomain: Set<String>] = [:]
     @Published var expandedTaskChildren: Set<String> = []
     @Published var expandedOutlineNodes: Set<String> = []
+    @Published var expandedLongTexts: Set<String> = []
     @Published var pinnedCardCollapsed: Bool = false {
         didSet { persistBool(pinnedCardCollapsed, key: "fold.pinnedCardCollapsed") }
     }
@@ -99,6 +102,18 @@ final class FoldState: ObservableObject {
             expandedOutlineNodes.remove(composite)
         } else {
             expandedOutlineNodes.insert(composite)
+        }
+    }
+
+    func isLongTextExpanded(_ key: String) -> Bool {
+        expandedLongTexts.contains(key)
+    }
+
+    func toggleLongText(_ key: String) {
+        if expandedLongTexts.contains(key) {
+            expandedLongTexts.remove(key)
+        } else {
+            expandedLongTexts.insert(key)
         }
     }
 

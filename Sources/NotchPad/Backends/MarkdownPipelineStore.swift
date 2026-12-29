@@ -75,6 +75,41 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             }
         }
 
+        func appendOutline(
+            filePath: String,
+            rawText: String,
+            stageIndex: Int,
+            stages: [MarkdownPipelineStage],
+            doneTitle: String
+        ) -> Result<(items: [MarkdownPipelineItem], addedCount: Int), MarkdownPipelineError> {
+            let fm = FileManager.default
+            let url = URL(fileURLWithPath: filePath)
+            let existing: String
+            if fm.fileExists(atPath: filePath) {
+                do {
+                    existing = try String(contentsOf: url, encoding: .utf8)
+                } catch {
+                    return .failure(.fileUnreadable(error.localizedDescription))
+                }
+            } else {
+                do {
+                    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                } catch {
+                    return .failure(.writeFailed(error.localizedDescription))
+                }
+                existing = ""
+            }
+
+            switch MarkdownPipelineParser.appendOutline(to: existing, rawText: rawText, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle) {
+            case .failure(let err):
+                return .failure(err)
+            case .success(let payload):
+                return writeAndReparse(payload.updated, url: url, stages: stages, doneTitle: doneTitle).map { items in
+                    (items, payload.addedCount)
+                }
+            }
+        }
+
         func move(
             item: MarkdownPipelineItem,
             toStageIndex: Int?,
@@ -176,6 +211,10 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
 
     func append(filePath: String, title: String, stageIndex: Int, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
         await fileActor.append(filePath: filePath, title: title, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle)
+    }
+
+    func appendOutline(filePath: String, rawText: String, stageIndex: Int, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<(items: [MarkdownPipelineItem], addedCount: Int), MarkdownPipelineError> {
+        await fileActor.appendOutline(filePath: filePath, rawText: rawText, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle)
     }
 
     func move(item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {

@@ -3,11 +3,12 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// 统一条目行内编辑卡片：用于 Obsidian 日记任务、macOS 备忘录条目与 Apple 提醒事项的精细编辑、实体预览与安全删除。
+/// Unified inline editor card shared across Obsidian diary, Apple Notes, Reminders, and bound Markdown pipeline items.
 enum EditorItemSource {
     case obsidian
     case appleNotes
     case reminder
+    case pipelineFile
 }
 
 struct ItemEditorCard: View {
@@ -25,19 +26,25 @@ struct ItemEditorCard: View {
     let onDelete: (_ includeChildren: Bool) -> Void
     var onTogglePin: (() -> Void)? = nil
     var onSetPriority: ((TaskPriority?) -> Void)? = nil
+    var dueDate: Date? = nil
+    var dateOnly: Bool = false
+    var onSetDueDate: ((Date?) -> Void)? = nil
+    var onSendToReminders: ((Date?) -> Void)? = nil
     var onOpenSource: (() -> Void)? = nil
     var onOpenWikiLink: ((WikiLink) -> Void)? = nil
     var contextFilePath: String? = nil
 
-    @FocusState private var focused: Bool
-    @State private var fieldID = UUID()
+    @State private var editorHeight: CGFloat = 26
     @State private var confirmingDeleteChildren = false
+    @State private var showingAlarmPopover = false
 
     private var canSave: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var supportsWikiLinks: Bool { source == .obsidian }
+    private var supportsWikiLinks: Bool {
+        source != .appleNotes && model.diarySource.isObsidian
+    }
 
     private var entities: [InlineActionEntity] {
         InlineEntityParser.filterActionEntities(from: draft, allowWikiLinks: supportsWikiLinks)
@@ -45,7 +52,7 @@ struct ItemEditorCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // 顶部信息与快捷栏
+            // Top source badge & quick actions
             HStack(spacing: 6) {
                 HStack(spacing: 4) {
                     Circle()
@@ -84,6 +91,39 @@ struct ItemEditorCard: View {
                     }
                 }
 
+                if source != .reminder, let onSendToReminders {
+                    ZStack {
+                        Image(systemName: "bell")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(Theme.amber.opacity(0.88))
+                            .frame(width: 20, height: 18)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.field))
+                            .allowsHitTesting(false)
+                        Menu {
+                            ReminderSendMenuItems(
+                                onSend: onSendToReminders,
+                                onCustomTime: { showingAlarmPopover = true }
+                            )
+                        } label: {
+                            Color.white.opacity(0.001)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .frame(width: 20, height: 18)
+                    }
+                    .fixedSize()
+                    .contentShape(Rectangle())
+                    .help(L.s("发送到 Apple 提醒事项并设闹钟", "Send to Apple Reminders with alarm"))
+                    .popover(isPresented: $showingAlarmPopover, arrowEdge: .bottom) {
+                        ReminderSchedulePopover(
+                            model: model,
+                            initialDate: nil,
+                            onSelect: { date in onSendToReminders(date) },
+                            onDismiss: { showingAlarmPopover = false }
+                        )
+                    }
+                }
+
                 if let onTogglePin {
                     Button(action: onTogglePin) {
                         Image(systemName: isPinned ? "pin.fill" : "pin")
@@ -108,30 +148,34 @@ struct ItemEditorCard: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(source == .obsidian
-                        ? DiaryTaskOrigin.obsidian.openSourceHelpLabel
-                        : DiaryTaskOrigin.appleNotes.openSourceHelpLabel)
+                    .help(source == .appleNotes
+                        ? DiaryTaskOrigin.appleNotes.openSourceHelpLabel
+                        : DiaryTaskOrigin.obsidian.openSourceHelpLabel)
                 }
             }
 
-            // 中部多行输入框
-            TextField(
-                "",
+            // Shared native AppKit editor supporting [[WikiLink]] double-bracket wrapping & pair wrapping
+            OutlineCaptureEditor(
+                model: model,
                 text: $draft,
-                prompt: Text(editorPrompt)
-                    .foregroundColor(Theme.faint),
-                axis: .vertical
+                measuredHeight: $editorHeight,
+                placeholder: editorPrompt,
+                mode: .singleLineReturnSubmit,
+                allowShiftReturnNewline: true,
+                showSubmitContextMenu: false,
+                minHeight: 24,
+                maxHeight: 112,
+                autoFocusOnAppear: true,
+                onPrimarySubmit: {
+                    if canSave { onSave() }
+                },
+                onSecondarySubmit: {
+                    if canSave { onSave() }
+                }
             )
-            .textFieldStyle(.plain)
-            .font(.system(size: 13))
-            .foregroundStyle(Theme.text)
-            .lineLimit(1...4)
-            .focused($focused)
-            .onSubmit {
-                if canSave { onSave() }
-            }
+            .frame(height: max(24, min(editorHeight, 112)))
             .padding(.horizontal, 9)
-            .padding(.vertical, 7)
+            .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.black.opacity(0.48))
@@ -140,21 +184,18 @@ struct ItemEditorCard: View {
                             .strokeBorder(accent.opacity(0.45), lineWidth: 1)
                     )
             )
-            .onChange(of: focused) { _, f in
-                model.setFieldFocused(fieldID, f)
-                model.registerCommandReturn(id: fieldID, action: f ? {
-                    if canSave { onSave() }
-                } : nil)
-            }
-            .onAppear {
-                DispatchQueue.main.async { focused = true }
-            }
-            .onDisappear {
-                model.setFieldFocused(fieldID, false)
-                model.unregisterCommandReturn(id: fieldID)
+
+            // Inline alarm schedule controls for Apple Reminders items
+            if source == .reminder, let onSetDueDate {
+                ReminderEditorScheduleRow(
+                    model: model,
+                    dueDate: dueDate,
+                    dateOnly: dateOnly,
+                    onSetDueDate: onSetDueDate
+                )
             }
 
-            // 实时实体芯片条（双链 / 链接 / 路径 / 文件名）
+            // Live entity chips strip (WikiLinks / URLs / paths / filenames)
             if !entities.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 5) {
@@ -166,7 +207,7 @@ struct ItemEditorCard: View {
                 .scrollIndicators(.never)
             }
 
-            // 底部操作栏
+            // Bottom action bar
             HStack(spacing: 8) {
                 if confirmingDeleteChildren {
                     Button {
@@ -215,9 +256,10 @@ struct ItemEditorCard: View {
                 Spacer(minLength: 4)
 
                 if !confirmingDeleteChildren {
-                    Text(L.s("Esc 取消 · ⏎ 保存", "Esc Cancel · ⏎ Save"))
-                        .font(.system(size: 10))
+                    Text(L.s("Esc 取消 · ⏎ 保存 · ⇧⏎ 换行", "Esc Cancel · ⏎ Save · ⇧⏎ Newline"))
+                        .font(.system(size: 9.5))
                         .foregroundStyle(Theme.faint)
+                        .lineLimit(1)
                 }
 
                 Button(L.s("取消", "Cancel"), action: onCancel)
@@ -342,12 +384,14 @@ struct ItemEditorCard: View {
 
     private var editorPrompt: String {
         switch source {
-        case .obsidian:
-            return L.s("编辑任务（支持 [[双链]] 与 [[笔记|别名]]）", "Edit task (supports [[WikiLink]] and [[Note|Alias]])")
+        case .obsidian, .pipelineFile:
+            return L.s("编辑内容（支持选中按 [ 两次包 [[双链]]）", "Edit item (select + press [ twice for [[WikiLink]])")
         case .appleNotes:
             return L.s("编辑备忘录条目内容", "Edit note item")
         case .reminder:
-            return L.s("编辑提醒事项内容", "Edit reminder title")
+            return supportsWikiLinks
+                ? L.s("编辑提醒事项（支持 [[双链]]）", "Edit reminder (supports [[WikiLink]])")
+                : L.s("编辑提醒事项内容", "Edit reminder title")
         }
     }
 }

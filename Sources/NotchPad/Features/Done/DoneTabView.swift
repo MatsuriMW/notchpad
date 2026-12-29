@@ -55,12 +55,12 @@ struct DoneTabView: View {
                         showFeedback(err, Theme.pink)
                     })
                 },
-                onSecondarySubmit: targetReminderList != nil ? { text, _, showFeedback, _ in
+                onSecondarySubmit: targetReminderList != nil ? { text, _, dueDate, showFeedback, _ in
                     guard let list = targetReminderList else {
                         showFeedback(L.s("未配置提醒事项列表", "No Reminders list configured"), Theme.amber)
                         return
                     }
-                    reminders.add(text, list: list, completed: true)
+                    reminders.add(text, list: list, dueDate: dueDate, completed: true)
                     showFeedback(L.s("已记为提醒事项完成", "Saved completed reminder"), Theme.taskDone)
                 } : nil
             )
@@ -189,7 +189,7 @@ struct DoneTabView: View {
                 badgeColor: color,
                 onUndo: { reminders.toggle(item) },
                 onOpen: nil,
-                onOpenWikiLink: nil
+                onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
             )
         }
     }
@@ -232,6 +232,15 @@ struct DoneItemRow: View {
     private var childLineCount: Int {
         if case .obsidian(let task) = entry { return task.childLineCount }
         return 0
+    }
+
+    private var isLongSingleText: Bool {
+        childLineCount == 0 && OutlineMarkdownFormatter.isLongSingleBlock(entry.richTitle)
+    }
+
+    private var isTitleExpanded: Bool {
+        if childLineCount > 0 { return fold.isChildrenExpanded(entry.id) }
+        return isLongSingleText && fold.isLongTextExpanded(entry.id)
     }
 
     private var statusColor: Color {
@@ -283,7 +292,8 @@ struct DoneItemRow: View {
                     draft: $reminders.editDraft,
                     onSave: { reminders.endEdit(save: true) },
                     onCancel: { reminders.endEdit(save: false) },
-                    onDelete: { _ in reminders.delete(item) }
+                    onDelete: { _ in reminders.delete(item) },
+                    onOpenWikiLink: onOpenWikiLink
                 )
             } else {
                 VStack(alignment: .leading, spacing: 5) {
@@ -320,7 +330,7 @@ struct DoneItemRow: View {
                             color: Theme.dim,
                             strikethrough: true,
                             strikethroughColor: Theme.faint,
-                            lineLimit: 2
+                            lineLimit: isTitleExpanded ? nil : 2
                         )
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 1)
@@ -334,6 +344,11 @@ struct DoneItemRow: View {
                                 expanded: fold.isChildrenExpanded(entry.id)
                             ) {
                                 fold.toggleChildren(entry.id)
+                            }
+                            .padding(.top, 2)
+                        } else if isLongSingleText {
+                            LongTextDisclosureBadge(expanded: fold.isLongTextExpanded(entry.id)) {
+                                fold.toggleLongText(entry.id)
                             }
                             .padding(.top, 2)
                         }

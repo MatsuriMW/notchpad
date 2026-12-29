@@ -12,6 +12,7 @@ struct CalendarQuickInput: View {
     let now: Date
 
     @State private var draft = ""
+    @State private var editorHeight: CGFloat = 20
     @State private var focused = false
     @State private var dayOffset = 0
     @State private var durationMinutes = 60
@@ -61,15 +62,22 @@ struct CalendarQuickInput: View {
                     .frame(width: 7, height: 7)
                     .frame(width: 14)
 
-                CaptureField(
+                OutlineCaptureEditor(
                     model: model,
+                    text: $draft,
+                    measuredHeight: $editorHeight,
                     placeholder: L.s("加日程（如 14:30 开会 / 明天 10点-11点半 评审），回车保存",
                                      "Add event (e.g. 14:30 Sync / tmr 10:00-11:30 Review)"),
-                    text: $draft,
+                    mode: .singleLineReturnSubmit,
+                    allowShiftReturnNewline: false,
+                    minHeight: 20,
+                    maxHeight: 56,
                     onFocusChange: { focused = $0 },
-                    onCommandSubmit: submit,
-                    onSubmit: submit
+                    primaryMenuTitle: L.s("添加日程", "Add Event"),
+                    onPrimarySubmit: submit,
+                    onSecondarySubmit: submit
                 )
+                .frame(height: max(20, min(editorHeight, 56)))
 
                 if let parsed = parsedDraft {
                     Text(previewLabel(for: parsed))
@@ -83,13 +91,15 @@ struct CalendarQuickInput: View {
                         .fixedSize()
 
                     Button(action: submit) {
-                        Text(L.s("⏎ 添加", "⏎ Add"))
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color.black)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2.5)
-                            .background(Capsule().fill(targetColor))
-                            .contentShape(Capsule())
+                        KeycapBadge(
+                            text: L.s("⏎ 添加", "⏎ Add"),
+                            color: targetColor,
+                            border: targetColor.opacity(0.32),
+                            pill: true,
+                            compact: true,
+                            tracking: 0.4
+                        )
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -210,6 +220,7 @@ struct CalendarQuickInput: View {
         let target = targetCalendar
         let preview = previewLabel(for: parsed)
         draft = ""
+        editorHeight = 20
         calendar.addEvent(parsed, calendarID: target.id) { created in
             let range = CalendarTimelineBuilder.dateRange(days: calendar.rangeDays, referenceDate: now)
             let visibleNow = created.startDate < range.end && created.endDate >= range.start

@@ -51,6 +51,12 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(todoSortMode.rawValue, forKey: "todoSortMode")
         }
     }
+    @Published var ideasSortMode: TodoSortMode {
+        didSet {
+            guard !demo, ideasSortMode != oldValue else { return }
+            UserDefaults.standard.set(ideasSortMode.rawValue, forKey: "ideasSortMode")
+        }
+    }
     /// 仅供 NotchController（AppKit 悬停判断）读取，无需 @Published，避免输入框聚焦/失焦触发整树重绘。
     private(set) var editing = false
     var pickingFile = false
@@ -208,6 +214,8 @@ final class AppModel: ObservableObject {
         updates = UpdateState(demo: demo)
         let savedSort = demo ? nil : UserDefaults.standard.string(forKey: "todoSortMode")
         todoSortMode = savedSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
+        let savedIdeasSort = demo ? nil : UserDefaults.standard.string(forKey: "ideasSortMode")
+        ideasSortMode = savedIdeasSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
 
         wireDomainCoordinators()
     }

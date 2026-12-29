@@ -142,6 +142,34 @@ public enum OutlineMarkdownFormatter {
         return out
     }
 
+    private static let markdownLinkRegex = try! NSRegularExpression(pattern: #"\[([^\]]+)\]\(([^)]+)\)"#)
+    private static let wikiLinkAliasRegex = try! NSRegularExpression(pattern: #"\[\[([^|\]]+)\|([^\]]+)\]\]"#)
+    private static let wikiLinkSimpleRegex = try! NSRegularExpression(pattern: #"\[\[([^\]]+)\]\]"#)
+
+    /// Returns `true` when a single block's rendered text is long enough to warrant inline expand/collapse.
+    /// Counts newlines directly, collapses Markdown/WikiLinks to visible label text, and weights CJK/fullwidth scalars as 2.
+    public static func isLongSingleBlock(_ text: String, weightedThreshold: Int = 86) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed.contains("\n") { return true }
+        var visible = MarkdownLinePrimitives.cleanDisplayTitle(trimmed)
+        let ns1 = visible as NSString
+        visible = markdownLinkRegex.stringByReplacingMatches(in: visible, range: NSRange(location: 0, length: ns1.length), withTemplate: "$1")
+        let ns2 = visible as NSString
+        visible = wikiLinkAliasRegex.stringByReplacingMatches(in: visible, range: NSRange(location: 0, length: ns2.length), withTemplate: "$2")
+        let ns3 = visible as NSString
+        visible = wikiLinkSimpleRegex.stringByReplacingMatches(in: visible, range: NSRange(location: 0, length: ns3.length), withTemplate: "$1")
+
+        var weight = 0
+        for scalar in visible.unicodeScalars {
+            weight += scalar.value > 0x2E7F ? 2 : 1
+            if weight >= weightedThreshold {
+                return true
+            }
+        }
+        return false
+    }
+
     private static func trimTrailingWhitespace(_ line: String) -> String {
         var s = line
         while let last = s.last, last == " " || last == "\t" {

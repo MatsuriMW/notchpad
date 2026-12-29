@@ -206,4 +206,57 @@ final class MarkdownPipelineParserTests: XCTestCase {
         XCTAssertTrue(deleted.contains("## Ready to Film"))
         XCTAssertTrue(deleted.contains("- Keep me"))
     }
+
+    func testAppendOutlineMultiLineCheckboxesFlatAndFullOutlineText() {
+        let doc = """
+        ## Ideas
+        - [ ] Existing idea
+        """
+        let rawOutline = """
+        新灵感 [[review loop]]
+        \t第一点论据
+        \t- 第二点论据
+        另一个平级灵感
+        """
+        guard case .success(let res) = MarkdownPipelineParser.appendOutline(
+            to: doc,
+            rawText: rawOutline,
+            stageIndex: 0,
+            stages: stages,
+            doneTitle: "Filmed"
+        ) else { return XCTFail("Expected appendOutline success") }
+
+        XCTAssertEqual(res.addedCount, 2)
+        XCTAssertTrue(res.updated.contains("- [ ] 新灵感 [[review loop]]"))
+        XCTAssertTrue(res.updated.contains("\t- 第一点论据"))
+        XCTAssertTrue(res.updated.contains("\t- 第二点论据"))
+        XCTAssertTrue(res.updated.contains("- [ ] 另一个平级灵感"))
+
+        let parsed = MarkdownPipelineParser.parse(text: res.updated, filePath: "/tmp/ideas.md", stages: stages, doneTitle: "Filmed")
+        guard let added = parsed.first(where: { $0.title.contains("新灵感") }) else {
+            return XCTFail("Missing appended outline item")
+        }
+        XCTAssertEqual(added.childLineCount, 2)
+        XCTAssertTrue(added.fullOutlineText.contains("第一点论据"))
+        XCTAssertTrue(added.fullOutlineText.contains("第二点论据"))
+
+        // Flat bullet file without headings appends without injecting ## Ideas
+        let flat = "- First item\r\n"
+        guard case .success(let flatRes) = MarkdownPipelineParser.appendOutline(
+            to: flat,
+            rawText: "Second\n\tChild",
+            stageIndex: 0,
+            stages: stages,
+            doneTitle: "Filmed"
+        ) else { return XCTFail("Expected flat appendOutline success") }
+        XCTAssertFalse(flatRes.updated.contains("## Ideas"))
+        XCTAssertTrue(flatRes.updated.contains("\r\n"))
+        XCTAssertEqual(flatRes.addedCount, 1)
+
+        // Empty / whitespace input is rejected
+        XCTAssertEqual(
+            MarkdownPipelineParser.appendOutline(to: doc, rawText: "   \n\t  ", stageIndex: 0, stages: stages, doneTitle: "Filmed").map(\.addedCount),
+            .failure(.emptyTitle)
+        )
+    }
 }

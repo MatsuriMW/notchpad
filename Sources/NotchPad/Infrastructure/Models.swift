@@ -12,6 +12,8 @@ struct TodoItem: Identifiable, Equatable {
     /// 在提醒事项的哪个列表里 / the Reminders list it lives in
     var list: String
     var priority: TaskPriority? = nil
+    var dueDate: Date? = nil
+    var dateOnly: Bool = false
 
     var pinKey: String { "rem:\(id)" }
 }
@@ -221,9 +223,10 @@ protocol TodoBackend: AnyObject {
     func start(onChange: @escaping () -> Void) async -> SourceState
     func ensureLists(_ lists: [(name: String, color: Color)])
     func items(list: String, doneSince: Date, includeDone: Bool) async -> [TodoItem]
-    func add(_ title: String, list: String, priority: TaskPriority?, completed: Bool) async -> TodoItem?
+    func add(_ title: String, list: String, priority: TaskPriority?, dueDate: Date?, dateOnly: Bool, completed: Bool) async -> TodoItem?
     func setDone(id: String, _ done: Bool) async
     func setPriority(id: String, _ priority: TaskPriority?) async
+    func setDueDate(id: String, _ dueDate: Date?) async
     func rename(id: String, title: String) async
     func delete(id: String) async
     func move(id: String, toList: String) async
@@ -272,6 +275,7 @@ protocol CalendarBackend: AnyObject {
 protocol MarkdownPipelineBackend: AnyObject {
     func load(filePath: String, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>
     func append(filePath: String, title: String, stageIndex: Int, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>
+    func appendOutline(filePath: String, rawText: String, stageIndex: Int, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<(items: [MarkdownPipelineItem], addedCount: Int), MarkdownPipelineError>
     func move(item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>
     func updateTitle(item: MarkdownPipelineItem, newTitle: String, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>
     func delete(item: MarkdownPipelineItem, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError>

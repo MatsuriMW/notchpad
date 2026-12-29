@@ -31,6 +31,11 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
     public let childLines: [String]
     public var rawLine: String
 
+    public var fullOutlineText: String {
+        guard !childLines.isEmpty else { return rawTitle }
+        return ([rawTitle] + childLines).joined(separator: "\n")
+    }
+
     public init(
         id: String,
         filePath: String,
@@ -207,6 +212,68 @@ public enum MarkdownPipelineParser {
             }
         )
         return .success(split.joined(fallbackTrailing: trailing))
+    }
+
+    public static func appendOutline(
+        to text: String,
+        rawText: String,
+        stageIndex: Int,
+        stages: [MarkdownPipelineStage],
+        doneTitle: String
+    ) -> Result<(updated: String, addedCount: Int), MarkdownPipelineError> {
+        var block = OutlineMarkdownFormatter.formatOutlineLines(rawText, defaultKeyword: "")
+        guard !block.isEmpty else { return .failure(.emptyTitle) }
+
+        let addedCount = max(1, block.filter { MarkdownLinePrimitives.visualIndent(of: $0) == 0 }.count)
+        var split = MarkdownLinePrimitives.splitLines(text)
+        let trailing = text.isEmpty ? "\n" : ""
+        let sections = analyzeSections(lines: split.lines, stages: stages, doneTitle: doneTitle)
+        let hasMatchedHeading = sections.contains { isMatched($0.kind) }
+
+        func applyCheckboxIfNeeded(useCheckbox: Bool) {
+            guard useCheckbox else { return }
+            block = block.map { line in
+                guard MarkdownLinePrimitives.visualIndent(of: line) == 0,
+                      let bullet = MarkdownLinePrimitives.matchBullet(line),
+                      MarkdownLinePrimitives.matchCheckbox(bullet.body) == nil
+                else { return line }
+                return "\(bullet.prefix)[ ] \(bullet.body)"
+            }
+        }
+
+        if let targetSection = sections.first(where: { $0.kind == .stage(stageIndex) }) {
+            let useCheckbox = rangeUsesCheckboxes(lines: split.lines, range: targetSection.bodyStart..<targetSection.bodyEnd)
+            applyCheckboxIfNeeded(useCheckbox: useCheckbox)
+            insertBlock(block, into: &split.lines, section: targetSection)
+            return .success((split.joined(fallbackTrailing: trailing), addedCount))
+        }
+
+        if !hasMatchedHeading && stageIndex == 0 && hasFlatBullets(in: split.lines) {
+            let fmEnd = MarkdownLinePrimitives.frontmatterEndIndex(in: split.lines)
+            let useCheckbox = rangeUsesCheckboxes(lines: split.lines, range: (fmEnd + 1)..<split.lines.count)
+            applyCheckboxIfNeeded(useCheckbox: useCheckbox)
+            let insertIdx = lastNonEmptyIndex(in: split.lines, range: 0..<split.lines.count).map { $0 + 1 } ?? split.lines.count
+            split.lines.insert(contentsOf: block, at: insertIdx)
+            return .success((split.joined(fallbackTrailing: trailing), addedCount))
+        }
+
+        guard stages.indices.contains(stageIndex) else {
+            return .failure(.writeFailed("阶段不存在"))
+        }
+        insertNewSection(
+            heading: stages[stageIndex].title,
+            block: block,
+            into: &split.lines,
+            sections: sections,
+            beforePredicate: { kind in
+                switch kind {
+                case .stage(let i): return i > stageIndex
+                case .done: return true
+                default: return false
+                }
+            }
+        )
+        return .success((split.joined(fallbackTrailing: trailing), addedCount))
     }
 
     public static func moveItem(
