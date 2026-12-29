@@ -34,6 +34,9 @@ struct FilePipelineView: View {
     private var showDone: Bool { spec.showDone ?? true }
     private var isTagMode: Bool { spec.resolvedPipelineMode == .tags }
     private var isSinglePool: Bool { stages.count <= 1 && !showDone }
+    private var orderedStageIndices: [Int] {
+        PipelineStageStyle.displayOrder(stageCount: stages.count, isTagMode: isTagMode)
+    }
     private var fileName: String { (filePath as NSString).lastPathComponent }
     private var missingFileSourceKind: MissingFileSourceKind {
         .pipeline(stages: stages.map(\.title), doneTitle: doneTitle, showDone: showDone)
@@ -89,7 +92,7 @@ struct FilePipelineView: View {
                 return ids
             }
             if model.ideasSortMode == .latest || isSinglePool { return [] }
-            var ids = stages.indices.map { "file:\(filePath):stage:\($0)" }
+            var ids = orderedStageIndices.map { "file:\(filePath):stage:\($0)" }
             if showDone { ids.append("file:\(filePath):done") }
             return ids
         }()
@@ -301,7 +304,7 @@ struct FilePipelineView: View {
                         )
                         if !collapsed {
                             ForEach(groupItems) { item in
-                                pipelineRow(item, stageIndex: item.stageIndex, accent: accent, showDoneToggle: true)
+                                pipelineRow(item, stageIndex: item.stageIndex, accent: accent, showDoneToggle: true, showStageBadge: true)
                             }
                         }
                     }
@@ -356,7 +359,7 @@ struct FilePipelineView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(sorted) { item in
-                        pipelineRow(item, stageIndex: item.stageIndex ?? 0, accent: accent, showDoneToggle: !isSinglePool)
+                        pipelineRow(item, stageIndex: item.stageIndex ?? 0, accent: accent, showDoneToggle: !isSinglePool, showStageBadge: true)
                     }
                 }
             }
@@ -389,7 +392,7 @@ struct FilePipelineView: View {
                             model.openObsidianWikiLink(link)
                         } : nil
                     ) { item in
-                        pipelineRow(item, stageIndex: item.stageIndex ?? 0, accent: accent, showDoneToggle: !isSinglePool)
+                        pipelineRow(item, stageIndex: item.stageIndex ?? 0, accent: accent, showDoneToggle: !isSinglePool, showStageBadge: true)
                     }
                 }
             }
@@ -413,11 +416,10 @@ struct FilePipelineView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(stages.enumerated()), id: \.offset) { i, stage in
-                        if !isFiltering || matchedStageCounts[i] > 0 {
-                            DropSection(accent: accent, drop: { store.drop(onStage: i, filePath: filePath, spec: spec) }) {
-                                stageRows(i, stage, accent, query: query)
-                            }
+                    let visibleIndices = orderedStageIndices.filter { !isFiltering || matchedStageCounts[$0] > 0 }
+                    ForEach(Array(visibleIndices.enumerated()), id: \.element) { pos, i in
+                        DropSection(accent: accent, drop: { store.drop(onStage: i, filePath: filePath, spec: spec) }) {
+                            stageRows(i, stages[i], accent, query: query, isFirst: pos == 0)
                         }
                     }
                     if showDone && (!isFiltering || matchedDoneCount > 0) {
@@ -446,17 +448,20 @@ struct FilePipelineView: View {
     }
 
     @ViewBuilder
-    private func stageRows(_ i: Int, _ stage: ListSpec, _ accent: Color, query: SearchQuery) -> some View {
+    private func stageRows(_ i: Int, _ stage: ListSpec, _ accent: Color, query: SearchQuery, isFirst: Bool) -> some View {
         let isFiltering = !query.isEmpty || selectedTag != nil
         let items = filteredOpenItems(stageIndex: i, stageTitle: stage.title, query: query)
         let sectionKey = "file:\(filePath):stage:\(i)"
         let collapsed = !isFiltering && fold.isCollapsed(sectionKey, in: .pipelineSections)
+        let titleColor = isTagMode
+            ? PipelineStageStyle.color(stageIndex: i, stageCount: stages.count, isDone: false, fallback: accent)
+            : (i == 0 ? Theme.text.opacity(0.85) : accent)
         CollapsibleGroupHeader(
             title: stage.title,
             countText: items.isEmpty ? "0" : "\(items.count)",
-            titleColor: i == 0 ? Theme.text.opacity(0.85) : accent,
+            titleColor: titleColor,
             collapsed: collapsed,
-            topPadding: i == 0 ? 4 : 8,
+            topPadding: isFirst ? 4 : 8,
             bottomPadding: 2,
             onToggle: { fold.toggle(sectionKey, in: .pipelineSections) }
         )
@@ -498,34 +503,22 @@ struct FilePipelineView: View {
         _ item: MarkdownPipelineItem,
         stageIndex: Int?,
         accent: Color,
-        showDoneToggle: Bool
+        showDoneToggle: Bool,
+        showStageBadge: Bool = false
     ) -> some View {
         let last = stageIndex.map { $0 + 1 == stages.count } ?? false
-        let hint: String = {
-            if item.isDone {
-                let back = stages.last?.title ?? ""
-                return L.s("点一下退回「\(back)」", "Click to move back to “\(back)”")
-            }
-            let next = last ? doneTitle : (stageIndex.flatMap { stages.indices.contains($0 + 1) ? stages[$0 + 1].title : nil } ?? doneTitle)
-            return last
-                ? L.s("点一下标记「\(next)」", "Click to mark as “\(next)”")
-                : L.s("点一下移到「\(next)」", "Click to move to “\(next)”")
-        }()
-
+        let nextTitle = last ? doneTitle : (stageIndex.flatMap { stages.indices.contains($0 + 1) ? stages[$0 + 1].title : nil } ?? doneTitle)
+        let hint = item.isDone
+            ? L.s("点一下退回「\(stages.last?.title ?? "")」", "Click to move back to “\(stages.last?.title ?? "")”")
+            : (last ? L.s("点一下标记「\(nextTitle)」", "Click to mark as “\(nextTitle)”") : L.s("点一下移到「\(nextTitle)」", "Click to move to “\(nextTitle)”"))
+        let resolvedColor = isTagMode ? PipelineStageStyle.color(stageIndex: stageIndex, stageCount: stages.count, isDone: item.isDone, fallback: accent) : accent
+        let badge = (showStageBadge && isTagMode && !item.isDone) ? stageIndex.flatMap { $0 > 0 && stages.indices.contains($0) ? stages[$0].title : nil } : nil
         return FilePipelineRow(
-            model: model,
-            store: store,
-            pins: model.pins,
-            fold: fold,
-            item: item,
-            accent: accent,
-            spec: spec,
-            showDoneToggle: showDoneToggle,
-            toggle: { store.advance(item, spec: spec) },
-            hint: hint,
-            onOpenSource: {
-                model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName)
-            }
+            model: model, store: store, pins: model.pins, fold: fold, item: item,
+            accent: accent, spec: spec, showDoneToggle: showDoneToggle,
+            toggle: { store.advance(item, spec: spec) }, hint: hint,
+            stageBadge: badge, stageColor: resolvedColor,
+            onOpenSource: { model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName) }
         ) {
             if !isSinglePool {
                 ForEach(Array(stages.enumerated()), id: \.offset) { j, s in

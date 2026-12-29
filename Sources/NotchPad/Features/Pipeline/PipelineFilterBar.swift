@@ -146,18 +146,46 @@ struct PipelineSectionPicker: View {
                 HStack(spacing: 3.5) {
                     Image(systemName: "folder")
                         .font(.system(size: 8.5, weight: .semibold))
+                        .fixedSize()
                     Text(labelText)
                         .font(.system(size: 9.5, weight: .medium))
                         .lineLimit(1)
+                        .truncationMode(.tail)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 7, weight: .bold))
+                        .fixedSize()
                 }
                 .foregroundStyle(isHovered ? Theme.text.opacity(0.92) : accent.opacity(0.9))
                 .padding(.horizontal, 6.5)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(accent.opacity(isHovered ? 0.18 : 0.12)))
-                .fixedSize()
+                .frame(maxWidth: 188, alignment: .leading)
             }
         }
+    }
+}
+
+enum PipelineStageStyle {
+    private static let activePalette: [Color] = [Theme.cyan, Theme.green, Theme.amber, Theme.violet]
+
+    static func color(stageIndex: Int?, stageCount: Int, isDone: Bool, fallback: Color) -> Color {
+        if isDone { return Theme.taskDone }
+        guard stageCount > 1, let idx = stageIndex else { return fallback }
+        if idx == 0 { return Theme.dim }
+        let activeCount = stageCount - 1
+        let pos = activeCount <= 1
+            ? 0
+            : min(
+                activePalette.count - 1,
+                Int(round(Double(idx - 1) / Double(activeCount - 1) * Double(activePalette.count - 1)))
+            )
+        return activePalette[pos]
+    }
+
+    static func displayOrder(stageCount: Int, isTagMode: Bool) -> [Int] {
+        guard isTagMode, stageCount > 2 else {
+            return Array(0..<stageCount)
+        }
+        return Array(1..<stageCount) + [0]
     }
 }

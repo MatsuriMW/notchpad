@@ -47,6 +47,14 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
         return ([rawTitle] + childLines).joined(separator: "\n")
     }
 
+    public var displayTitleWithoutTags: String {
+        InlineTagScanner.stripInlineTags(from: rawTitle)
+    }
+
+    public var plainTitleWithoutTags: String {
+        InlineTagScanner.stripInlineTags(from: title)
+    }
+
     public init(
         id: String,
         filePath: String,

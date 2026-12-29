@@ -142,6 +142,21 @@ public enum InlineTagScanner {
         return matches
     }
 
+    /// Removes inline `#tag` tokens (preserving code spans, wikilinks, comments, and URLs)
+    /// for clean display; falls back to the original trimmed text if stripping leaves it empty.
+    public static func stripInlineTags(from text: String) -> String {
+        let matches = scan(in: text)
+        guard !matches.isEmpty else {
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var cleaned = text
+        for match in matches.reversed() {
+            removeRange(match.range, from: &cleaned)
+        }
+        let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? text.trimmingCharacters(in: .whitespacesAndNewlines) : trimmed
+    }
+
     public static func removeRange(_ range: Range<String.Index>, from text: inout String) {
         var lower = range.lowerBound
         var upper = range.upperBound

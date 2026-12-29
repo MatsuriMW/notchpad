@@ -288,6 +288,35 @@ final class TagPipelineParserTests: XCTestCase {
             }
         }
     }
+
+    func testStripInlineTagsPreservesMeaningfulContentAndIgnoredSpans() {
+        XCTAssertEqual(
+            InlineTagScanner.stripInlineTags(from: "输入侧可以抄，输出侧怎么验？ #自媒体视频 #主题/其他 #选题/成稿中 ⭐"),
+            "输入侧可以抄，输出侧怎么验？ ⭐"
+        )
+        XCTAssertEqual(
+            InlineTagScanner.stripInlineTags(from: "保留 [[螺旋日程]] 与 `#not-a-tag` 和 https://example.com#anchor #自媒体视频"),
+            "保留 [[螺旋日程]] 与 `#not-a-tag` 和 https://example.com#anchor"
+        )
+        XCTAssertEqual(
+            InlineTagScanner.stripInlineTags(from: "#自媒体视频 #主题/其他"),
+            "#自媒体视频 #主题/其他"
+        )
+
+        let item = MarkdownPipelineItem(
+            id: "/tmp/p.md:1",
+            filePath: "/tmp/p.md",
+            lineIndex: 1,
+            stageIndex: 1,
+            isDone: false,
+            title: "审美 Review Loop",
+            rawTitle: "审美 [[Review Loop]] #自媒体视频 #主题/Agent工作台 #选题/成稿中",
+            childLines: [],
+            rawLine: "- 审美 [[Review Loop]] #自媒体视频 #主题/Agent工作台 #选题/成稿中"
+        )
+        XCTAssertEqual(item.displayTitleWithoutTags, "审美 [[Review Loop]]")
+        XCTAssertEqual(item.plainTitleWithoutTags, "审美 Review Loop")
+    }
 }
 
 private struct SplitMix64 {
