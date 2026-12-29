@@ -89,6 +89,32 @@ final class AgendaTests: XCTestCase {
         ).timelines(days: 1, now: now, calendar: cal)[0]
         XCTAssertEqual(overdueOnly.bodyCount, 0)
         XCTAssertEqual(overdueOnly.count, 1)
+
+        // Mixed day: reminder earlier than next event -> nowMarker takes minimum countdown
+        let mixedEarlierReminder = AgendaItems(
+            events: [makeEvent("later-ev", "晚间会议", day: 0, startHour: 15)],
+            reminders: [makeReminder("earlier-rem", "午后提醒", due: at(0, 12, 30))],
+            source: .all, days: 1, now: now, calendar: cal
+        ).timelines(days: 1, now: now, calendar: cal)[0]
+        if let marker = mixedEarlierReminder.entries.first(where: { $0.id == "now" }),
+           case .calendar(.nowMarker(_, let mins)) = marker {
+            XCTAssertEqual(mins, 30)
+        } else {
+            XCTFail("expected nowMarker with 30m countdown")
+        }
+
+        // Mixed day: all events ended earlier, timed reminder remains -> nowMarker points to reminder
+        let afterEventsReminder = AgendaItems(
+            events: [makeEvent("past-ev", "早会", day: 0, startHour: 9)],
+            reminders: [makeReminder("later-rem", "下午提醒", due: at(0, 13, 15))],
+            source: .all, days: 1, now: now, calendar: cal
+        ).timelines(days: 1, now: now, calendar: cal)[0]
+        if let marker = afterEventsReminder.entries.first(where: { $0.id == "now" }),
+           case .calendar(.nowMarker(_, let mins)) = marker {
+            XCTAssertEqual(mins, 75)
+        } else {
+            XCTFail("expected nowMarker with 75m countdown")
+        }
     }
 
     func testAgendaDelayRules() {

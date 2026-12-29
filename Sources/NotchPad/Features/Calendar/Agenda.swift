@@ -91,10 +91,22 @@ struct AgendaDay: Identifiable {
         scheduled = sorted.filter { !late($0) }
         let timed = scheduled.filter { !$0.dateOnly }
         var merged = timeline.entries.map(Entry.calendar)
-        if timeline.isToday && timeline.timedEventCount == 0 && !timed.isEmpty {
-            let nextMinutes = timed.first { ($0.dueDate ?? .distantPast) > now }
+        if timeline.isToday && !timed.isEmpty {
+            let nextReminderMinutes = timed.first { ($0.dueDate ?? .distantPast) > now }
                 .flatMap { $0.dueDate.map { max(1, Int(ceil($0.timeIntervalSince(now) / 60))) } }
-            merged.append(.calendar(.nowMarker(now: now, nextEventInMinutes: nextMinutes)))
+            if let idx = merged.firstIndex(where: { if case .calendar(.nowMarker) = $0 { return true }; return false }),
+               case .calendar(.nowMarker(let markerNow, let eventMinutes)) = merged[idx] {
+                let nextMinutes: Int?
+                switch (eventMinutes, nextReminderMinutes) {
+                case (let e?, let r?): nextMinutes = min(e, r)
+                case (let e?, nil): nextMinutes = e
+                case (nil, let r?): nextMinutes = r
+                case (nil, nil): nextMinutes = nil
+                }
+                merged[idx] = .calendar(.nowMarker(now: markerNow, nextEventInMinutes: nextMinutes))
+            } else if timeline.timedEventCount == 0 {
+                merged.append(.calendar(.nowMarker(now: now, nextEventInMinutes: nextReminderMinutes)))
+            }
         }
         merged += timed.map(Entry.reminder)
         entries = scheduled.filter(\.dateOnly).map(Entry.reminder) + merged.sorted { $0.date < $1.date }
