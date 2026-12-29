@@ -13,6 +13,7 @@ struct OutlineCaptureEditor: NSViewRepresentable {
     let placeholder: String
     var mode: OutlineEditorMode = .outline
     var allowShiftReturnNewline = true
+    var shiftReturnIndentsChild: Bool? = nil
     var showSubmitContextMenu = true
     var minHeight: CGFloat = OutlineCaptureEditor.defaultMinHeight
     var maxHeight: CGFloat = OutlineCaptureEditor.defaultMaxHeight
@@ -116,6 +117,7 @@ struct OutlineCaptureEditor: NSViewRepresentable {
     private func syncConfig(on textView: OutlineNSTextView, coordinator: Coordinator) {
         textView.mode = mode
         textView.allowShiftReturnNewline = allowShiftReturnNewline
+        textView.shiftReturnIndentsChild = shiftReturnIndentsChild ?? (mode == .outline)
         textView.showSubmitContextMenu = showSubmitContextMenu
         textView.primaryMenuTitle = primaryMenuTitle
         textView.secondaryMenuTitle = secondaryMenuTitle

@@ -124,8 +124,118 @@ public enum OutlineEditorEngine {
         return nil
     }
 
-    /// On indented lines: Return continues the same indentation when non-empty, or outdents one level when blank.
-    /// Returns `nil` for top-level lines so standard Return inserts a plain newline.
+    /// Returns `true` when the line at UTF-16 `location` starts with an unordered list marker (`- `, `* `, `+ `).
+    public static func isUnorderedBulletLine(in text: String, at location: Int) -> Bool {
+        let ns = text as NSString
+        guard location >= 0, location <= ns.length else { return false }
+        let lineRange = ns.lineRange(for: NSRange(location: location, length: 0))
+        let line = stripTrailingNewlines(ns.substring(with: lineRange))
+        return parseLineInfo(line).bulletMarker != nil
+    }
+
+    /// Shift+Return handler for unordered bullet workflows:
+    /// - Top-level line → `\n\t- ` (when `indentChildFromTopLevel` is true) or `\n- `
+    /// - Existing bullet line → continues a sibling bullet (`\n<indent><marker>`)
+    /// - Empty bullet line → outdents one level or exits the list
+    /// - Empty document start line → seeds `- `
+    public static func shiftReturnBulletEdit(
+        in text: String,
+        selection: NSRange,
+        indentChildFromTopLevel: Bool = true
+    ) -> TextSelectionEdit? {
+        let ns = text as NSString
+        guard selection.location >= 0,
+              selection.location + selection.length <= ns.length
+        else { return nil }
+
+        let lineRange = ns.lineRange(for: NSRange(location: selection.location, length: 0))
+        let withoutNewline = stripTrailingNewlines(ns.substring(with: lineRange))
+        let info = parseLineInfo(withoutNewline)
+
+        if lineRange.location == 0 && withoutNewline.trimmingCharacters(in: .whitespaces).isEmpty && selection.length == 0 {
+            return TextSelectionEdit(
+                replaceRange: NSRange(location: lineRange.location, length: (withoutNewline as NSString).length),
+                replacement: "- ",
+                newSelection: NSRange(location: lineRange.location + 2, length: 0)
+            )
+        }
+
+        if let marker = info.bulletMarker {
+            if info.content.trimmingCharacters(in: .whitespaces).isEmpty && selection.length == 0 && selection.location >= lineRange.location + info.indentLength {
+                return exitOrOutdentBulletLine(lineRange: lineRange, lineText: withoutNewline, info: info, marker: marker)
+            }
+            if selection.length == 0 && selection.location < lineRange.location + info.prefixLength {
+                let inserted = info.indent + marker + "\n"
+                return TextSelectionEdit(
+                    replaceRange: NSRange(location: lineRange.location, length: 0),
+                    replacement: inserted,
+                    newSelection: NSRange(location: lineRange.location + info.indentLength + (marker as NSString).length, length: 0)
+                )
+            }
+            let replacement = "\n" + info.indent + marker
+            return TextSelectionEdit(
+                replaceRange: selection,
+                replacement: replacement,
+                newSelection: NSRange(location: selection.location + (replacement as NSString).length, length: 0)
+            )
+        }
+
+        if !info.indent.isEmpty {
+            if selection.length == 0 && selection.location < lineRange.location + info.indentLength {
+                let inserted = info.indent + "- \n"
+                return TextSelectionEdit(
+                    replaceRange: NSRange(location: lineRange.location, length: 0),
+                    replacement: inserted,
+                    newSelection: NSRange(location: lineRange.location + info.indentLength + 2, length: 0)
+                )
+            }
+            let replacement = "\n" + info.indent + "- "
+            return TextSelectionEdit(
+                replaceRange: selection,
+                replacement: replacement,
+                newSelection: NSRange(location: selection.location + (replacement as NSString).length, length: 0)
+            )
+        }
+
+        let replacement = indentChildFromTopLevel ? "\n\t- " : "\n- "
+        return TextSelectionEdit(
+            replaceRange: selection,
+            replacement: replacement,
+            newSelection: NSRange(location: selection.location + (replacement as NSString).length, length: 0)
+        )
+    }
+
+    /// Backspace helper that first handles legacy soft-break tokens, then outdents/removes empty unordered bullet markers.
+    public static func bulletBackspaceEdit(in text: String, selection: NSRange) -> TextSelectionEdit? {
+        if let softEdit = softBreakDeleteEdit(in: text, selection: selection) {
+            return softEdit
+        }
+        let ns = text as NSString
+        guard selection.length == 0, selection.location >= 0, selection.location <= ns.length else { return nil }
+
+        let lineRange = ns.lineRange(for: NSRange(location: selection.location, length: 0))
+        let withoutNewline = stripTrailingNewlines(ns.substring(with: lineRange))
+        let info = parseLineInfo(withoutNewline)
+        guard let marker = info.bulletMarker,
+              selection.location == lineRange.location + info.prefixLength
+        else { return nil }
+
+        if info.content.trimmingCharacters(in: .whitespaces).isEmpty {
+            return exitOrOutdentBulletLine(lineRange: lineRange, lineText: withoutNewline, info: info, marker: marker)
+        }
+
+        let markerLen = (marker as NSString).length
+        let markerStart = lineRange.location + info.indentLength
+        return TextSelectionEdit(
+            replaceRange: NSRange(location: markerStart, length: markerLen),
+            replacement: "",
+            newSelection: NSRange(location: markerStart, length: 0)
+        )
+    }
+
+    /// On unordered bullet lines: Return continues the same bullet/indent, or outdents/exits when empty.
+    /// On indented plain lines: Return continues indentation, or outdents one level when blank.
+    /// Returns `nil` for top-level plain lines so standard Return inserts a plain newline.
     public static func outlineReturnEdit(in text: String, selection: NSRange) -> TextSelectionEdit? {
         let ns = text as NSString
         guard selection.location >= 0,
@@ -133,9 +243,24 @@ public enum OutlineEditorEngine {
         else { return nil }
 
         let lineRange = ns.lineRange(for: NSRange(location: selection.location, length: 0))
-        let lineContent = ns.substring(with: lineRange)
-        let withoutNewline = lineContent.trimmingCharacters(in: CharacterSet.newlines)
-        let indent = leadingWhitespace(of: withoutNewline)
+        let withoutNewline = stripTrailingNewlines(ns.substring(with: lineRange))
+        let info = parseLineInfo(withoutNewline)
+
+        if let marker = info.bulletMarker {
+            guard selection.location >= lineRange.location + info.indentLength else { return nil }
+            if info.content.trimmingCharacters(in: .whitespaces).isEmpty && selection.length == 0 {
+                return exitOrOutdentBulletLine(lineRange: lineRange, lineText: withoutNewline, info: info, marker: marker)
+            }
+            guard selection.location >= lineRange.location + info.prefixLength else { return nil }
+            let replacement = "\n" + info.indent + marker
+            return TextSelectionEdit(
+                replaceRange: selection,
+                replacement: replacement,
+                newSelection: NSRange(location: selection.location + (replacement as NSString).length, length: 0)
+            )
+        }
+
+        let indent = info.indent
         guard !indent.isEmpty else { return nil }
 
         let isBlankLine = withoutNewline.trimmingCharacters(in: .whitespaces).isEmpty
@@ -150,7 +275,7 @@ public enum OutlineEditorEngine {
         }
 
         // Only continue indentation when the caret is at or past the end of leading whitespace.
-        let indentEnd = lineRange.location + (indent as NSString).length
+        let indentEnd = lineRange.location + info.indentLength
         guard selection.location >= indentEnd else { return nil }
 
         let replacement = "\n" + indent
@@ -167,8 +292,8 @@ public enum OutlineEditorEngine {
         let ns = text as NSString
         guard selection.location >= 0, selection.location + selection.length <= ns.length else { return nil }
 
-        // Single empty caret indent simply inserts a tab at the caret (matching original nautilus-capture).
-        if !outdent && selection.length == 0 {
+        // Single empty caret on a plain line inserts a tab at the caret; on a bullet line indents the whole row.
+        if !outdent && selection.length == 0 && !isUnorderedBulletLine(in: text, at: selection.location) {
             return TextSelectionEdit(
                 replaceRange: selection,
                 replacement: "\t",
@@ -210,6 +335,59 @@ public enum OutlineEditorEngine {
             replaceRange: blockRange,
             replacement: replacement,
             newSelection: NSRange(location: newLoc, length: newLen)
+        )
+    }
+
+    private struct OutlineLineInfo {
+        let indent: String
+        let bulletMarker: String?
+        let content: String
+
+        var indentLength: Int { (indent as NSString).length }
+        var prefixLength: Int { indentLength + ((bulletMarker ?? "") as NSString).length }
+    }
+
+    private static func parseLineInfo(_ line: String) -> OutlineLineInfo {
+        let indent = leadingWhitespace(of: line)
+        let remainder = String(line.dropFirst(indent.count))
+        for marker in ["- ", "* ", "+ "] where remainder.hasPrefix(marker) {
+            return OutlineLineInfo(
+                indent: indent,
+                bulletMarker: marker,
+                content: String(remainder.dropFirst(marker.count))
+            )
+        }
+        return OutlineLineInfo(indent: indent, bulletMarker: nil, content: remainder)
+    }
+
+    private static func stripTrailingNewlines(_ line: String) -> String {
+        var result = line
+        while let last = result.last, last == "\n" || last == "\r" {
+            result.removeLast()
+        }
+        return result
+    }
+
+    private static func exitOrOutdentBulletLine(
+        lineRange: NSRange,
+        lineText: String,
+        info: OutlineLineInfo,
+        marker: String
+    ) -> TextSelectionEdit {
+        let replaceRange = NSRange(location: lineRange.location, length: (lineText as NSString).length)
+        if !info.indent.isEmpty {
+            let nextIndent = outdentOnce(info.indent)
+            let replacement = nextIndent.isEmpty ? "" : (nextIndent + marker)
+            return TextSelectionEdit(
+                replaceRange: replaceRange,
+                replacement: replacement,
+                newSelection: NSRange(location: lineRange.location + (replacement as NSString).length, length: 0)
+            )
+        }
+        return TextSelectionEdit(
+            replaceRange: replaceRange,
+            replacement: "",
+            newSelection: NSRange(location: lineRange.location, length: 0)
         )
     }
 

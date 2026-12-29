@@ -13,6 +13,7 @@ enum OutlineEditorMode: Equatable {
 final class OutlineNSTextView: NSTextView {
     var mode: OutlineEditorMode = .outline
     var allowShiftReturnNewline = true
+    var shiftReturnIndentsChild = true
     var showSubmitContextMenu = true
     var placeholderText = ""
     var primaryMenuTitle = L.s("提交", "Save")
@@ -128,7 +129,15 @@ final class OutlineNSTextView: NSTextView {
                     return
                 }
                 if mods.contains(.shift), allowShiftReturnNewline {
-                    super.insertNewline(nil)
+                    if let edit = OutlineEditorEngine.shiftReturnBulletEdit(
+                        in: string,
+                        selection: selectedRange(),
+                        indentChildFromTopLevel: shiftReturnIndentsChild
+                    ) {
+                        applyEdit(edit)
+                    } else {
+                        super.insertNewline(nil)
+                    }
                     return
                 }
                 onPrimarySubmit?()
@@ -139,7 +148,15 @@ final class OutlineNSTextView: NSTextView {
                 return
             }
             if mods.contains(.shift) {
-                insertText(OutlineEditorEngine.softBreakToken, replacementRange: selectedRange())
+                if let edit = OutlineEditorEngine.shiftReturnBulletEdit(
+                    in: string,
+                    selection: selectedRange(),
+                    indentChildFromTopLevel: shiftReturnIndentsChild
+                ) {
+                    applyEdit(edit)
+                    return
+                }
+                super.keyDown(with: event)
                 return
             }
             if let edit = OutlineEditorEngine.outlineReturnEdit(in: string, selection: selectedRange()) {
@@ -149,7 +166,9 @@ final class OutlineNSTextView: NSTextView {
             super.keyDown(with: event)
 
         case 48: // Tab / Shift+Tab
-            if mode == .outline && !mods.contains(.command) && !mods.contains(.control) && !mods.contains(.option) {
+            let canIndentBullet = mode == .outline
+                || (allowShiftReturnNewline && OutlineEditorEngine.isUnorderedBulletLine(in: string, at: selectedRange().location))
+            if canIndentBullet && !mods.contains(.command) && !mods.contains(.control) && !mods.contains(.option) {
                 let outdent = mods.contains(.shift)
                 if let edit = OutlineEditorEngine.indentLinesEdit(in: string, selection: selectedRange(), outdent: outdent) {
                     applyEdit(edit)
@@ -158,9 +177,10 @@ final class OutlineNSTextView: NSTextView {
             }
             super.keyDown(with: event)
 
-        case 51: // Backspace — atomically remove soft break token
-            if mode == .outline, mods.isEmpty,
-               let edit = OutlineEditorEngine.softBreakDeleteEdit(in: string, selection: selectedRange()) {
+        case 51: // Backspace — atomically remove soft break tokens or outdent/remove bullet markers
+            let canHandleBulletDelete = mode == .outline || allowShiftReturnNewline
+            if canHandleBulletDelete, mods.isEmpty,
+               let edit = OutlineEditorEngine.bulletBackspaceEdit(in: string, selection: selectedRange()) {
                 applyEdit(edit)
                 return
             }
@@ -195,7 +215,7 @@ final class OutlineNSTextView: NSTextView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let baseMenu = super.menu(for: event) ?? NSMenu()
         guard showSubmitContextMenu else { return baseMenu }
-        let hasText = !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasText = OutlineMarkdownFormatter.hasMeaningfulContent(string)
 
         let custom = NSMenu()
         custom.autoenablesItems = false
