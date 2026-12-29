@@ -328,10 +328,13 @@ final class NotchController {
                 model.prepareForHotKeySummon()
                 applyGeometry(target, display: true, animateResize: false)
                 retentionMode = .pinned
+                model.recordingCue.stop()
                 focusCoordinator.activatePanelForHotKey(panel)
                 log("move-hotkey")
                 return
             }
+            retentionMode = .hover
+            model.recordingCue.stop()
             collapse(force: true, restoreFocus: true)
             return
         }
