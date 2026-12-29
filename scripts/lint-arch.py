@@ -9,6 +9,7 @@ font discipline, file size limits, and release hygiene.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import subprocess
 import sys
@@ -60,6 +61,27 @@ MAX_UI_LINES = 560
 MAX_STATE_LINES = 350
 MAX_CORE_LINES = 600
 MAX_APP_BACKEND_LINES = 600
+
+SEMANTIC_DIR_HINTS: tuple[str, ...] = (
+    "Sources/NotchPadCore/",
+    "Sources/NotchPad/App/",
+    "Sources/NotchPad/Backends/",
+    "Sources/NotchPad/Components/",
+    "Sources/NotchPad/Features/",
+    "Sources/NotchPad/Infrastructure/",
+    "Sources/NotchPad/State/",
+)
+
+LEGACY_GENERIC_FILES: frozenset[str] = frozenset()
+
+GENERIC_DUMP_BASENAME_RE = re.compile(
+    r"^(?:utils?|helpers?|common|shared|misc|temp|tmp|tools?|lib|base)\.swift$",
+    re.IGNORECASE,
+)
+GENERIC_ROLE_BASENAME_RE = re.compile(
+    r"^(?:service|manager|controller|handler)\.swift$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -240,6 +262,100 @@ def find_tiny_menu_label_lines(code: str) -> list[int]:
 
 def rel_posix(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix()
+
+
+def normalize_rel_posix(rel: str) -> str:
+    norm = posixpath.normpath(rel.replace("\\", "/"))
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm
+
+
+def _target_subrel(norm_rel: str) -> str | None:
+    for prefix in ("Sources/NotchPadCore/", "Sources/NotchPad/"):
+        if norm_rel.startswith(prefix):
+            return norm_rel[len(prefix) :]
+    return None
+
+
+def check_generic_filename_ratchet(
+    root: Path,
+    swift_rels: Iterable[str],
+    legacy_set: frozenset[str] | set[str] = LEGACY_GENERIC_FILES,
+    hints: tuple[str, ...] = SEMANTIC_DIR_HINTS,
+) -> list[Violation]:
+    del root
+    violations: list[Violation] = []
+    hint_text = ", ".join(hints)
+    normalized_files: set[str] = set()
+    for raw_rel in swift_rels:
+        rel = normalize_rel_posix(raw_rel)
+        if rel and rel != ".":
+            normalized_files.add(rel)
+    normalized_legacy: set[str] = {
+        norm
+        for raw in legacy_set
+        if (norm := normalize_rel_posix(raw)) and norm != "."
+    }
+
+    for rel in sorted(normalized_files):
+        subrel = _target_subrel(rel)
+        if subrel is None:
+            continue
+        base = posixpath.basename(subrel)
+        depth = subrel.count("/")
+        is_tier1 = bool(GENERIC_DUMP_BASENAME_RE.match(base))
+        is_tier2 = not is_tier1 and depth <= 1 and bool(GENERIC_ROLE_BASENAME_RE.match(base))
+        if not is_tier1 and not is_tier2:
+            continue
+        if rel in normalized_legacy:
+            continue
+        if is_tier1:
+            violations.append(Violation(
+                "generic-filename-ratchet",
+                rel,
+                1,
+                f"catch-all generic Swift filename is forbidden; use a domain-prefixed name under ({hint_text})",
+            ))
+        else:
+            violations.append(Violation(
+                "generic-filename-ratchet",
+                rel,
+                1,
+                f"bare role filename at target depth {depth} (<= 1) is forbidden; move under a domain subdir (depth >= 2) or add a domain prefix ({hint_text})",
+            ))
+
+    for rel in sorted(normalized_legacy):
+        if rel not in normalized_files:
+            violations.append(Violation(
+                "generic-filename-ratchet",
+                rel,
+                1,
+                "stale LEGACY_GENERIC_FILES entry no longer exists; remove it to tighten the ratchet",
+            ))
+            continue
+        subrel = _target_subrel(rel)
+        if subrel is None:
+            violations.append(Violation(
+                "generic-filename-ratchet",
+                rel,
+                1,
+                "stale LEGACY_GENERIC_FILES entry is outside Sources targets; remove it to tighten the ratchet",
+            ))
+            continue
+        base = posixpath.basename(subrel)
+        depth = subrel.count("/")
+        still_flagged = bool(GENERIC_DUMP_BASENAME_RE.match(base)) or (
+            depth <= 1 and bool(GENERIC_ROLE_BASENAME_RE.match(base))
+        )
+        if not still_flagged:
+            violations.append(Violation(
+                "generic-filename-ratchet",
+                rel,
+                1,
+                "stale LEGACY_GENERIC_FILES entry no longer violates the ratchet; remove it to tighten the ratchet",
+            ))
+    return violations
 
 
 def iter_swift_files(directory: Path) -> Iterable[Path]:
@@ -618,20 +734,27 @@ def check_build_and_hygiene(root: Path, violations: list[Violation]) -> None:
 def check_repo(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     sources = root / "Sources"
+    swift_rels: list[str] = []
 
     for path in iter_swift_files(sources / "NotchPadCore"):
         raw = path.read_text(encoding="utf-8")
         code, comments = strip_swift_comments(raw)
-        check_reasoned_suppressions(rel_posix(root, path), comments, violations)
+        rel = rel_posix(root, path)
+        swift_rels.append(rel)
+        check_reasoned_suppressions(rel, comments, violations)
         check_core_file(root, path, code, raw, comments, violations)
         check_legacy_neon(root, path, code, violations)
 
     for path in iter_swift_files(sources / "NotchPad"):
         raw = path.read_text(encoding="utf-8")
         code, comments = strip_swift_comments(raw)
-        check_reasoned_suppressions(rel_posix(root, path), comments, violations)
+        rel = rel_posix(root, path)
+        swift_rels.append(rel)
+        check_reasoned_suppressions(rel, comments, violations)
         check_app_file(root, path, code, raw, comments, violations)
         check_legacy_neon(root, path, code, violations)
+
+    violations.extend(check_generic_filename_ratchet(root, swift_rels))
 
     for path in iter_swift_files(root / "Tests"):
         raw = path.read_text(encoding="utf-8")
