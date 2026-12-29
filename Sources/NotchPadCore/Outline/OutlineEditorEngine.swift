@@ -124,7 +124,7 @@ public enum OutlineEditorEngine {
         return nil
     }
 
-    /// Returns `true` when the line at UTF-16 `location` starts with an unordered list marker (`- `, `* `, `+ `).
+    /// Returns `true` when the line at UTF-16 `location` starts with an unordered (`- `, `* `, `+ `) or ordered (`1. `, `1、`) list marker.
     public static func isUnorderedBulletLine(in text: String, at location: Int) -> Bool {
         let ns = text as NSString
         guard location >= 0, location <= ns.length else { return false }

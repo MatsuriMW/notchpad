@@ -85,6 +85,28 @@ final class OutlinePasteNormalizerTests: XCTestCase {
         XCTAssertNil(OutlinePasteNormalizer.normalizeHTMLList("<p>No list here</p>"))
     }
 
+    func testHTMLEntitiesDoNotDoubleDecodeOrDropEscapedAngles() {
+        let html = """
+        <ul>
+          <li>use &lt;T&gt; for generics</li>
+          <li>literal &amp;lt;tag&amp;gt; and &amp;#39;q&amp;#39;</li>
+        </ul>
+        """
+        XCTAssertEqual(
+            OutlinePasteNormalizer.normalizeHTMLList(html),
+            "- use <T> for generics\n- literal &lt;tag&gt; and &#39;q&#39;"
+        )
+    }
+
+    func testTopLevelLetteredListAndPartialTabStrip() {
+        let letters = "A. First\nB. Second"
+        XCTAssertEqual(
+            OutlinePasteNormalizer.normalizePlainTextList(letters),
+            "A. First\nB. Second"
+        )
+        XCTAssertEqual(OutlinePasteNormalizer.stripVisualIndent("\t- x", columns: 2), "  - x")
+    }
+
     func testNormalizeRichParagraphsAndCaretContext() {
         let paras = [
             PasteRichParagraph(depth: 1, ordered: true, ordinal: 1, text: "First"),
