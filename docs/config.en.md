@@ -177,7 +177,7 @@ Each jot is its own note; the first line becomes the note's title.
 - **Missing lists are created** in your default Reminders account (usually iCloud).
 - **Renaming a list: change both sides.** Rename it in Reminders first, then update `list` in the config. Changing only the config creates a new empty list and leaves your items in the old one.
 - Several tabs can share one list.
-- **Switch Preset** (in Settings or **⋯**) backs up your current config to `config.backup.json` before replacing it.
+- Switching built-in scenes (**Settings › General › Presets & Snapshots** or **⋯ › Scene Presets**) is non-destructive: it only reorders and toggles modules while keeping `obsidian`, `notesDiary`, `hotkey`, `panel`, `language`, and existing module bindings intact (unmatched tabs are hidden instead of deleted). You can save full custom **My Presets** and restore from the last 5 rolling snapshots (including legacy `config.backup.json`).
 
 ## Full example
 

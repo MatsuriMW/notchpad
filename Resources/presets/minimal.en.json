@@ -1,12 +1,10 @@
 {
   "tabs": [
     {
-      "type": "sections",
-      "title": "To Do",
-      "color": "#D47E9E",
-      "sections": [
-        { "title": "To Do" }
-      ]
+      "type": "todo",
+      "title": "Todo",
+      "color": "#5C86B4",
+      "list": "To Do"
     },
     {
       "type": "jots",

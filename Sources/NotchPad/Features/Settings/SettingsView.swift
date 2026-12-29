@@ -78,6 +78,7 @@ struct SettingsView: View {
                         }
                     case .general:
                         SettingsGeneralCard(model: model)
+                        SettingsPresetsCard(model: model)
                     }
                 }
                 .padding(.bottom, 4)

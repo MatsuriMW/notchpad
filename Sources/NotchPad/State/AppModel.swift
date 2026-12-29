@@ -68,6 +68,8 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(ideasSortMode.rawValue, forKey: "ideasSortMode")
         }
     }
+    @Published var userPresets: [UserPreset] = []
+    @Published var configSnapshots: [ConfigSnapshot] = []
     /// 仅供 NotchController（AppKit 悬停判断）读取，无需 @Published，避免输入框聚焦/失焦触发整树重绘。
     private(set) var editing = false
     var pickingFile = false
@@ -232,6 +234,7 @@ final class AppModel: ObservableObject {
         ideasSortMode = savedIdeasSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
 
         wireDomainCoordinators()
+        if !demo && fixedPreset == nil { refreshPresetLibrary() }
     }
 
     func start() {

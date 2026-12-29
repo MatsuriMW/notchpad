@@ -217,12 +217,6 @@ extension AppModel {
         applyLoadedConfig(ConfigStore.load())
     }
 
-    func applyPreset(_ name: String) {
-        guard fixedPreset == nil && !demo else { return }
-        ConfigStore.write(preset: name)
-        reloadConfigIfChanged(force: true)
-    }
-
     func editConfig() {
         guard fixedPreset == nil else { return }
         collapse()

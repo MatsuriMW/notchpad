@@ -1,0 +1,107 @@
+import Foundation
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
+
+extension AppModel {
+    func refreshPresetLibrary() {
+        guard !demo && fixedPreset == nil else { return }
+        userPresets = ConfigPresetStore.listUserPresets()
+        configSnapshots = ConfigPresetStore.listSnapshots()
+    }
+
+    func applyBuiltInPreset(_ preset: BuiltInScenePreset) {
+        let template = ConfigStore.preset(preset.rawValue).config
+        let merged = ConfigPresetEngine.mergeBuiltInPreset(template: template, into: config)
+        let reason = L.s("切换至「\(preset.title)」前", "Before switching to \(preset.title)")
+        recordSnapshotIfPersisted(reason: reason)
+        if !demo && fixedPreset == nil {
+            ConfigStore.ensurePinnedTemplates(merged)
+        }
+        persistConfigUpdate(merged, preserveRawTabIndex: nil)
+        refreshPresetLibrary()
+        CaptureToastHUD.shared.show(
+            L.s("已切换为「\(preset.title)」（个人设置已保留）", "Switched to \(preset.title) (personal settings preserved)")
+        )
+    }
+
+    @discardableResult
+    func saveCurrentAsUserPreset(name: String, updatingID: String? = nil) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        if demo || fixedPreset != nil {
+            let now = Date()
+            if let updatingID, let idx = userPresets.firstIndex(where: { $0.id == updatingID }) {
+                userPresets[idx].name = trimmed
+                userPresets[idx].updatedAt = now
+                userPresets[idx].config = config
+            } else {
+                let item = UserPreset(
+                    id: UUID().uuidString.lowercased(),
+                    name: trimmed,
+                    createdAt: now,
+                    updatedAt: now,
+                    config: config
+                )
+                userPresets.insert(item, at: 0)
+            }
+            return true
+        }
+
+        do {
+            _ = try ConfigPresetStore.saveUserPreset(name: trimmed, config: config, existingID: updatingID)
+            refreshPresetLibrary()
+            return true
+        } catch {
+            setConfigNotice(L.s("保存预设失败：\(error.localizedDescription)", "Couldn't save preset: \(error.localizedDescription)"))
+            return false
+        }
+    }
+
+    func applyUserPreset(_ preset: UserPreset) {
+        let next = ConfigPresetEngine.applyUserPreset(preset, onto: config)
+        let reason = L.s("应用「\(preset.name)」前", "Before applying “\(preset.name)”")
+        recordSnapshotIfPersisted(reason: reason)
+        persistConfigUpdate(next, preserveRawTabIndex: nil)
+        refreshPresetLibrary()
+        CaptureToastHUD.shared.show(L.s("已应用预设「\(preset.name)」", "Applied preset “\(preset.name)”"))
+    }
+
+    func deleteUserPreset(_ preset: UserPreset) {
+        if demo || fixedPreset != nil {
+            userPresets.removeAll { $0.id == preset.id }
+            return
+        }
+        do {
+            try ConfigPresetStore.deleteUserPreset(id: preset.id)
+            refreshPresetLibrary()
+        } catch {
+            setConfigNotice(L.s("删除预设失败：\(error.localizedDescription)", "Couldn't delete preset: \(error.localizedDescription)"))
+        }
+    }
+
+    func restoreConfigSnapshot(_ snapshot: ConfigSnapshot) {
+        let restored = ConfigPresetStore.restoreSnapshot(snapshot)
+        if config != restored {
+            recordSnapshotIfPersisted(reason: L.s("恢复快照前", "Before restoring snapshot"))
+        }
+        persistConfigUpdate(restored, preserveRawTabIndex: nil)
+        refreshPresetLibrary()
+        CaptureToastHUD.shared.show(L.s("已恢复配置快照", "Config snapshot restored"))
+    }
+
+    private func recordSnapshotIfPersisted(reason: String) {
+        if demo || fixedPreset != nil {
+            let snap = ConfigSnapshot(
+                id: UUID().uuidString.lowercased(),
+                createdAt: Date(),
+                reason: reason,
+                config: config
+            )
+            configSnapshots = Array(([snap] + configSnapshots).prefix(ConfigPresetStore.maxSnapshots))
+            return
+        }
+        _ = try? ConfigPresetStore.recordSnapshot(config: config, reason: reason)
+    }
+}

@@ -83,26 +83,6 @@ struct SettingsGeneralCard: View {
                     }
                     .buttonStyle(.plain)
 
-                    Menu {
-                        ForEach(ConfigStore.presets, id: \.self) { name in
-                            Button(ConfigStore.presetTitle(name)) { model.applyPreset(name) }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 10))
-                            Text(L.s("切换预设", "Switch Preset"))
-                        }
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Theme.dim)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.field))
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-
                     Spacer()
                 }
             }
