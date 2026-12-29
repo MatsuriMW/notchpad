@@ -238,7 +238,7 @@ enum ConfigStore {
             ),
             TabSpec(
                 type: .thread,
-                title: "Thread",
+                title: L.s("发送到X", "Post to X"),
                 color: ThemeColorTone.cyanHex,
                 xAccounts: [XAccountProfile(id: "demo-matsuri", name: L.s("马自立", "Matsuri"), handle: "Matsurimywaifu")],
                 defaultXAccountID: "demo-matsuri",

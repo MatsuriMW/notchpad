@@ -181,7 +181,7 @@ extension AppModel {
                     id: "thread:\(index):\(post.id.uuidString)", tabIndex: index, icon: "bubble.left.and.text.bubble.right",
                     iconColor: accent, title: snippet,
                     subtitle: L.s("草稿 #\(idx + 1)", "Draft #\(idx + 1)"),
-                    badge: "Thread", badgeColor: accent, isDone: false, isPinned: false, score: s, openExternal: nil
+                    badge: L.s("发送到X", "Post to X"), badgeColor: accent, isDone: false, isPinned: false, score: s, openExternal: nil
                 ))
             }
         }

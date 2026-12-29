@@ -116,7 +116,7 @@ struct SettingsModulesCard: View {
         case .sections: return L.s("分段", "Sections")
         case .done: return "Done"
         case .jots: return L.s("速记", "Jots")
-        case .thread: return "Thread"
+        case .thread: return L.s("发送到X", "Post to X")
         }
     }
 

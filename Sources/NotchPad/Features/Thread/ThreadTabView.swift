@@ -82,21 +82,8 @@ struct ThreadTabView: View {
                 }
 
                 if hasCreds {
-                    if composer.confirmingSend {
-                        Button {
-                            composer.confirmingSend = false
-                        } label: {
-                            Text(L.s("取消", "Cancel"))
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(Theme.dim)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3.5)
-                                .background(Capsule().fill(Theme.field))
-                        }
-                        .buttonStyle(.plain)
-                    }
                     Button {
-                        composer.requestSendOrConfirm(
+                        composer.sendThread(
                             spec: spec,
                             onVerifiedHandle: { id, handle in
                                 model.updateThreadAccountHandle(id: id, handle: handle)
@@ -110,17 +97,17 @@ struct ThreadTabView: View {
                             if composer.sending {
                                 ProgressView().controlSize(.mini).scaleEffect(0.65)
                             } else {
-                                Image(systemName: composer.confirmingSend ? "exclamationmark.circle.fill" : "paperplane.fill")
+                                Image(systemName: "paperplane.fill")
                                     .font(.system(size: 9.5, weight: .semibold))
                             }
                             Text(sendLabel(count: activeCount))
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .lineLimit(1)
                         }
-                        .foregroundStyle(composer.confirmingSend ? Color.black : (canPost ? Color.black : Theme.faint))
+                        .foregroundStyle(canPost ? Color.black : Theme.faint)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 3.5)
-                        .background(Capsule().fill(composer.confirmingSend ? Theme.amber : (canPost ? accent : Theme.field)))
+                        .background(Capsule().fill(canPost ? accent : Theme.field))
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -133,7 +120,7 @@ struct ThreadTabView: View {
                         HStack(spacing: 3.5) {
                             Image(systemName: "key")
                                 .font(.system(size: 9.5, weight: .semibold))
-                            Text(L.s("配置 X 账号", "Set up X"))
+                            Text(activeAccount != nil ? L.s("配置密钥", "Add Keys") : L.s("配置 X 账号", "Set up X"))
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .lineLimit(1)
                         }
@@ -229,16 +216,11 @@ struct ThreadTabView: View {
 
     private func sendLabel(count: Int) -> String {
         if composer.sending {
-            return L.s("发布中…", "Posting…")
-        }
-        if composer.confirmingSend {
-            return count > 1
-                ? L.s("确认发布 \(count) 条?", "Post \(count)?")
-                : L.s("确认发布?", "Confirm?")
+            return L.s("发送中…", "Posting…")
         }
         return count > 1
-            ? L.s("发布 (\(count))", "Post (\(count))")
-            : L.s("发布", "Post")
+            ? L.s("发送 (\(count))", "Post (\(count))")
+            : L.s("发送", "Post")
     }
 
     private func statusBanner(text: String, isError: Bool, urls: [String]) -> some View {

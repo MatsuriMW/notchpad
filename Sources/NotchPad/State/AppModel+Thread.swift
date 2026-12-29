@@ -18,7 +18,7 @@ extension AppModel {
         var updated = config
         let newTab = TabSpec(
             type: .thread,
-            title: "Thread",
+            title: L.s("发送到X", "Post to X"),
             color: ThemeColorTone.cyanHex,
             xAutoSplit: true,
             xLogToDiary: true
@@ -34,18 +34,24 @@ extension AppModel {
         persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
     }
 
-    func saveThreadAccount(name: String, credentials: XOAuth1Credentials, existingID: String? = nil) -> XAccountProfile? {
+    func saveThreadAccount(
+        name: String,
+        credentials: XOAuth1Credentials,
+        existingID: String? = nil,
+        handle: String? = nil
+    ) -> XAccountProfile? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return nil }
         let accountID = existingID ?? XAccountProfile.makeSafeID()
         if !demo {
             guard XKeychainStore.save(credentials, accountID: accountID) else { return nil }
         }
-        let profile = XAccountProfile(id: accountID, name: trimmedName)
+        let profile = XAccountProfile(id: accountID, name: trimmedName, handle: handle)
         updateThreadTab { tab in
             var accounts = tab.xAccounts ?? []
             if let idx = accounts.firstIndex(where: { $0.id == accountID }) {
                 accounts[idx].name = trimmedName
+                if let handle { accounts[idx].handle = handle }
             } else {
                 accounts.append(profile)
             }

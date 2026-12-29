@@ -11,7 +11,6 @@ final class ThreadComposerState: ObservableObject {
     @Published var previewMode = false
     @Published var selectedAccountID: String
     @Published var sending = false
-    @Published var confirmingSend = false
     @Published var statusNotice: (text: String, isError: Bool)?
     @Published var lastPostedURLs: [String] = []
     @Published var testingAccountID: String?
@@ -79,7 +78,6 @@ final class ThreadComposerState: ObservableObject {
 
     func updateText(at index: Int, _ newValue: String, limit: Int, autoSplit: Bool) {
         guard posts.indices.contains(index) else { return }
-        confirmingSend = false
         statusNotice = nil
 
         // Triple-newline gesture splits into a new post, matching Thread Studio.
@@ -116,7 +114,6 @@ final class ThreadComposerState: ObservableObject {
     }
 
     func addPost(after index: Int? = nil) {
-        confirmingSend = false
         let target = index.map { min(max($0 + 1, 0), posts.count) } ?? posts.count
         posts.insert(XThreadPostDraft(), at: target)
         persistDraft()
@@ -124,7 +121,6 @@ final class ThreadComposerState: ObservableObject {
 
     func removePost(at index: Int) {
         guard posts.indices.contains(index) else { return }
-        confirmingSend = false
         if posts.count == 1 {
             posts[0] = XThreadPostDraft()
         } else {
@@ -136,7 +132,6 @@ final class ThreadComposerState: ObservableObject {
     func movePost(at index: Int, by delta: Int) {
         let target = index + delta
         guard posts.indices.contains(index), posts.indices.contains(target) else { return }
-        confirmingSend = false
         posts.swapAt(index, target)
         persistDraft()
     }
@@ -216,7 +211,6 @@ final class ThreadComposerState: ObservableObject {
     }
 
     func clearDraft() {
-        confirmingSend = false
         lastPostedURLs = []
         statusNotice = nil
         posts = [XThreadPostDraft()]
@@ -232,7 +226,7 @@ final class ThreadComposerState: ObservableObject {
         }
     }
 
-    func requestSendOrConfirm(
+    func sendThread(
         spec: TabSpec,
         onVerifiedHandle: @escaping (_ accountID: String, _ handle: String) -> Void,
         onPostedToDiary: @escaping (_ firstPost: String, _ tweetURL: String) -> Void
@@ -242,11 +236,6 @@ final class ThreadComposerState: ObservableObject {
             statusNotice = (L.s("有推文为空或超出字数上限", "One or more posts are empty or over the limit"), true)
             return
         }
-        if !confirmingSend {
-            confirmingSend = true
-            return
-        }
-        confirmingSend = false
         let account = activeAccount(in: spec)
         let creds = credentials(for: account)
         guard creds.isComplete else {
