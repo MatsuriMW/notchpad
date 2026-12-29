@@ -36,12 +36,19 @@ final class MarkdownPipelineWatcher {
         }
     }
 
+    private struct FileFingerprint: Equatable {
+        let inode: UInt64
+        let mtime: Date
+        let size: UInt64
+    }
+
     private let queue = DispatchQueue(label: "io.github.jianing1117.notchpad.pipeline-watcher", qos: .utility)
     private let handles = WatchHandles()
     private let debounce: Duration
     private let onChange: (String) -> Void
     private var watchedFilePaths: Set<String> = []
     private var filesByDir: [String: Set<String>] = [:]
+    private var fileFingerprints: [String: FileFingerprint] = [:]
 
     init(debounce: Duration = .milliseconds(500), onChange: @escaping (String) -> Void) {
         self.debounce = debounce
@@ -60,6 +67,7 @@ final class MarkdownPipelineWatcher {
         for path in removedFiles {
             handles.cancelFile(path)
             handles.cancelDebounce(path)
+            fileFingerprints.removeValue(forKey: path)
         }
 
         watchedFilePaths = nextFiles
@@ -79,6 +87,7 @@ final class MarkdownPipelineWatcher {
             handles.dirSources[dir] = makeDirSource(dirPath: dir)
         }
         for path in nextFiles where handles.fileSources[path] == nil {
+            fileFingerprints[path] = readFingerprint(of: path)
             handles.fileSources[path] = makeFileSource(filePath: path)
         }
     }
@@ -87,6 +96,7 @@ final class MarkdownPipelineWatcher {
         handles.cancelAll()
         watchedFilePaths.removeAll()
         filesByDir.removeAll()
+        fileFingerprints.removeAll()
     }
 
     private func makeDirSource(dirPath: String) -> DispatchSourceFileSystemObject? {
@@ -97,8 +107,15 @@ final class MarkdownPipelineWatcher {
                     self.reopenDirectory(dirPath)
                 }
                 for filePath in tracked {
-                    self.reopenFile(filePath)
-                    self.scheduleNotify(for: filePath)
+                    let previous = self.fileFingerprints[filePath]
+                    let current = self.readFingerprint(of: filePath)
+                    self.fileFingerprints[filePath] = current
+                    if self.handles.fileSources[filePath] == nil || current?.inode != previous?.inode {
+                        self.reopenFile(filePath)
+                    }
+                    if current != previous {
+                        self.scheduleNotify(for: filePath)
+                    }
                 }
             }
         }
@@ -108,12 +125,21 @@ final class MarkdownPipelineWatcher {
         makeSource(path: filePath) { [weak self] needsReopen in
             Task { @MainActor [weak self] in
                 guard let self, self.watchedFilePaths.contains(filePath) else { return }
+                self.fileFingerprints[filePath] = self.readFingerprint(of: filePath)
                 if needsReopen {
                     self.reopenFile(filePath)
                 }
                 self.scheduleNotify(for: filePath)
             }
         }
+    }
+
+    private func readFingerprint(of path: String) -> FileFingerprint? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
+        let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
+        let mtime = attrs[.modificationDate] as? Date ?? .distantPast
+        let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+        return FileFingerprint(inode: inode, mtime: mtime, size: size)
     }
 
     private func reopenDirectory(_ dirPath: String) {

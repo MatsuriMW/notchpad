@@ -113,6 +113,13 @@ public enum TagPipelineParser {
                     checkboxDone: checked
                 )
 
+                let stableKey = computeStableKey(
+                    editable: editable,
+                    stageMatches: tagMatches,
+                    prefixLower: prefixLower,
+                    sectionTitle: section.title
+                )
+
                 items.append(MarkdownPipelineItem(
                     id: "\(filePath):\(idx)",
                     filePath: filePath,
@@ -126,7 +133,8 @@ public enum TagPipelineParser {
                     rawLine: rawLine,
                     sectionTitle: section.title,
                     tags: tagMatches.map(\.raw),
-                    isExcluded: classification.isExcluded
+                    isExcluded: classification.isExcluded,
+                    stableKey: stableKey
                 ))
                 idx += 1 + childCount
             }
@@ -422,6 +430,23 @@ public enum TagPipelineParser {
             }
         }
         return updated
+    }
+
+    private static func computeStableKey(
+        editable: String,
+        stageMatches: [InlineTagScanner.Match],
+        prefixLower: String,
+        sectionTitle: String?
+    ) -> String {
+        var stripped = editable
+        for match in stageMatches.reversed() where stageTagValue(from: match.raw, prefixLower: prefixLower) != nil {
+            InlineTagScanner.removeRange(match.range, from: &stripped)
+        }
+        let clean = MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: stripped)
+            .replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let section = sectionTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return "\(clean)|\(section)"
     }
 
     private static func leadingWhitespace(of line: String) -> String {

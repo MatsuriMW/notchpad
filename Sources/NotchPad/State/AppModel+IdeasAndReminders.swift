@@ -113,14 +113,32 @@ extension AppModel {
 
         let fileStem = sanitizeTopicFileStem(cleanTitle)
         let fm = FileManager.default
-        let vaultURL = URL(fileURLWithPath: obs.resolvedVaultPath, isDirectory: true)
+        let vaultURL = URL(fileURLWithPath: obs.resolvedVaultPath, isDirectory: true).standardizedFileURL
+        let vaultPath = vaultURL.path
+
+        func resolveInsideVault(_ rawRelative: String) -> URL? {
+            let trimmed = rawRelative.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let candidate: URL
+            if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") {
+                candidate = URL(fileURLWithPath: NSString(string: trimmed).expandingTildeInPath).standardizedFileURL
+            } else {
+                candidate = vaultURL.appendingPathComponent(trimmed).standardizedFileURL
+            }
+            guard candidate.path == vaultPath || candidate.path.hasPrefix(vaultPath + "/") else {
+                return nil
+            }
+            return candidate
+        }
+
         let customFolder = spec?.promoteFolder?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let folderRelative = customFolder.isEmpty ? "选题" : customFolder
-        let topicDirURL = vaultURL.appendingPathComponent(folderRelative, isDirectory: true)
-        if !customFolder.isEmpty && !fm.fileExists(atPath: topicDirURL.path) {
+        let topicDirURL = (!customFolder.isEmpty ? resolveInsideVault(customFolder) : nil)
+            ?? vaultURL.appendingPathComponent("选题", isDirectory: true).standardizedFileURL
+        let isTopicDirInsideVault = topicDirURL.path == vaultPath || topicDirURL.path.hasPrefix(vaultPath + "/")
+        if !customFolder.isEmpty && isTopicDirInsideVault && !fm.fileExists(atPath: topicDirURL.path) {
             try? fm.createDirectory(at: topicDirURL, withIntermediateDirectories: true)
         }
-        let baseDir = fm.fileExists(atPath: topicDirURL.path) ? topicDirURL : vaultURL
+        let baseDir = (isTopicDirInsideVault && fm.fileExists(atPath: topicDirURL.path)) ? topicDirURL : vaultURL
         let targetURL = baseDir.appendingPathComponent("\(fileStem).md")
 
         if fm.fileExists(atPath: targetURL.path) {
@@ -130,18 +148,10 @@ extension AppModel {
         }
 
         let customTemplate = spec?.promoteTemplate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let templateURL: URL
-        if !customTemplate.isEmpty {
-            if customTemplate.hasPrefix("/") || customTemplate.hasPrefix("~") {
-                templateURL = URL(fileURLWithPath: NSString(string: customTemplate).expandingTildeInPath)
-            } else {
-                templateURL = vaultURL.appendingPathComponent(customTemplate)
-            }
-        } else {
-            templateURL = vaultURL
+        let templateURL: URL = (!customTemplate.isEmpty ? resolveInsideVault(customTemplate) : nil)
+            ?? vaultURL
                 .appendingPathComponent("Templates", isDirectory: true)
                 .appendingPathComponent("选题.md")
-        }
         let body = buildTopicNoteContent(
             title: cleanTitle,
             rawTitle: title,

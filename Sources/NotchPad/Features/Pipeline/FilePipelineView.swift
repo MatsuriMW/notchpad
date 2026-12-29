@@ -275,7 +275,8 @@ struct FilePipelineView: View {
         query: SearchQuery
     ) -> some View {
         let fallback = L.s("未分组", "Ungrouped")
-        let matchedDoneCount = showDone ? filteredDoneItems(limit: (query.isEmpty && selectedTag == nil) ? 10 : nil, query: query).count : 0
+        let isFiltering = !query.isEmpty || selectedTag != nil
+        let matchedDoneCount = showDone ? filteredDoneItems(limit: isFiltering ? nil : 10, query: query).count : 0
         if sectionNames.isEmpty && matchedDoneCount == 0 {
             if !query.isEmpty {
                 SearchEmptyState(model: model, search: search, accent: accent)
@@ -288,7 +289,7 @@ struct FilePipelineView: View {
                     ForEach(Array(sectionNames.enumerated()), id: \.element) { idx, name in
                         let groupItems = items.filter { ($0.sectionTitle ?? fallback) == name }
                         let key = "file:\(filePath):section:\(name)"
-                        let collapsed = query.isEmpty && fold.isCollapsed(key, in: .pipelineSections)
+                        let collapsed = !isFiltering && fold.isCollapsed(key, in: .pipelineSections)
                         CollapsibleGroupHeader(
                             title: name,
                             countText: "\(groupItems.count)",
@@ -304,7 +305,7 @@ struct FilePipelineView: View {
                             }
                         }
                     }
-                    if showDone && (query.isEmpty && selectedTag == nil || matchedDoneCount > 0) {
+                    if showDone && (!isFiltering || matchedDoneCount > 0) {
                         doneRows(accent, query: query)
                     }
                 }
@@ -446,9 +447,10 @@ struct FilePipelineView: View {
 
     @ViewBuilder
     private func stageRows(_ i: Int, _ stage: ListSpec, _ accent: Color, query: SearchQuery) -> some View {
+        let isFiltering = !query.isEmpty || selectedTag != nil
         let items = filteredOpenItems(stageIndex: i, stageTitle: stage.title, query: query)
         let sectionKey = "file:\(filePath):stage:\(i)"
-        let collapsed = query.isEmpty && fold.isCollapsed(sectionKey, in: .pipelineSections)
+        let collapsed = !isFiltering && fold.isCollapsed(sectionKey, in: .pipelineSections)
         CollapsibleGroupHeader(
             title: stage.title,
             countText: items.isEmpty ? "0" : "\(items.count)",
@@ -475,7 +477,7 @@ struct FilePipelineView: View {
         let isFiltering = !query.isEmpty || selectedTag != nil
         let done = filteredDoneItems(limit: isFiltering ? nil : 10, query: query)
         let doneKey = "file:\(filePath):done"
-        let collapsed = query.isEmpty && fold.isCollapsed(doneKey, in: .pipelineSections)
+        let collapsed = !isFiltering && fold.isCollapsed(doneKey, in: .pipelineSections)
         CollapsibleGroupHeader(
             title: doneTitle,
             countText: done.isEmpty ? "0" : "\(done.count)",

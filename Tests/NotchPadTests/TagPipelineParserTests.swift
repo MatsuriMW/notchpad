@@ -145,6 +145,16 @@ final class TagPipelineParserTests: XCTestCase {
             return XCTFail("Expected move back to stage 0 to succeed")
         }
         XCTAssertEqual(movedBack, doc)
+        XCTAssertEqual(parsed[0].stableKey, parsed2[0].stableKey)
+        XCTAssertEqual(parsed2[0].stableKey, parsed3[0].stableKey)
+        XCTAssertEqual(parsed[0].stableKey, "⭐ Keep location #video|Series A")
+    }
+
+    func testHeadingsModeStableKeyMatchesLegacyTitle() {
+        let doc = "## Draft\n- Legacy Pin Title\n"
+        let items = MarkdownPipelineParser.parse(text: doc, filePath: "/tmp/h.md", stages: stages, doneTitle: "Published")
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items[0].stableKey, "Legacy Pin Title")
     }
 
     func testMoveItemRejectsStaleExpectedRawLine() {

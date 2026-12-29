@@ -40,12 +40,7 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
     public let sectionTitle: String?
     public let tags: [String]
     public let isExcluded: Bool
-
-    public var stableKey: String {
-        let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let section = sectionTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return "\(normalizedTitle)|\(section)"
-    }
+    public let stableKey: String
 
     public var fullOutlineText: String {
         guard !childLines.isEmpty else { return rawTitle }
@@ -65,7 +60,8 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
         rawLine: String,
         sectionTitle: String? = nil,
         tags: [String] = [],
-        isExcluded: Bool = false
+        isExcluded: Bool = false,
+        stableKey: String? = nil
     ) {
         self.id = id
         self.filePath = filePath
@@ -80,6 +76,7 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
         self.sectionTitle = sectionTitle
         self.tags = tags
         self.isExcluded = isExcluded
+        self.stableKey = stableKey ?? title
     }
 }
 

@@ -195,6 +195,7 @@ struct TabSpec: Codable, Equatable {
     var promoteTemplate: String?
     var stages: [ListSpec]?
     var doneTitle: String?
+    var doneTag: String?
     var showDone: Bool?
     /// sections / todo
     var sections: [ListSpec]?
@@ -287,7 +288,8 @@ struct TabSpec: Codable, Equatable {
             tagOptions: TagPipelineOptions(
                 stageTagPrefix: prefix,
                 omitFirstStageTag: omitFirstStageTag ?? true,
-                excludedStageTags: excludedStageTags ?? []
+                excludedStageTags: excludedStageTags ?? [],
+                doneTag: doneTag
             ),
             defaultCaptureTags: resolvedDefaultCaptureTags
         )
