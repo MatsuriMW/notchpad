@@ -89,16 +89,21 @@ extension AppModel {
         }
     }
 
-    func promoteIdeaToTopicNote(title: String, childLines: [String]) {
+    func promoteIdeaToTopicNote(
+        title: String,
+        childLines: [String],
+        item: MarkdownPipelineItem? = nil,
+        spec: TabSpec? = nil
+    ) {
         guard let obs = diarySource.obsidianSpec else {
             CaptureToastHUD.shared.show(
-                L.s("仅在配置 Obsidian 后支持生成选题页", "Topic notes require an Obsidian vault"),
+                L.s("仅在配置 Obsidian 后支持生成独立笔记", "Standalone notes require an Obsidian vault"),
                 isError: true
             )
             return
         }
         guard !demo else {
-            CaptureToastHUD.shared.show(L.s("演示模式：已模拟生成选题页", "Demo: simulated topic note creation"))
+            CaptureToastHUD.shared.show(L.s("演示模式：已模拟生成独立笔记", "Demo: simulated standalone note creation"))
             return
         }
 
@@ -109,19 +114,34 @@ extension AppModel {
         let fileStem = sanitizeTopicFileStem(cleanTitle)
         let fm = FileManager.default
         let vaultURL = URL(fileURLWithPath: obs.resolvedVaultPath, isDirectory: true)
-        let topicDirURL = vaultURL.appendingPathComponent("选题", isDirectory: true)
+        let customFolder = spec?.promoteFolder?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let folderRelative = customFolder.isEmpty ? "选题" : customFolder
+        let topicDirURL = vaultURL.appendingPathComponent(folderRelative, isDirectory: true)
+        if !customFolder.isEmpty && !fm.fileExists(atPath: topicDirURL.path) {
+            try? fm.createDirectory(at: topicDirURL, withIntermediateDirectories: true)
+        }
         let baseDir = fm.fileExists(atPath: topicDirURL.path) ? topicDirURL : vaultURL
         let targetURL = baseDir.appendingPathComponent("\(fileStem).md")
 
         if fm.fileExists(atPath: targetURL.path) {
             performOpenExistingLocalOrObsidianFile(targetURL.path)
-            CaptureToastHUD.shared.show(L.s("已打开已有选题页：\(fileStem).md", "Opened existing topic: \(fileStem).md"))
+            CaptureToastHUD.shared.show(L.s("已打开已有笔记：\(fileStem).md", "Opened existing note: \(fileStem).md"))
             return
         }
 
-        let templateURL = vaultURL
-            .appendingPathComponent("Templates", isDirectory: true)
-            .appendingPathComponent("选题.md")
+        let customTemplate = spec?.promoteTemplate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let templateURL: URL
+        if !customTemplate.isEmpty {
+            if customTemplate.hasPrefix("/") || customTemplate.hasPrefix("~") {
+                templateURL = URL(fileURLWithPath: NSString(string: customTemplate).expandingTildeInPath)
+            } else {
+                templateURL = vaultURL.appendingPathComponent(customTemplate)
+            }
+        } else {
+            templateURL = vaultURL
+                .appendingPathComponent("Templates", isDirectory: true)
+                .appendingPathComponent("选题.md")
+        }
         let body = buildTopicNoteContent(
             title: cleanTitle,
             rawTitle: title,
@@ -131,11 +151,25 @@ extension AppModel {
 
         do {
             try body.write(to: targetURL, atomically: true, encoding: .utf8)
+            if let item, let spec {
+                let backlink = "- [[\(fileStem)]]"
+                let alreadyLinked = item.childLines.contains { $0.contains("[[\(fileStem)]]") }
+                if !alreadyLinked {
+                    pipelineFiles.appendChildLine(item, childText: backlink, spec: spec) { result in
+                        if case .failure(let err) = result {
+                            CaptureToastHUD.shared.show(
+                                L.s("已创建笔记，但回链写入失败：\(err.localizedMessage)", "Note created, but backlink failed: \(err.localizedMessage)"),
+                                isError: true
+                            )
+                        }
+                    }
+                }
+            }
             performOpenExistingLocalOrObsidianFile(targetURL.path)
-            CaptureToastHUD.shared.show(L.s("已生成选题页：\(fileStem).md", "Created topic note: \(fileStem).md"))
+            CaptureToastHUD.shared.show(L.s("已生成独立笔记：\(fileStem).md", "Created note: \(fileStem).md"))
         } catch {
             CaptureToastHUD.shared.show(
-                L.s("生成选题页失败：\(error.localizedDescription)", "Couldn't create topic note: \(error.localizedDescription)"),
+                L.s("生成独立笔记失败：\(error.localizedDescription)", "Couldn't create note: \(error.localizedDescription)"),
                 isError: true
             )
         }

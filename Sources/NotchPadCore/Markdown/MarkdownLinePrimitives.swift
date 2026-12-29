@@ -25,6 +25,9 @@ public enum MarkdownLinePrimitives {
     private static let htmlCommentRegex = try! NSRegularExpression(pattern: #"<!--.*?-->"#)
     private static let wikiAliasRegex = try! NSRegularExpression(pattern: #"\[\[[^\]|]+\|([^\]]+)\]\]"#)
     private static let wikiPlainRegex = try! NSRegularExpression(pattern: #"\[\[([^\]]+)\]\]"#)
+    private static let pureMediaEmbedRegex = try! NSRegularExpression(
+        pattern: #"^(?:!\[\[[^\]\r\n]+\]\]|!\[[^\]\r\n]*\]\([^)\r\n]+\))(?:\s+(?:!\[\[[^\]\r\n]+\]\]|!\[[^\]\r\n]*\]\([^)\r\n]+\)))*$"#
+    )
 
     public static func splitLines(_ text: String) -> MarkdownSplitLines {
         let sep = (text.utf8.contains(0x0D) && text.contains("\r\n")) ? "\r\n" : "\n"
@@ -265,5 +268,14 @@ public enum MarkdownLinePrimitives {
 
     public static func cleanDisplayTitle(_ raw: String) -> String {
         cleanDisplayTitle(fromEditable: cleanEditableTitle(raw))
+    }
+
+    /// Returns `true` when the line body contains only Obsidian embeds (`![[...]]`) or Markdown images (`![...](...)`).
+    public static func isPureMediaEmbed(_ text: String) -> Bool {
+        guard text.contains("![") else { return false }
+        let candidate = cleanEditableTitle(text)
+        guard !candidate.isEmpty else { return false }
+        let ns = candidate as NSString
+        return pureMediaEmbedRegex.firstMatch(in: candidate, range: NSRange(location: 0, length: ns.length)) != nil
     }
 }

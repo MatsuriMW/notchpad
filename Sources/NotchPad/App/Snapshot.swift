@@ -89,6 +89,27 @@ enum Snapshot {
                         try? await Task.sleep(for: .milliseconds(300))
                         let fileURL = dir.appendingPathComponent("\(lang)-\(i + 1)-pipeline-file.png")
                         await capture(model: model, geometry: g, canvas: canvas, transparent: transparent, to: fileURL)
+
+                        tempConfig.tabs[rawIdx].file = "PipelineTags.md"
+                        tempConfig.tabs[rawIdx].pipelineMode = .tags
+                        tempConfig.tabs[rawIdx].stageTagPrefix = "status"
+                        tempConfig.tabs[rawIdx].omitFirstStageTag = true
+                        tempConfig.tabs[rawIdx].excludedStageTags = ["archived"]
+                        tempConfig.tabs[rawIdx].filterTags = ["#video", "#article"]
+                        tempConfig.tabs[rawIdx].showDone = true
+                        tempConfig.tabs[rawIdx].doneTitle = L.s("已发布", "Published")
+                        tempConfig.tabs[rawIdx].stages = [
+                            ListSpec(title: L.s("初稿", "Draft"), tag: "draft"),
+                            ListSpec(title: L.s("制作中", "In Progress"), tag: "in-progress"),
+                            ListSpec(title: L.s("已录制", "Recorded"), tag: "recorded"),
+                        ]
+                        model.setConfig(tempConfig)
+                        if let resolved = tempConfig.tabs[rawIdx].resolvedPipelineFilePath(obsidian: tempConfig.obsidian) {
+                            model.pipelineFiles.refresh(filePath: resolved, spec: tempConfig.tabs[rawIdx], force: true)
+                        }
+                        try? await Task.sleep(for: .milliseconds(300))
+                        let tagsURL = dir.appendingPathComponent("\(lang)-\(i + 1)-pipeline-tags.png")
+                        await capture(model: model, geometry: g, canvas: canvas, transparent: transparent, to: tagsURL)
                         model.setConfig(originalConfig)
                     }
                 }

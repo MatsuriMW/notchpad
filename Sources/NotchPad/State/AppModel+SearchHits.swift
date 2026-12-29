@@ -112,7 +112,7 @@ extension AppModel {
                     doneTitle: doneTitle,
                     showDone: showDone
                 )
-                for item in pipelineFiles.items(for: path) where !item.isDone || showDone {
+                for item in pipelineFiles.items(for: path) where !item.isExcluded && (!item.isDone || showDone) {
                     let stageTitle = item.isDone ? doneTitle : item.stageIndex.flatMap { spec.stages?.indices.contains($0) == true ? spec.stages?[$0].title : nil }
                     guard let s = SearchMatcher.score(pipelineFileItem: item, stageTitle: stageTitle, query: query) else { continue }
                     push(GlobalSearchHit(

@@ -185,6 +185,14 @@ struct TabSpec: Codable, Equatable {
     /// pipeline：可选绑定的 Markdown 文件路径（支持 /、~，或相对于 Obsidian Vault / 配置目录）
     var file: String?
     /// pipeline
+    var pipelineMode: PipelineMode?
+    var stageTagPrefix: String?
+    var omitFirstStageTag: Bool?
+    var excludedStageTags: [String]?
+    var filterTags: [String]?
+    var defaultCaptureTags: [String]?
+    var promoteFolder: String?
+    var promoteTemplate: String?
     var stages: [ListSpec]?
     var doneTitle: String?
     var showDone: Bool?
@@ -230,10 +238,59 @@ struct TabSpec: Codable, Equatable {
         return ConfigStore.dir.appendingPathComponent(raw).path
     }
 
+    var resolvedPipelineMode: PipelineMode { pipelineMode ?? .headings }
+
+    var resolvedFilterTags: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for raw in filterTags ?? [] {
+            var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if !trimmed.hasPrefix("#") { trimmed = "#\(trimmed)" }
+            if trimmed.count > 1, seen.insert(trimmed.lowercased()).inserted {
+                out.append(trimmed)
+            }
+        }
+        return out
+    }
+
+    var resolvedDefaultCaptureTags: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for raw in defaultCaptureTags ?? [] {
+            var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if !trimmed.hasPrefix("#") { trimmed = "#\(trimmed)" }
+            if trimmed.count > 1, seen.insert(trimmed.lowercased()).inserted {
+                out.append(trimmed)
+            }
+        }
+        return out
+    }
+
     var pipelineStages: [MarkdownPipelineStage] {
         (stages ?? []).map {
-            MarkdownPipelineStage(title: $0.title, aliases: $0.listName == $0.title ? [] : [$0.listName])
+            MarkdownPipelineStage(
+                title: $0.title,
+                aliases: $0.listName == $0.title ? [] : [$0.listName],
+                tag: $0.tag
+            )
         }
+    }
+
+    var markdownPipelineConfig: MarkdownPipelineConfig {
+        let prefix = (stageTagPrefix?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "status"
+        return MarkdownPipelineConfig(
+            mode: resolvedPipelineMode,
+            stages: pipelineStages,
+            doneTitle: resolvedDoneTitle,
+            tagOptions: TagPipelineOptions(
+                stageTagPrefix: prefix,
+                omitFirstStageTag: omitFirstStageTag ?? true,
+                excludedStageTags: excludedStageTags ?? []
+            ),
+            defaultCaptureTags: resolvedDefaultCaptureTags
+        )
     }
 
     var resolvedDoneTitle: String {
@@ -291,9 +348,15 @@ struct ListSpec: Codable, Equatable {
     var title: String
     /// 提醒事项里的列表名，不写就和 title 一样
     var list: String?
+    /// tags 模式下的行内阶段标签名，不写就和 title 一样
+    var tag: String?
     var color: String?
 
     var listName: String { list ?? title }
+    var stageTagName: String {
+        let trimmed = tag?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? title : trimmed
+    }
 }
 
 /// 置顶卡片：读一个 Markdown 文件里某个标题下面的列表

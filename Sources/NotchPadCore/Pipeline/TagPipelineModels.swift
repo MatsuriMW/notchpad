@@ -1,0 +1,200 @@
+import Foundation
+
+public enum PipelineMode: String, Codable, Equatable, Sendable {
+    case headings
+    case tags
+}
+
+public struct TagPipelineOptions: Equatable, Sendable {
+    public let stageTagPrefix: String
+    public let omitFirstStageTag: Bool
+    public let excludedStageTags: [String]
+    public let doneTag: String?
+
+    public init(
+        stageTagPrefix: String = "status",
+        omitFirstStageTag: Bool = true,
+        excludedStageTags: [String] = [],
+        doneTag: String? = nil
+    ) {
+        self.stageTagPrefix = stageTagPrefix
+        self.omitFirstStageTag = omitFirstStageTag
+        self.excludedStageTags = excludedStageTags
+        self.doneTag = doneTag
+    }
+
+    public var normalizedPrefix: String {
+        var value = stageTagPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        while value.hasPrefix("#") { value.removeFirst() }
+        while value.hasSuffix("/") { value.removeLast() }
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var cacheKeyFragment: String {
+        [
+            normalizedPrefix,
+            omitFirstStageTag ? "1" : "0",
+            excludedStageTags.joined(separator: ","),
+            doneTag ?? "",
+        ].joined(separator: "|")
+    }
+}
+
+public struct MarkdownPipelineConfig: Equatable, Sendable {
+    public let mode: PipelineMode
+    public let stages: [MarkdownPipelineStage]
+    public let doneTitle: String
+    public let tagOptions: TagPipelineOptions
+    public let defaultCaptureTags: [String]
+
+    public init(
+        mode: PipelineMode = .headings,
+        stages: [MarkdownPipelineStage],
+        doneTitle: String,
+        tagOptions: TagPipelineOptions = TagPipelineOptions(),
+        defaultCaptureTags: [String] = []
+    ) {
+        self.mode = mode
+        self.stages = stages
+        self.doneTitle = doneTitle
+        self.tagOptions = tagOptions
+        self.defaultCaptureTags = defaultCaptureTags
+    }
+
+    public var cacheKey: String {
+        let stagePart = stages.map {
+            "\($0.title)|\($0.aliases.joined(separator: ","))|\($0.tag ?? "")"
+        }.joined(separator: ";")
+        let capturePart = defaultCaptureTags.joined(separator: ",")
+        return "\(mode.rawValue)||\(stagePart)||\(doneTitle)||\(tagOptions.cacheKeyFragment)||\(capturePart)"
+    }
+}
+
+public struct MarkdownPipelineDocument: Equatable, Sendable {
+    public let items: [MarkdownPipelineItem]
+    public let sectionHeadings: [String]
+
+    public init(items: [MarkdownPipelineItem], sectionHeadings: [String] = []) {
+        self.items = items
+        self.sectionHeadings = sectionHeadings
+    }
+}
+
+/// Shared inline tag scanner that ignores code spans, wikilinks, HTML comments, and URLs.
+public enum InlineTagScanner {
+    public struct Match: Equatable, Sendable {
+        public let range: Range<String.Index>
+        public let raw: String
+
+        public init(range: Range<String.Index>, raw: String) {
+            self.range = range
+            self.raw = raw
+        }
+    }
+
+    private static let ignoredRegexes: [NSRegularExpression] = [
+        #"`[^`]*`"#,
+        #"\[\[[^\]]+\]\]"#,
+        #"<!--(?:[^-]|-(?!->))*-->"#,
+        #"https?://[^\s<>()]+"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+
+    private static let forbiddenBodyChars: Set<Character> = [
+        "#", ",", ";", ")", "]", "}", ">", "\"", "'", "`",
+        "，", "。", "；", "：", "、", "）", "】", "」", "』",
+    ]
+
+    public static func scan(in text: String) -> [Match] {
+        guard text.contains("#") else { return [] }
+        let ignored = ignoredSpans(in: text)
+        var matches: [Match] = []
+        var idx = text.startIndex
+        while idx < text.endIndex {
+            if let skipEnd = ignored.first(where: { $0.contains(idx) })?.upperBound {
+                idx = skipEnd
+                continue
+            }
+            if text[idx] == "#" {
+                let validStart = (idx == text.startIndex) || isHorizontalSpace(text[text.index(before: idx)])
+                if validStart {
+                    let bodyStart = text.index(after: idx)
+                    if bodyStart < text.endIndex, isTagHeadChar(text[bodyStart]) {
+                        var end = text.index(after: bodyStart)
+                        while end < text.endIndex, isTagBodyChar(text[end]) {
+                            end = text.index(after: end)
+                        }
+                        while end > bodyStart && text[text.index(before: end)] == "/" {
+                            end = text.index(before: end)
+                        }
+                        if end > bodyStart {
+                            let raw = String(text[idx..<end])
+                            if raw.dropFirst().contains(where: { $0.isLetter || $0.isNumber }) {
+                                matches.append(Match(range: idx..<end, raw: raw))
+                                idx = end
+                                continue
+                            }
+                        }
+                    }
+                }
+            }
+            idx = text.index(after: idx)
+        }
+        return matches
+    }
+
+    public static func removeRange(_ range: Range<String.Index>, from text: inout String) {
+        var lower = range.lowerBound
+        var upper = range.upperBound
+        let hasSpaceBefore = lower > text.startIndex && isHorizontalSpace(text[text.index(before: lower)])
+        let hasSpaceAfter = upper < text.endIndex && isHorizontalSpace(text[upper])
+
+        if hasSpaceBefore && hasSpaceAfter {
+            while lower > text.startIndex && isHorizontalSpace(text[text.index(before: lower)]) {
+                lower = text.index(before: lower)
+            }
+            var collapsedEnd = upper
+            while collapsedEnd < text.endIndex && isHorizontalSpace(text[collapsedEnd]) {
+                collapsedEnd = text.index(after: collapsedEnd)
+            }
+            text.replaceSubrange(lower..<collapsedEnd, with: " ")
+        } else if hasSpaceBefore {
+            while lower > text.startIndex && isHorizontalSpace(text[text.index(before: lower)]) {
+                lower = text.index(before: lower)
+            }
+            text.removeSubrange(lower..<upper)
+        } else if hasSpaceAfter {
+            while upper < text.endIndex && isHorizontalSpace(text[upper]) {
+                upper = text.index(after: upper)
+            }
+            text.removeSubrange(lower..<upper)
+        } else {
+            text.removeSubrange(lower..<upper)
+        }
+    }
+
+    private static func ignoredSpans(in text: String) -> [Range<String.Index>] {
+        var spans: [Range<String.Index>] = []
+        let ns = text as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        for regex in ignoredRegexes {
+            for m in regex.matches(in: text, range: full) {
+                if let range = Range(m.range, in: text) {
+                    spans.append(range)
+                }
+            }
+        }
+        return spans
+    }
+
+    private static func isHorizontalSpace(_ ch: Character) -> Bool {
+        ch == " " || ch == "\t"
+    }
+
+    private static func isTagHeadChar(_ ch: Character) -> Bool {
+        ch.isLetter || ch.isNumber || ch == "_"
+    }
+
+    private static func isTagBodyChar(_ ch: Character) -> Bool {
+        !ch.isWhitespace && !forbiddenBodyChars.contains(ch)
+    }
+}

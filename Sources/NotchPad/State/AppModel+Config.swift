@@ -207,6 +207,13 @@ extension AppModel {
         persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
     }
 
+    func updatePipelineTab(at rawIndex: Int, mutate: (inout TabSpec) -> Void) {
+        guard config.tabs.indices.contains(rawIndex), config.tabs[rawIndex].type == .pipeline else { return }
+        var updated = config
+        mutate(&updated.tabs[rawIndex])
+        persistConfigUpdate(updated, preserveRawTabIndex: activeRawTabIndex())
+    }
+
     // MARK: 配置文件读写与语言切换
 
     func reloadConfigIfChanged(force: Bool = false) {
@@ -314,6 +321,7 @@ extension AppModel {
         for spec in visibleTabs where spec.type == .pipeline {
             refreshPipelineFile(for: spec, force: true)
         }
+        syncPipelineWatchers()
         if config.panel != oldPanel { panelChanged() }
         if config.hotkey != oldHotkey { hotKeyChanged() }
     }

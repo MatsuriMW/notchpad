@@ -250,6 +250,7 @@ final class AppModel: ObservableObject {
         for spec in visibleTabs where spec.type == .pipeline {
             refreshPipelineFile(for: spec, force: true)
         }
+        syncPipelineWatchers()
     }
 
     func didExpand() {
@@ -301,6 +302,7 @@ final class AppModel: ObservableObject {
         for spec in visibleTabs where spec.type == .pipeline {
             refreshPipelineFile(for: spec, force: true)
         }
+        syncPipelineWatchers()
     }
 
     // MARK: 颜色

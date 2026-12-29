@@ -7,46 +7,72 @@ import NotchPadCore
 final class DemoMarkdownPipeline: MarkdownPipelineBackend {
     private var docs: [String: String] = [:]
 
-    func load(filePath: String, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        let text = docs[filePath] ?? seedDocument(stages: stages, doneTitle: doneTitle)
+    func load(filePath: String, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        let text = docs[filePath] ?? seedDocument(for: config)
         docs[filePath] = text
-        return .success(MarkdownPipelineParser.parse(text: text, filePath: filePath, stages: stages, doneTitle: doneTitle))
+        return .success(TagPipelineParser.parseDocument(text: text, filePath: filePath, config: config))
     }
 
-    func append(filePath: String, title: String, stageIndex: Int, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        let current = docs[filePath] ?? seedDocument(stages: stages, doneTitle: doneTitle)
-        return MarkdownPipelineParser.appendItem(to: current, title: title, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle).map { updated in
+    func append(filePath: String, title: String, stageIndex: Int, targetSection: String?, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        let current = docs[filePath] ?? seedDocument(for: config)
+        let result: Result<String, MarkdownPipelineError>
+        switch config.mode {
+        case .headings:
+            result = MarkdownPipelineParser.appendItem(to: current, title: title, stageIndex: stageIndex, stages: config.stages, doneTitle: config.doneTitle)
+        case .tags:
+            result = TagPipelineParser.appendItem(to: current, title: title, targetSection: targetSection, defaultCaptureTags: config.defaultCaptureTags, stages: config.stages, doneTitle: config.doneTitle, options: config.tagOptions)
+        }
+        return result.map { updated in
             docs[filePath] = updated
-            return MarkdownPipelineParser.parse(text: updated, filePath: filePath, stages: stages, doneTitle: doneTitle)
+            return TagPipelineParser.parseDocument(text: updated, filePath: filePath, config: config)
         }
     }
 
-    func appendOutline(filePath: String, rawText: String, stageIndex: Int, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<(items: [MarkdownPipelineItem], addedCount: Int), MarkdownPipelineError> {
-        let current = docs[filePath] ?? seedDocument(stages: stages, doneTitle: doneTitle)
-        return MarkdownPipelineParser.appendOutline(to: current, rawText: rawText, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle).map { payload in
+    func appendOutline(filePath: String, rawText: String, stageIndex: Int, targetSection: String?, config: MarkdownPipelineConfig) async -> Result<(document: MarkdownPipelineDocument, addedCount: Int), MarkdownPipelineError> {
+        let current = docs[filePath] ?? seedDocument(for: config)
+        let result: Result<(updated: String, addedCount: Int), MarkdownPipelineError>
+        switch config.mode {
+        case .headings:
+            result = MarkdownPipelineParser.appendOutline(to: current, rawText: rawText, stageIndex: stageIndex, stages: config.stages, doneTitle: config.doneTitle)
+        case .tags:
+            result = TagPipelineParser.appendOutline(to: current, rawText: rawText, targetSection: targetSection, defaultCaptureTags: config.defaultCaptureTags, stages: config.stages, doneTitle: config.doneTitle, options: config.tagOptions)
+        }
+        return result.map { payload in
             docs[filePath] = payload.updated
-            return (MarkdownPipelineParser.parse(text: payload.updated, filePath: filePath, stages: stages, doneTitle: doneTitle), payload.addedCount)
+            return (TagPipelineParser.parseDocument(text: payload.updated, filePath: filePath, config: config), payload.addedCount)
         }
     }
 
-    func move(item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        let current = docs[item.filePath] ?? seedDocument(stages: stages, doneTitle: doneTitle)
-        return MarkdownPipelineParser.moveItem(
+    func appendChildLine(item: MarkdownPipelineItem, childText: String, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        let current = docs[item.filePath] ?? seedDocument(for: config)
+        return TagPipelineParser.appendChildLine(
             in: current,
             lineIndex: item.lineIndex,
             expectedRawLine: item.rawLine,
-            toStageIndex: toStageIndex,
-            toDone: toDone,
-            stages: stages,
-            doneTitle: doneTitle
+            childText: childText
         ).map { updated in
             docs[item.filePath] = updated
-            return MarkdownPipelineParser.parse(text: updated, filePath: item.filePath, stages: stages, doneTitle: doneTitle)
+            return TagPipelineParser.parseDocument(text: updated, filePath: item.filePath, config: config)
         }
     }
 
-    func updateTitle(item: MarkdownPipelineItem, newTitle: String, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        let current = docs[item.filePath] ?? seedDocument(stages: stages, doneTitle: doneTitle)
+    func move(item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        let current = docs[item.filePath] ?? seedDocument(for: config)
+        let result: Result<String, MarkdownPipelineError>
+        switch config.mode {
+        case .headings:
+            result = MarkdownPipelineParser.moveItem(in: current, lineIndex: item.lineIndex, expectedRawLine: item.rawLine, toStageIndex: toStageIndex, toDone: toDone, stages: config.stages, doneTitle: config.doneTitle)
+        case .tags:
+            result = TagPipelineParser.moveItem(in: current, lineIndex: item.lineIndex, expectedRawLine: item.rawLine, toStageIndex: toStageIndex, toDone: toDone, stages: config.stages, doneTitle: config.doneTitle, options: config.tagOptions)
+        }
+        return result.map { updated in
+            docs[item.filePath] = updated
+            return TagPipelineParser.parseDocument(text: updated, filePath: item.filePath, config: config)
+        }
+    }
+
+    func updateTitle(item: MarkdownPipelineItem, newTitle: String, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        let current = docs[item.filePath] ?? seedDocument(for: config)
         return MarkdownPipelineParser.updateTitle(
             in: current,
             lineIndex: item.lineIndex,
@@ -54,30 +80,39 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
             newTitle: newTitle
         ).map { updated in
             docs[item.filePath] = updated
-            return MarkdownPipelineParser.parse(text: updated, filePath: item.filePath, stages: stages, doneTitle: doneTitle)
+            return TagPipelineParser.parseDocument(text: updated, filePath: item.filePath, config: config)
         }
     }
 
-    func delete(item: MarkdownPipelineItem, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        let current = docs[item.filePath] ?? seedDocument(stages: stages, doneTitle: doneTitle)
+    func delete(item: MarkdownPipelineItem, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        let current = docs[item.filePath] ?? seedDocument(for: config)
         return MarkdownPipelineParser.deleteItem(
             in: current,
             lineIndex: item.lineIndex,
             expectedRawLine: item.rawLine,
-            stages: stages,
-            doneTitle: doneTitle
+            stages: config.stages,
+            doneTitle: config.doneTitle
         ).map { updated in
             docs[item.filePath] = updated
-            return MarkdownPipelineParser.parse(text: updated, filePath: item.filePath, stages: stages, doneTitle: doneTitle)
+            return TagPipelineParser.parseDocument(text: updated, filePath: item.filePath, config: config)
         }
     }
 
-    private func seedDocument(stages: [MarkdownPipelineStage], doneTitle: String) -> String {
-        let s0 = stages.first?.title ?? L.s("选题", "Ideas")
-        let s1 = stages.dropFirst().first?.title ?? L.s("待拍", "Ready to Film")
+    private func seedDocument(for config: MarkdownPipelineConfig) -> String {
+        switch config.mode {
+        case .headings:
+            return seedHeadingsDocument(stages: config.stages, doneTitle: config.doneTitle)
+        case .tags:
+            return seedTagsDocument(config: config)
+        }
+    }
+
+    private func seedHeadingsDocument(stages: [MarkdownPipelineStage], doneTitle: String) -> String {
+        let s0 = stages.first?.title ?? L.s("想法", "Ideas")
+        let s1 = stages.dropFirst().first?.title ?? L.s("待办", "In Progress")
         return """
         ## \(s0)
-        - \(L.s("用 [[刘海记]] 管理日常选题，参考 docs/config.md", "Track daily ideas with [[NotchPad]], see docs/config.md"))
+        - \(L.s("用 [[刘海记]] 管理日常灵感，参考 docs/config.md", "Track daily ideas with [[NotchPad]], see docs/config.md"))
         \t- \(L.s("支持行内折叠与展开子项（详见 https://github.com/MatsuriMW/notchpad）", "Inline expand/collapse for child lines (https://github.com/MatsuriMW/notchpad)"))
         \t- \(L.s("按关键词一键分组（兼容 [[双链]]）", "Group items by keyword (supports [[WikiLink]])"))
         - \(L.s("只有[[工具契约]]边界足够清晰，才能稳定地把复杂工作流拆成可验证的闭环；否则每加一个新功能都会在边界、并发和降级路径上留下隐患，最后需要反复人工补洞。", "Only when [[Tool Contract]] boundaries are crisp can complex workflows turn into verifiable loops; otherwise every new feature leaks edge cases across concurrency, retries, and fallback paths until manual patching takes over."))
@@ -88,6 +123,29 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
 
         ## \(doneTitle)
         - \(L.s("发布 NotchPad 1.5 介绍", "Publish NotchPad 1.5 intro"))
+        """
+    }
+
+    private func seedTagsDocument(config: MarkdownPipelineConfig) -> String {
+        let prefix = config.tagOptions.normalizedPrefix
+        let s1Tag = config.stages.dropFirst().first.map { "#\(prefix)/\($0.stageTagName)" } ?? "#\(prefix)/in-progress"
+        let s2Tag = config.stages.dropFirst(2).first.map { "#\(prefix)/\($0.stageTagName)" } ?? "#\(prefix)/recorded"
+        let doneTag = "#\(prefix)/\(config.doneTitle)"
+        let excludedTag = config.tagOptions.excludedStageTags.first.map { "#\(prefix)/\($0)" } ?? "#\(prefix)/archived"
+
+        return """
+        ## \(L.s("工作流", "Workflow"))
+        - \(L.s("演示快捷键与提词模式联动", "Demo hotkey and focus cue workflow")) #video
+        \t- \(L.s("开场 15 秒展示悬停展开与收起", "Open with 15s hover expand/collapse demo"))
+        \t- \(L.s("展示免打扰锁防穿帮效果", "Show recording shield preventing accidental popups"))
+        \t- \(L.s("结尾汇总快捷键与自动化入口", "Wrap up with shortcuts and URL scheme triggers"))
+        - ![[demo-shot.png|640]]
+        - \(L.s("写一篇 Markdown 行内标签协议说明", "Write a guide to inline tag pipelines")) \(s1Tag) #article
+
+        ## \(L.s("工程实践", "Engineering"))
+        - \(L.s("对比多模块与单模块编译差异", "Compare SPM multi-module vs single-module builds")) \(s2Tag) #video
+        - \(L.s("整理双语快照回归门禁方案", "Summarize bilingual snapshot regression gates")) \(doneTag) #article
+        - \(L.s("已归档旧方案备忘", "Old archived draft note")) \(excludedTag) #article
         """
     }
 }

@@ -3,10 +3,17 @@ import Foundation
 public struct MarkdownPipelineStage: Equatable, Sendable {
     public let title: String
     public let aliases: [String]
+    public let tag: String?
 
-    public init(title: String, aliases: [String] = []) {
+    public var stageTagName: String {
+        let trimmed = tag?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? title : trimmed
+    }
+
+    public init(title: String, aliases: [String] = [], tag: String? = nil) {
         self.title = title
         self.aliases = aliases
+        self.tag = tag
     }
 
     public func matches(heading: String) -> Bool {
@@ -30,6 +37,15 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
     public let childLineCount: Int
     public let childLines: [String]
     public var rawLine: String
+    public let sectionTitle: String?
+    public let tags: [String]
+    public let isExcluded: Bool
+
+    public var stableKey: String {
+        let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let section = sectionTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return "\(normalizedTitle)|\(section)"
+    }
 
     public var fullOutlineText: String {
         guard !childLines.isEmpty else { return rawTitle }
@@ -46,7 +62,10 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
         rawTitle: String,
         childLineCount: Int = 0,
         childLines: [String] = [],
-        rawLine: String
+        rawLine: String,
+        sectionTitle: String? = nil,
+        tags: [String] = [],
+        isExcluded: Bool = false
     ) {
         self.id = id
         self.filePath = filePath
@@ -58,6 +77,9 @@ public struct MarkdownPipelineItem: Identifiable, Equatable, Sendable {
         self.childLineCount = childLines.isEmpty ? childLineCount : childLines.count
         self.childLines = childLines
         self.rawLine = rawLine
+        self.sectionTitle = sectionTitle
+        self.tags = tags
+        self.isExcluded = isExcluded
     }
 }
 
@@ -139,10 +161,14 @@ public enum MarkdownPipelineParser {
                     body = box.remainder
                 }
 
-                let editable = MarkdownLinePrimitives.cleanEditableTitle(body)
-                let clean = MarkdownLinePrimitives.cleanDisplayTitle(body)
                 let childLines = MarkdownLinePrimitives.extractChildLines(in: split.lines, parentIndex: idx, limit: section.bodyEnd)
                 let childCount = childLines.count
+                if MarkdownLinePrimitives.isPureMediaEmbed(body) {
+                    idx += 1 + childCount
+                    continue
+                }
+                let editable = MarkdownLinePrimitives.cleanEditableTitle(body)
+                let clean = MarkdownLinePrimitives.cleanDisplayTitle(body)
                 if !clean.isEmpty {
                     let isDone = forceDone || checked
                     items.append(MarkdownPipelineItem(

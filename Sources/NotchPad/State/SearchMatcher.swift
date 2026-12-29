@@ -66,7 +66,9 @@ enum SearchMatcher {
     }
 
     static func score(pipelineFileItem item: MarkdownPipelineItem, stageTitle: String? = nil, query: SearchQuery) -> Int? {
-        query.score(primary: item.title, secondary: [item.rawTitle, stageTitle])
+        var secondary: [String?] = [item.rawTitle, stageTitle, item.sectionTitle]
+        secondary.append(contentsOf: item.tags.map { Optional($0) })
+        return query.score(primary: item.title, secondary: secondary)
     }
 
     static func matches(pipelineFileItem item: MarkdownPipelineItem, stageTitle: String? = nil, query: SearchQuery) -> Bool {

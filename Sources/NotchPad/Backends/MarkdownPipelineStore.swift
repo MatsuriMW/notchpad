@@ -10,26 +10,28 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
     private actor FileActor {
         private struct CacheEntry {
             var mtime: Date
+            var size: UInt64
             var key: String
-            var items: [MarkdownPipelineItem]
+            var document: MarkdownPipelineDocument
         }
 
         private var cache: [String: CacheEntry] = [:]
 
         func load(
             filePath: String,
-            stages: [MarkdownPipelineStage],
-            doneTitle: String
-        ) -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
+            config: MarkdownPipelineConfig
+        ) -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
             let fm = FileManager.default
             guard fm.fileExists(atPath: filePath) else {
                 cache.removeValue(forKey: filePath)
-                return .success([])
+                return .success(MarkdownPipelineDocument(items: [], sectionHeadings: []))
             }
-            let mtime = (try? fm.attributesOfItem(atPath: filePath))?[.modificationDate] as? Date ?? .distantPast
-            let stageKey = stages.map { "\($0.title)|\(($0.aliases.joined(separator: ",")))" }.joined(separator: ";") + "||" + doneTitle
-            if let entry = cache[filePath], entry.mtime == mtime, entry.key == stageKey {
-                return .success(entry.items)
+            let attrs = try? fm.attributesOfItem(atPath: filePath)
+            let mtime = attrs?[.modificationDate] as? Date ?? .distantPast
+            let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
+            let key = config.cacheKey
+            if let entry = cache[filePath], entry.mtime == mtime, entry.size == size, entry.key == key {
+                return .success(entry.document)
             }
             let text: String
             do {
@@ -37,86 +39,117 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             } catch {
                 return .failure(.fileUnreadable(error.localizedDescription))
             }
-            let parsed = MarkdownPipelineParser.parse(text: text, filePath: filePath, stages: stages, doneTitle: doneTitle)
-            cache[filePath] = CacheEntry(mtime: mtime, key: stageKey, items: parsed)
-            return .success(parsed)
+            let doc = TagPipelineParser.parseDocument(text: text, filePath: filePath, config: config)
+            cache[filePath] = CacheEntry(mtime: mtime, size: size, key: key, document: doc)
+            return .success(doc)
         }
 
         func append(
             filePath: String,
             title: String,
             stageIndex: Int,
-            stages: [MarkdownPipelineStage],
-            doneTitle: String
-        ) -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-            let fm = FileManager.default
+            targetSection: String?,
+            config: MarkdownPipelineConfig
+        ) -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
             let url = URL(fileURLWithPath: filePath)
             let existing: String
-            if fm.fileExists(atPath: filePath) {
-                do {
-                    existing = try String(contentsOf: url, encoding: .utf8)
-                } catch {
-                    return .failure(.fileUnreadable(error.localizedDescription))
-                }
-            } else {
-                do {
-                    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                } catch {
-                    return .failure(.writeFailed(error.localizedDescription))
-                }
-                existing = ""
+            switch readOrPrepare(url: url) {
+            case .failure(let err): return .failure(err)
+            case .success(let text): existing = text
             }
 
-            switch MarkdownPipelineParser.appendItem(to: existing, title: title, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle) {
-            case .failure(let err):
-                return .failure(err)
-            case .success(let updated):
-                return writeAndReparse(updated, url: url, stages: stages, doneTitle: doneTitle)
+            let result: Result<String, MarkdownPipelineError>
+            switch config.mode {
+            case .headings:
+                result = MarkdownPipelineParser.appendItem(
+                    to: existing,
+                    title: title,
+                    stageIndex: stageIndex,
+                    stages: config.stages,
+                    doneTitle: config.doneTitle
+                )
+            case .tags:
+                result = TagPipelineParser.appendItem(
+                    to: existing,
+                    title: title,
+                    targetSection: targetSection,
+                    defaultCaptureTags: config.defaultCaptureTags,
+                    stages: config.stages,
+                    doneTitle: config.doneTitle,
+                    options: config.tagOptions
+                )
             }
+            return result.flatMap { writeAndReparse($0, url: url, config: config) }
         }
 
         func appendOutline(
             filePath: String,
             rawText: String,
             stageIndex: Int,
-            stages: [MarkdownPipelineStage],
-            doneTitle: String
-        ) -> Result<(items: [MarkdownPipelineItem], addedCount: Int), MarkdownPipelineError> {
-            let fm = FileManager.default
+            targetSection: String?,
+            config: MarkdownPipelineConfig
+        ) -> Result<(document: MarkdownPipelineDocument, addedCount: Int), MarkdownPipelineError> {
             let url = URL(fileURLWithPath: filePath)
             let existing: String
-            if fm.fileExists(atPath: filePath) {
-                do {
-                    existing = try String(contentsOf: url, encoding: .utf8)
-                } catch {
-                    return .failure(.fileUnreadable(error.localizedDescription))
-                }
-            } else {
-                do {
-                    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                } catch {
-                    return .failure(.writeFailed(error.localizedDescription))
-                }
-                existing = ""
+            switch readOrPrepare(url: url) {
+            case .failure(let err): return .failure(err)
+            case .success(let text): existing = text
             }
 
-            switch MarkdownPipelineParser.appendOutline(to: existing, rawText: rawText, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle) {
-            case .failure(let err):
-                return .failure(err)
-            case .success(let payload):
-                return writeAndReparse(payload.updated, url: url, stages: stages, doneTitle: doneTitle).map { items in
-                    (items, payload.addedCount)
+            let result: Result<(updated: String, addedCount: Int), MarkdownPipelineError>
+            switch config.mode {
+            case .headings:
+                result = MarkdownPipelineParser.appendOutline(
+                    to: existing,
+                    rawText: rawText,
+                    stageIndex: stageIndex,
+                    stages: config.stages,
+                    doneTitle: config.doneTitle
+                )
+            case .tags:
+                result = TagPipelineParser.appendOutline(
+                    to: existing,
+                    rawText: rawText,
+                    targetSection: targetSection,
+                    defaultCaptureTags: config.defaultCaptureTags,
+                    stages: config.stages,
+                    doneTitle: config.doneTitle,
+                    options: config.tagOptions
+                )
+            }
+            return result.flatMap { payload in
+                writeAndReparse(payload.updated, url: url, config: config).map { doc in
+                    (doc, payload.addedCount)
                 }
             }
+        }
+
+        func appendChildLine(
+            item: MarkdownPipelineItem,
+            childText: String,
+            config: MarkdownPipelineConfig
+        ) -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+            let url = URL(fileURLWithPath: item.filePath)
+            let text: String
+            do {
+                text = try String(contentsOf: url, encoding: .utf8)
+            } catch {
+                return .failure(.fileUnreadable(error.localizedDescription))
+            }
+            return TagPipelineParser.appendChildLine(
+                in: text,
+                lineIndex: item.lineIndex,
+                expectedRawLine: item.rawLine,
+                childText: childText
+            ).flatMap { writeAndReparse($0, url: url, config: config) }
         }
 
         func move(
             item: MarkdownPipelineItem,
             toStageIndex: Int?,
             toDone: Bool,
-            stages: [MarkdownPipelineStage],
-            doneTitle: String
-        ) -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
+            config: MarkdownPipelineConfig
+        ) -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
             let url = URL(fileURLWithPath: item.filePath)
             let text: String
             do {
@@ -124,28 +157,38 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             } catch {
                 return .failure(.fileUnreadable(error.localizedDescription))
             }
-            switch MarkdownPipelineParser.moveItem(
-                in: text,
-                lineIndex: item.lineIndex,
-                expectedRawLine: item.rawLine,
-                toStageIndex: toStageIndex,
-                toDone: toDone,
-                stages: stages,
-                doneTitle: doneTitle
-            ) {
-            case .failure(let err):
-                return .failure(err)
-            case .success(let updated):
-                return writeAndReparse(updated, url: url, stages: stages, doneTitle: doneTitle)
+            let result: Result<String, MarkdownPipelineError>
+            switch config.mode {
+            case .headings:
+                result = MarkdownPipelineParser.moveItem(
+                    in: text,
+                    lineIndex: item.lineIndex,
+                    expectedRawLine: item.rawLine,
+                    toStageIndex: toStageIndex,
+                    toDone: toDone,
+                    stages: config.stages,
+                    doneTitle: config.doneTitle
+                )
+            case .tags:
+                result = TagPipelineParser.moveItem(
+                    in: text,
+                    lineIndex: item.lineIndex,
+                    expectedRawLine: item.rawLine,
+                    toStageIndex: toStageIndex,
+                    toDone: toDone,
+                    stages: config.stages,
+                    doneTitle: config.doneTitle,
+                    options: config.tagOptions
+                )
             }
+            return result.flatMap { writeAndReparse($0, url: url, config: config) }
         }
 
         func updateTitle(
             item: MarkdownPipelineItem,
             newTitle: String,
-            stages: [MarkdownPipelineStage],
-            doneTitle: String
-        ) -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
+            config: MarkdownPipelineConfig
+        ) -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
             let url = URL(fileURLWithPath: item.filePath)
             let text: String
             do {
@@ -153,24 +196,18 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             } catch {
                 return .failure(.fileUnreadable(error.localizedDescription))
             }
-            switch MarkdownPipelineParser.updateTitle(
+            return MarkdownPipelineParser.updateTitle(
                 in: text,
                 lineIndex: item.lineIndex,
                 expectedRawLine: item.rawLine,
                 newTitle: newTitle
-            ) {
-            case .failure(let err):
-                return .failure(err)
-            case .success(let updated):
-                return writeAndReparse(updated, url: url, stages: stages, doneTitle: doneTitle)
-            }
+            ).flatMap { writeAndReparse($0, url: url, config: config) }
         }
 
         func delete(
             item: MarkdownPipelineItem,
-            stages: [MarkdownPipelineStage],
-            doneTitle: String
-        ) -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
+            config: MarkdownPipelineConfig
+        ) -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
             let url = URL(fileURLWithPath: item.filePath)
             let text: String
             do {
@@ -178,54 +215,75 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             } catch {
                 return .failure(.fileUnreadable(error.localizedDescription))
             }
-            switch MarkdownPipelineParser.deleteItem(in: text, lineIndex: item.lineIndex, expectedRawLine: item.rawLine, stages: stages, doneTitle: doneTitle) {
-            case .failure(let err):
-                return .failure(err)
-            case .success(let updated):
-                return writeAndReparse(updated, url: url, stages: stages, doneTitle: doneTitle)
+            return MarkdownPipelineParser.deleteItem(
+                in: text,
+                lineIndex: item.lineIndex,
+                expectedRawLine: item.rawLine,
+                stages: config.stages,
+                doneTitle: config.doneTitle
+            ).flatMap { writeAndReparse($0, url: url, config: config) }
+        }
+
+        private func readOrPrepare(url: URL) -> Result<String, MarkdownPipelineError> {
+            let fm = FileManager.default
+            if fm.fileExists(atPath: url.path) {
+                do {
+                    return .success(try String(contentsOf: url, encoding: .utf8))
+                } catch {
+                    return .failure(.fileUnreadable(error.localizedDescription))
+                }
             }
+            do {
+                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            } catch {
+                return .failure(.writeFailed(error.localizedDescription))
+            }
+            return .success("")
         }
 
         private func writeAndReparse(
             _ text: String,
             url: URL,
-            stages: [MarkdownPipelineStage],
-            doneTitle: String
-        ) -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
+            config: MarkdownPipelineConfig
+        ) -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
             do {
                 try text.write(to: url, atomically: true, encoding: .utf8)
             } catch {
                 return .failure(.writeFailed(error.localizedDescription))
             }
             cache.removeValue(forKey: url.path)
-            let items = MarkdownPipelineParser.parse(text: text, filePath: url.path, stages: stages, doneTitle: doneTitle)
-            return .success(items)
+            let doc = TagPipelineParser.parseDocument(text: text, filePath: url.path, config: config)
+            return .success(doc)
         }
     }
 
     private let fileActor = FileActor()
 
-    func load(filePath: String, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        await fileActor.load(filePath: filePath, stages: stages, doneTitle: doneTitle)
+    func load(filePath: String, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        await fileActor.load(filePath: filePath, config: config)
     }
 
-    func append(filePath: String, title: String, stageIndex: Int, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        await fileActor.append(filePath: filePath, title: title, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle)
+    func append(filePath: String, title: String, stageIndex: Int, targetSection: String?, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        await fileActor.append(filePath: filePath, title: title, stageIndex: stageIndex, targetSection: targetSection, config: config)
     }
 
-    func appendOutline(filePath: String, rawText: String, stageIndex: Int, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<(items: [MarkdownPipelineItem], addedCount: Int), MarkdownPipelineError> {
-        await fileActor.appendOutline(filePath: filePath, rawText: rawText, stageIndex: stageIndex, stages: stages, doneTitle: doneTitle)
+    func appendOutline(filePath: String, rawText: String, stageIndex: Int, targetSection: String?, config: MarkdownPipelineConfig) async -> Result<(document: MarkdownPipelineDocument, addedCount: Int), MarkdownPipelineError> {
+        await fileActor.appendOutline(filePath: filePath, rawText: rawText, stageIndex: stageIndex, targetSection: targetSection, config: config)
     }
 
-    func move(item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        await fileActor.move(item: item, toStageIndex: toStageIndex, toDone: toDone, stages: stages, doneTitle: doneTitle)
+    func appendChildLine(item: MarkdownPipelineItem, childText: String, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        await fileActor.appendChildLine(item: item, childText: childText, config: config)
     }
 
-    func updateTitle(item: MarkdownPipelineItem, newTitle: String, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        await fileActor.updateTitle(item: item, newTitle: newTitle, stages: stages, doneTitle: doneTitle)
+    func move(item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        await fileActor.move(item: item, toStageIndex: toStageIndex, toDone: toDone, config: config)
     }
 
-    func delete(item: MarkdownPipelineItem, stages: [MarkdownPipelineStage], doneTitle: String) async -> Result<[MarkdownPipelineItem], MarkdownPipelineError> {
-        await fileActor.delete(item: item, stages: stages, doneTitle: doneTitle)
+    func updateTitle(item: MarkdownPipelineItem, newTitle: String, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        await fileActor.updateTitle(item: item, newTitle: newTitle, config: config)
+    }
+
+    func delete(item: MarkdownPipelineItem, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
+        await fileActor.delete(item: item, config: config)
     }
 }

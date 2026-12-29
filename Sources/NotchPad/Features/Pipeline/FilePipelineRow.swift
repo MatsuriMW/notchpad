@@ -21,8 +21,8 @@ struct FilePipelineRow<M: View>: View {
     @State private var pendingDeleteChildCount: Int?
     @State private var showingAlarmPopover = false
 
-    private var pinKey: String { "pipe:\(item.filePath)|\(item.title)" }
-    private var expandedKey: String { "pipe:\(item.id)" }
+    private var pinKey: String { "pipe:\(item.filePath)|\(item.stableKey)" }
+    private var expandedKey: String { "pipe:\(item.filePath)|\(item.stableKey)" }
 
     private var isPinned: Bool {
         pins.isPinned(pinKey)
@@ -198,8 +198,8 @@ struct FilePipelineRow<M: View>: View {
                     model.convertIdeaToDiary(rawOutline: item.fullOutlineText, keyword: "DOING")
                 }
                 if model.diarySource.isObsidian {
-                    Button(L.s("生成独立选题页…", "Promote to Topic Note…")) {
-                        model.promoteIdeaToTopicNote(title: item.rawTitle, childLines: item.childLines)
+                    Button(L.s("生成独立笔记…", "Promote to Note…")) {
+                        model.promoteIdeaToTopicNote(title: item.rawTitle, childLines: item.childLines, item: item, spec: spec)
                     }
                 }
                 Menu(L.s("设定时提醒（发到提醒事项）", "Remind via Apple Reminders")) {
