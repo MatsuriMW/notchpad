@@ -145,6 +145,8 @@ private struct TabButtonsRowView: View {
                 )
             }
         }
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.trailing, 6)
         .coordinateSpace(name: "tabScrollRow")
         .onPreferenceChange(TabItemFrameKey.self) { frames in
             onFramesChanged?(frames)
@@ -206,22 +208,29 @@ private struct HorizontalTabScrollContainer: NSViewRepresentable {
             }
         }
         coordinator.reportScrollEdges()
+        DispatchQueue.main.async { [weak coordinator] in
+            coordinator?.syncDocumentSize()
+            coordinator?.reportScrollEdges()
+        }
     }
 
     static func dismantleNSView(_ nsView: WheelRedirectingScrollView, coordinator: Coordinator) {
         coordinator.detach()
     }
 
-    private func makeRowView(coordinator: Coordinator) -> TabButtonsRowView {
-        TabButtonsRowView(
-            tabs: tabs,
-            selectedIndex: selectedIndex,
-            model: model,
-            spacing: spacing,
-            fontSize: fontSize,
-            onFramesChanged: { [weak coordinator] frames in
-                coordinator?.updateTabFrames(frames)
-            }
+    private func makeRowView(coordinator: Coordinator) -> AnyView {
+        AnyView(
+            TabButtonsRowView(
+                tabs: tabs,
+                selectedIndex: selectedIndex,
+                model: model,
+                spacing: spacing,
+                fontSize: fontSize,
+                onFramesChanged: { [weak coordinator] frames in
+                    coordinator?.updateTabFrames(frames)
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         )
     }
 
@@ -229,7 +238,7 @@ private struct HorizontalTabScrollContainer: NSViewRepresentable {
     final class Coordinator {
         var onScrollStateChange: (_ canLeading: Bool, _ canTrailing: Bool) -> Void
         weak var scrollView: WheelRedirectingScrollView?
-        weak var hostingView: NSHostingView<TabButtonsRowView>?
+        weak var hostingView: NSHostingView<AnyView>?
         var lastStepID = UUID()
         var lastSelectedIndex = -1
         private var tabFrames: [Int: CGRect] = [:]
@@ -242,7 +251,7 @@ private struct HorizontalTabScrollContainer: NSViewRepresentable {
             self.onScrollStateChange = onScrollStateChange
         }
 
-        func attach(scrollView: WheelRedirectingScrollView, hostingView: NSHostingView<TabButtonsRowView>) {
+        func attach(scrollView: WheelRedirectingScrollView, hostingView: NSHostingView<AnyView>) {
             self.scrollView = scrollView
             self.hostingView = hostingView
             scrollView.onLayoutChanged = { [weak self] in
@@ -283,13 +292,17 @@ private struct HorizontalTabScrollContainer: NSViewRepresentable {
         func syncDocumentSize() {
             guard let scrollView, let hostingView else { return }
             let clipSize = scrollView.contentView.bounds.size
-            let fit = hostingView.fittingSize
-            let targetWidth = max(clipSize.width, ceil(fit.width))
+            let measuredWidth = max(
+                hostingView.fittingSize.width,
+                tabFrames.values.map(\.maxX).max().map { $0 + 6 } ?? 0
+            )
+            let targetWidth = max(clipSize.width, ceil(measuredWidth))
             let targetHeight = max(clipSize.height, 1)
             let targetSize = CGSize(width: targetWidth, height: targetHeight)
             if abs(hostingView.frame.width - targetSize.width) > 0.5 ||
                abs(hostingView.frame.height - targetSize.height) > 0.5 {
                 hostingView.setFrameSize(targetSize)
+                hostingView.layoutSubtreeIfNeeded()
                 let clampedX = TabBarScrollPolicy.clampedOffset(
                     Double(scrollView.contentView.bounds.origin.x),
                     contentWidth: Double(targetWidth),
