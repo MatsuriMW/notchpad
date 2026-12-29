@@ -125,4 +125,46 @@ final class ReminderScheduleParserTests: XCTestCase {
         let future = ReminderScheduleFormatter.display(for: makeDate(day: 31, hour: 14, minute: 15), now: now, zh: true, calendar: calendar)
         XCTAssertEqual(future.text, "12/31 14:15")
     }
+
+    func testScheduleFormatterDateOnlyDoesNotShowMidnightOrFalseOverdue() {
+        let lateNight = makeDate(day: 29, hour: 23, minute: 0)
+
+        let todayZh = ReminderScheduleFormatter.display(for: makeDate(day: 29, hour: 0, minute: 0), now: lateNight, zh: true, calendar: calendar, dateOnly: true)
+        XCTAssertEqual(todayZh.text, "今天")
+        XCTAssertFalse(todayZh.isOverdue)
+        XCTAssertFalse(todayZh.isSoon)
+
+        let todayEn = ReminderScheduleFormatter.display(for: makeDate(day: 29, hour: 0, minute: 0), now: lateNight, zh: false, calendar: calendar, dateOnly: true)
+        XCTAssertEqual(todayEn.text, "Today")
+        XCTAssertFalse(todayEn.isOverdue)
+
+        let tomorrowZh = ReminderScheduleFormatter.display(for: makeDate(day: 30, hour: 0, minute: 0), now: lateNight, zh: true, calendar: calendar, dateOnly: true)
+        XCTAssertEqual(tomorrowZh.text, "明天")
+        XCTAssertFalse(tomorrowZh.isOverdue)
+
+        let tomorrowEn = ReminderScheduleFormatter.display(for: makeDate(day: 30, hour: 0, minute: 0), now: lateNight, zh: false, calendar: calendar, dateOnly: true)
+        XCTAssertEqual(tomorrowEn.text, "Tmr")
+        XCTAssertFalse(tomorrowEn.isOverdue)
+
+        let yesterdayZh = ReminderScheduleFormatter.display(for: makeDate(day: 28, hour: 0, minute: 0), now: lateNight, zh: true, calendar: calendar, dateOnly: true)
+        XCTAssertEqual(yesterdayZh.text, "逾期 昨天")
+        XCTAssertTrue(yesterdayZh.isOverdue)
+
+        let yesterdayEn = ReminderScheduleFormatter.display(for: makeDate(day: 28, hour: 0, minute: 0), now: lateNight, zh: false, calendar: calendar, dateOnly: true)
+        XCTAssertEqual(yesterdayEn.text, "Overdue Yest")
+        XCTAssertTrue(yesterdayEn.isOverdue)
+
+        let pastZh = ReminderScheduleFormatter.display(for: makeDate(day: 20, hour: 0, minute: 0), now: lateNight, zh: true, calendar: calendar, dateOnly: true)
+        XCTAssertEqual(pastZh.text, "逾期 12/20")
+        XCTAssertTrue(pastZh.isOverdue)
+
+        let pastEn = ReminderScheduleFormatter.display(for: makeDate(day: 20, hour: 0, minute: 0), now: lateNight, zh: false, calendar: calendar, dateOnly: true)
+        XCTAssertEqual(pastEn.text, "Overdue 12/20")
+        XCTAssertTrue(pastEn.isOverdue)
+
+        let future = ReminderScheduleFormatter.display(for: makeDate(day: 31, hour: 0, minute: 0), now: lateNight, zh: true, calendar: calendar, dateOnly: true)
+        XCTAssertEqual(future.text, "12/31")
+        XCTAssertFalse(future.isOverdue)
+        XCTAssertFalse(future.isSoon)
+    }
 }

@@ -48,6 +48,7 @@ struct TodoRow<M: View>: View {
                 onDelete: { _ in reminders.delete(item) },
                 onSetPriority: { p in reminders.setPriority(item, to: p) },
                 dueDate: item.dueDate,
+                dateOnly: item.dateOnly,
                 onSetDueDate: { date in reminders.setDueDate(item, to: date) },
                 onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
             )
@@ -89,7 +90,7 @@ struct TodoRow<M: View>: View {
                                       onDragEnd: { reminders.clearDrag() }))
 
                 if let dueDate = item.dueDate, !item.done {
-                    ReminderDueBadge(dueDate: dueDate) { next in
+                    ReminderDueBadge(dueDate: dueDate, dateOnly: item.dateOnly) { next in
                         reminders.setDueDate(item, to: next)
                     }
                     .padding(.top, 2)

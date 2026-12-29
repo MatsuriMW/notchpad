@@ -13,7 +13,7 @@ struct TodoItem: Identifiable, Equatable {
     var list: String
     var priority: TaskPriority? = nil
     var dueDate: Date? = nil
-    var hasAlarm: Bool = false
+    var dateOnly: Bool = false
 
     var pinKey: String { "rem:\(id)" }
 }
@@ -223,7 +223,7 @@ protocol TodoBackend: AnyObject {
     func start(onChange: @escaping () -> Void) async -> SourceState
     func ensureLists(_ lists: [(name: String, color: Color)])
     func items(list: String, doneSince: Date, includeDone: Bool) async -> [TodoItem]
-    func add(_ title: String, list: String, priority: TaskPriority?, dueDate: Date?, completed: Bool) async -> TodoItem?
+    func add(_ title: String, list: String, priority: TaskPriority?, dueDate: Date?, dateOnly: Bool, completed: Bool) async -> TodoItem?
     func setDone(id: String, _ done: Bool) async
     func setPriority(id: String, _ priority: TaskPriority?) async
     func setDueDate(id: String, _ dueDate: Date?) async

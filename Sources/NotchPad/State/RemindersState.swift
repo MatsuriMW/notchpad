@@ -98,14 +98,18 @@ final class RemindersState: ObservableObject {
         return (limited, done.filter { ($0.completed ?? .distantPast) >= monthStart }.count)
     }
 
-    func add(_ title: String, list: String, priority: TaskPriority? = nil, dueDate: Date? = nil, completed: Bool = false) {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil, dueDate: Date? = nil, dateOnly: Bool = false, completed: Bool = false, onAdded: ((TodoItem?) -> Void)? = nil) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         Task {
-            guard let item = await backend.add(t, list: list, priority: priority, dueDate: dueDate, completed: completed) else { return }
+            guard let item = await backend.add(t, list: list, priority: priority, dueDate: dueDate, dateOnly: dateOnly, completed: completed) else {
+                onAdded?(nil)
+                return
+            }
             withAnimation(.snappy) {
                 lists[list] = sorted((lists[list] ?? []) + [item])
             }
+            onAdded?(item)
         }
     }
 
@@ -120,11 +124,11 @@ final class RemindersState: ObservableObject {
     }
 
     func setDueDate(_ item: TodoItem, to dueDate: Date?) {
-        guard item.dueDate != dueDate else { return }
+        guard item.dueDate != dueDate || item.dateOnly else { return }
         if let i = lists[item.list]?.firstIndex(where: { $0.id == item.id }) {
             withAnimation(.easeOut(duration: 0.14)) {
                 lists[item.list]?[i].dueDate = dueDate
-                lists[item.list]?[i].hasAlarm = dueDate != nil
+                lists[item.list]?[i].dateOnly = false
             }
         }
         Task { await backend.setDueDate(id: item.id, dueDate) }

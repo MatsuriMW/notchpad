@@ -27,6 +27,7 @@ struct ItemEditorCard: View {
     var onTogglePin: (() -> Void)? = nil
     var onSetPriority: ((TaskPriority?) -> Void)? = nil
     var dueDate: Date? = nil
+    var dateOnly: Bool = false
     var onSetDueDate: ((Date?) -> Void)? = nil
     var onSendToReminders: ((Date?) -> Void)? = nil
     var onOpenSource: (() -> Void)? = nil
@@ -189,6 +190,7 @@ struct ItemEditorCard: View {
                 ReminderEditorScheduleRow(
                     model: model,
                     dueDate: dueDate,
+                    dateOnly: dateOnly,
                     onSetDueDate: onSetDueDate
                 )
             }

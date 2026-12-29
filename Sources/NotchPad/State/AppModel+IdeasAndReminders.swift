@@ -37,9 +37,19 @@ extension AppModel {
             return L.s("已发送到提醒事项", "Sent to Apple Reminders")
         }()
 
+        let showWriteResult: (TodoItem?) -> Void = { item in
+            if item != nil {
+                CaptureToastHUD.shared.show(toastMessage)
+            } else {
+                CaptureToastHUD.shared.show(
+                    L.s("无法写入「提醒事项」", "Couldn't write to Apple Reminders"),
+                    isError: true
+                )
+            }
+        }
+
         if reminders.state == .ready {
-            reminders.add(normalized, list: listName, priority: priority, dueDate: dueDate)
-            CaptureToastHUD.shared.show(toastMessage)
+            reminders.add(normalized, list: listName, priority: priority, dueDate: dueDate, onAdded: showWriteResult)
             return
         }
 
@@ -52,8 +62,7 @@ extension AppModel {
                 )
                 return
             }
-            reminders.add(normalized, list: listName, priority: priority, dueDate: dueDate)
-            CaptureToastHUD.shared.show(toastMessage)
+            reminders.add(normalized, list: listName, priority: priority, dueDate: dueDate, onAdded: showWriteResult)
         }
     }
 

@@ -153,6 +153,7 @@ struct UnifiedTodoRow: View {
                     onTogglePin: onTogglePin,
                     onSetPriority: onSetPriority,
                     dueDate: item.dueDate,
+                    dateOnly: item.dateOnly,
                     onSetDueDate: { date in reminders.setDueDate(item, to: date) },
                     onOpenWikiLink: model.diarySource.isObsidian ? onOpenWikiLink : nil
                 )
@@ -331,7 +332,7 @@ struct UnifiedTodoRow: View {
             .padding(.top, 1.5)
 
             if case .reminder(let item) = entry, let dueDate = item.dueDate {
-                ReminderDueBadge(dueDate: dueDate) { next in
+                ReminderDueBadge(dueDate: dueDate, dateOnly: item.dateOnly) { next in
                     reminders.setDueDate(item, to: next)
                 }
                 .padding(.top, 2)

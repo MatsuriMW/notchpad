@@ -240,8 +240,28 @@ public enum ReminderScheduleFormatter {
         for dueDate: Date,
         now: Date = Date(),
         zh: Bool,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        dateOnly: Bool = false
     ) -> ReminderDueDisplay {
+        if dateOnly {
+            let today = calendar.startOfDay(for: now)
+            let dueDay = calendar.startOfDay(for: dueDate)
+            let overdue = dueDay < today
+            let dayText: String
+            if calendar.isDate(dueDay, inSameDayAs: today) {
+                dayText = zh ? "今天" : "Today"
+            } else if let yesterday = calendar.date(byAdding: .day, value: -1, to: today),
+                      calendar.isDate(dueDay, inSameDayAs: yesterday) {
+                dayText = zh ? "昨天" : "Yest"
+            } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
+                      calendar.isDate(dueDay, inSameDayAs: tomorrow) {
+                dayText = zh ? "明天" : "Tmr"
+            } else {
+                dayText = formatMD(dueDay, calendar: calendar)
+            }
+            let prefix = overdue ? (zh ? "逾期 " : "Overdue ") : ""
+            return ReminderDueDisplay(text: prefix + dayText, isOverdue: overdue, isSoon: false)
+        }
         let timeStr = formatHM(dueDate, calendar: calendar)
         let delta = dueDate.timeIntervalSince(now)
 

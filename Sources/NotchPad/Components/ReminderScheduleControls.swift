@@ -6,10 +6,11 @@ import NotchPadCore
 /// Compact clickable due-time badge for timed Apple Reminders items.
 struct ReminderDueBadge: View {
     let dueDate: Date
+    var dateOnly = false
     let onSetDueDate: (Date?) -> Void
 
     var body: some View {
-        let info = ReminderScheduleFormatter.display(for: dueDate, zh: L.zh)
+        let info = ReminderScheduleFormatter.display(for: dueDate, zh: L.zh, dateOnly: dateOnly)
         let color: Color = info.isOverdue ? Theme.pink : (info.isSoon ? Theme.amber : Theme.dim)
         let bg: Color = info.isOverdue ? Theme.pink.opacity(0.14) : (info.isSoon ? Theme.amber.opacity(0.14) : Theme.field)
 
@@ -253,6 +254,7 @@ struct ReminderSchedulePopover: View {
 struct ReminderEditorScheduleRow: View {
     let model: AppModel
     let dueDate: Date?
+    var dateOnly = false
     let onSetDueDate: (Date?) -> Void
 
     @State private var showingPopover = false
@@ -264,7 +266,7 @@ struct ReminderEditorScheduleRow: View {
                 .foregroundStyle(dueDate != nil ? Theme.amber : Theme.faint)
 
             if let dueDate {
-                let info = ReminderScheduleFormatter.display(for: dueDate, zh: L.zh)
+                let info = ReminderScheduleFormatter.display(for: dueDate, zh: L.zh, dateOnly: dateOnly)
                 Text(info.text)
                     .font(.system(size: 10, weight: .semibold))
                     .monospacedDigit()

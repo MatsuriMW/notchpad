@@ -55,16 +55,13 @@ final class RemindersStore: TodoBackend {
         return await a + b
     }
 
-    func add(_ title: String, list: String, priority: TaskPriority? = nil, dueDate: Date? = nil, completed: Bool = false) async -> TodoItem? {
+    func add(_ title: String, list: String, priority: TaskPriority? = nil, dueDate: Date? = nil, dateOnly: Bool = false, completed: Bool = false) async -> TodoItem? {
         guard let cal = calendar(named: list) else { return nil }
         let r = EKReminder(eventStore: store)
         r.title = title
         r.calendar = cal
         r.priority = priority?.eventKitPriority ?? 0
-        if let dueDate {
-            r.dueDateComponents = Calendar.current.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute], from: dueDate)
-            r.addAlarm(EKAlarm(absoluteDate: dueDate))
-        }
+        Self.schedule(r, due: dueDate, dateOnly: dateOnly)
         let now = Date()
         if completed {
             r.isCompleted = true
@@ -76,7 +73,30 @@ final class RemindersStore: TodoBackend {
         }
         return TodoItem(id: r.calendarItemIdentifier, title: title, done: completed,
                         created: r.creationDate ?? now, completed: completed ? (r.completionDate ?? now) : nil,
-                        list: list, priority: priority, dueDate: dueDate, hasAlarm: dueDate != nil)
+                        list: list, priority: priority, dueDate: dueDate, dateOnly: dateOnly)
+    }
+
+    static func schedule(_ r: EKReminder, due: Date?, dateOnly: Bool) {
+        // Remove all time-based alarms (relative or absolute) while preserving geofence alarms.
+        for alarm in r.alarms ?? [] where alarm.structuredLocation == nil {
+            r.removeAlarm(alarm)
+        }
+        guard let due else { r.dueDateComponents = nil; return }
+        let parts: Set<Calendar.Component> = dateOnly
+            ? [.calendar, .year, .month, .day]
+            : [.calendar, .timeZone, .year, .month, .day, .hour, .minute]
+        r.dueDateComponents = Calendar.current.dateComponents(parts, from: due)
+        if !dateOnly { r.addAlarm(EKAlarm(absoluteDate: due)) }
+    }
+
+    nonisolated static func timing(_ r: EKReminder) -> (date: Date?, dateOnly: Bool) {
+        // An early alert does not move the deadline. Date-only deadlines float in the local time zone.
+        if var parts = r.dueDateComponents {
+            let dateOnly = parts.hour == nil
+            if dateOnly { parts.timeZone = .current }
+            if let date = Calendar.current.date(from: parts) { return (date, dateOnly) }
+        }
+        return (r.alarms?.compactMap(\.absoluteDate).min(), false)
     }
 
     func setDone(id: String, _ done: Bool) async {
@@ -93,15 +113,7 @@ final class RemindersStore: TodoBackend {
 
     func setDueDate(id: String, _ dueDate: Date?) async {
         guard let r = reminder(id) else { return }
-        for alarm in r.alarms ?? [] where alarm.absoluteDate != nil {
-            r.removeAlarm(alarm)
-        }
-        if let dueDate {
-            r.dueDateComponents = Calendar.current.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute], from: dueDate)
-            r.addAlarm(EKAlarm(absoluteDate: dueDate))
-        } else {
-            r.dueDateComponents = nil
-        }
+        Self.schedule(r, due: dueDate, dateOnly: false)
         try? store.save(r, commit: true)
     }
 
@@ -132,15 +144,12 @@ final class RemindersStore: TodoBackend {
         await withCheckedContinuation { cont in
             store.fetchReminders(matching: predicate) { reminders in
                 let items = (reminders ?? []).map { r -> TodoItem in
-                    let alarmDate = r.alarms?.compactMap(\.absoluteDate).sorted().first
-                    let compDate = r.dueDateComponents.flatMap { Calendar.current.date(from: $0) }
-                    let dueDate = alarmDate ?? compDate
-                    let hasAlarm = alarmDate != nil || (r.dueDateComponents?.hour != nil)
+                    let timing = Self.timing(r)
                     return TodoItem(id: r.calendarItemIdentifier, title: r.title ?? "",
                                     done: r.isCompleted, created: r.creationDate ?? .distantPast,
                                     completed: r.completionDate, list: list,
                                     priority: TaskPriority.fromEventKit(r.priority),
-                                    dueDate: dueDate, hasAlarm: hasAlarm)
+                                    dueDate: timing.date, dateOnly: timing.dateOnly)
                 }
                 cont.resume(returning: items)
             }
