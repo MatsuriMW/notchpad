@@ -87,6 +87,7 @@ final class AppModel: ObservableObject {
     let obsidian: DiaryTaskState
     let github: GitHubState
     let notes: JotsState
+    let threadComposer: ThreadComposerState
     let pipelineFiles: MarkdownPipelineState
     let pins: PinState
     let todoProgress: TodoProgressState
@@ -204,6 +205,7 @@ final class AppModel: ObservableObject {
             presets: calTab?.resolvedCalendarDayPresets ?? [1, 3, 7], demo: demo
         )
         notes = JotsState(backend: demo ? DemoJots() : AppleNotesJotsStore())
+        threadComposer = ThreadComposerState(backend: demo ? DemoXApiBackend() : XApiStore(), demo: demo)
         pipelineFiles = MarkdownPipelineState(backend: demo ? DemoMarkdownPipeline() : MarkdownPipelineStore())
         let initialDiarySource = loaded.config.diarySource
         let defaultDays = initialDiarySource.resolvedDays

@@ -205,6 +205,7 @@ private struct PanelBodyContainer: View {
                     case .sections: SectionsView(model: model, search: search, spec: tab, index: i)
                     case .done: DoneTabView(model: model, obsidian: model.obsidian, reminders: model.reminders, search: search, spec: tab, index: i)
                     case .jots: JotsView(model: model, notes: model.notes, search: search, spec: tab, index: i)
+                    case .thread: ThreadTabView(model: model, composer: model.threadComposer, search: search, spec: tab, index: i)
                     }
                 }
             }

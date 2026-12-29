@@ -77,6 +77,14 @@ enum Snapshot {
                     model.github.filter = .all
                 }
 
+                if tab.type == .thread {
+                    model.threadComposer.previewMode = true
+                    try? await Task.sleep(for: .milliseconds(250))
+                    await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                                  to: dir.appendingPathComponent("\(lang)-\(i + 1)-thread-preview.png"))
+                    model.threadComposer.previewMode = false
+                }
+
                 if tab.type == .pipeline, model.demo, tab.boundFile == nil {
                     let originalConfig = model.config
                     var tempConfig = originalConfig

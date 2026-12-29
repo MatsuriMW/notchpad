@@ -44,7 +44,7 @@ extension AppModel {
                 if calendar.state == .ready {
                     calendar.refresh()
                 }
-            case .sections:
+            case .sections, .thread:
                 break
             }
         }
@@ -159,6 +159,9 @@ extension AppModel {
         case .jots:
             let list = notes.jots[spec.folderName] ?? []
             return (list.filter { SearchMatcher.matches(jot: $0, query: query) }.count, list.count)
+        case .thread:
+            let posts = threadComposer.posts
+            return (posts.filter { query.score(primary: $0.text) != nil }.count, posts.count)
         }
     }
 }

@@ -76,6 +76,7 @@ struct SettingsView: View {
                         if model.githubRawTabIndex != nil {
                             SettingsGitHubCard(model: model, github: github)
                         }
+                        SettingsThreadCard(model: model, composer: model.threadComposer)
                     case .general:
                         SettingsGeneralCard(model: model)
                         SettingsPresetsCard(model: model)

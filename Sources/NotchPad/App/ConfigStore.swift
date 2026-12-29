@@ -236,6 +236,15 @@ enum ConfigStore {
                 color: TaskKeywordPalette.doneHex,
                 days: 3
             ),
+            TabSpec(
+                type: .thread,
+                title: "Thread",
+                color: ThemeColorTone.cyanHex,
+                xAccounts: [XAccountProfile(id: "demo-matsuri", name: L.s("马自立", "Matsuri"), handle: "Matsurimywaifu")],
+                defaultXAccountID: "demo-matsuri",
+                xAutoSplit: true,
+                xLogToDiary: true
+            ),
         ],
         obsidian: ObsidianSpec(vault: "~/Documents/DemoVault", diaryFolder: "日记", dateFormat: "YYYY_MM_DD", days: 1, dayPresets: [1, 3, 7], dayStart: "07:00")
     )
