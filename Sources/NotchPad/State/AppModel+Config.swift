@@ -217,12 +217,6 @@ extension AppModel {
         applyLoadedConfig(ConfigStore.load())
     }
 
-    func applyPreset(_ name: String) {
-        guard fixedPreset == nil && !demo else { return }
-        ConfigStore.write(preset: name)
-        reloadConfigIfChanged(force: true)
-    }
-
     func editConfig() {
         guard fixedPreset == nil else { return }
         collapse()
@@ -255,7 +249,8 @@ extension AppModel {
         return enabledIndices[tabIndex]
     }
 
-    func persistConfigUpdate(_ updated: AppConfig, preserveRawTabIndex: Int?) {
+    @discardableResult
+    func persistConfigUpdate(_ updated: AppConfig, preserveRawTabIndex: Int?) -> Bool {
         var nextTabIndex = tabIndex
         if let preserveRaw = preserveRawTabIndex {
             let newEnabled = updated.tabs.indices.filter { updated.tabs[$0].isEnabled }
@@ -268,11 +263,14 @@ extension AppModel {
                 try ConfigStore.save(updated)
                 configDate = ConfigStore.modificationDate()
                 applyLoadedConfig(ConfigStore.Loaded(config: updated, notice: nil), nextTabIndex: nextTabIndex)
+                return true
             } catch {
                 setConfigNotice(L.s("保存配置失败：\(error.localizedDescription)", "Couldn't save config: \(error.localizedDescription)"))
+                return false
             }
         } else {
             applyLoadedConfig(ConfigStore.Loaded(config: updated, notice: nil), nextTabIndex: nextTabIndex)
+            return true
         }
     }
 

@@ -350,9 +350,27 @@ struct HeaderRight: View {
                     model.settingsSection = .general
                 }
                 Button(L.s("编辑配置文件…", "Edit Config…")) { model.editConfig() }
-                Menu(L.s("换一套预设（当前配置会先备份）", "Switch Preset (current config is backed up)")) {
-                    ForEach(ConfigStore.presets, id: \.self) { name in
-                        Button(ConfigStore.presetTitle(name)) { model.applyPreset(name) }
+                Menu(L.s("场景预设（保留个人设置）", "Scene Presets (Keep Settings)")) {
+                    ForEach(BuiltInScenePreset.allCases) { preset in
+                        Button(preset.title) { model.applyBuiltInPreset(preset) }
+                    }
+                    if !model.userPresets.isEmpty {
+                        Divider()
+                        ForEach(model.userPresets) { preset in
+                            Button(preset.name) { model.applyUserPreset(preset) }
+                        }
+                    }
+                    if let latest = model.configSnapshots.first {
+                        Divider()
+                        Button(L.s("恢复上次配置（\(latest.reason)）", "Restore Last Config (\(latest.reason))")) {
+                            model.restoreConfigSnapshot(latest)
+                        }
+                    }
+                    Divider()
+                    Button(L.s("管理预设…", "Manage Presets…")) {
+                        model.endEdit(save: true)
+                        model.showingSettings = true
+                        model.settingsSection = .general
                     }
                 }
                 Menu(L.s("界面语言", "Language")) {

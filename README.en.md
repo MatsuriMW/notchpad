@@ -85,7 +85,7 @@ Requires macOS 14 or later.
 
 ## Configuration
 
-Use the built-in Settings panel (gear icon) for day-to-day adjustments, or try another built-in preset under **⋯ › Switch Preset** (your current config is backed up automatically).
+Use the built-in Settings panel (gear icon) for day-to-day adjustments, or switch built-in scenes non-destructively under **⋯ › Scene Presets** / **Settings › General › Presets & Snapshots** (keeps your personal settings and hides unmatched tabs), save custom **My Presets**, and restore from the last 5 automatic snapshots (including legacy `config.backup.json`).
 
 To connect your Obsidian vault, customize GitHub repos, or add/remove tabs, choose **⋯ › Edit Config…** (or edit `~/Library/Application Support/NotchPad/config.json`). Save and the next hover picks up your changes. See [docs/config.en.md](docs/config.en.md) for all fields and full examples.
 

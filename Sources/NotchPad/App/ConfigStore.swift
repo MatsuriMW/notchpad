@@ -11,15 +11,16 @@ enum ConfigStore {
         var notice: String?
     }
 
-    static let presets = ["creator", "student", "minimal"]
+    static let presets = BuiltInScenePreset.allCases.map(\.rawValue)
 
     static func presetTitle(_ name: String) -> String {
-        switch name {
-        case "creator": L.s("创作者：选题 / 随手记 / Todo", "Creator: Ideas / Jots / Todo")
-        case "student": L.s("学生：作业 / 灵感 / Todo", "Student: Assignments / Ideas / Todo")
-        case "minimal": L.s("极简：待办 / 随手记", "Minimal: To Do / Jots")
-        default: name
+        if let scene = BuiltInScenePreset(rawValue: name) {
+            return "\(scene.title)：\(scene.summary)"
         }
+        if name == "student" {
+            return L.s("学生：作业 / 灵感 / Todo", "Student: Assignments / Ideas / Todo")
+        }
+        return name
     }
 
     /// 环境变量 NOTCHPAD_CONFIG_DIR 可以换个地方放配置（测试用）
@@ -157,7 +158,7 @@ enum ConfigStore {
     }
 
     /// 补上空缺，去掉放不下的：最多保留 8 个 tab；至少保留 1 个启用；流水线、分段至少有一段
-    private static func normalize(_ config: AppConfig) -> AppConfig {
+    static func normalize(_ config: AppConfig) -> AppConfig {
         var c = config
         c.tabs = Array(c.tabs.prefix(8)).map { tab in
             var t = tab

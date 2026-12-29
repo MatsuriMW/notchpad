@@ -1,0 +1,34 @@
+{
+  "tabs": [
+    {
+      "type": "todo",
+      "title": "Todo",
+      "color": "#5C86B4",
+      "list": "To Do",
+      "pinned": {
+        "title": "This Month",
+        "file": "goals.md",
+        "heading": "This Month"
+      }
+    },
+    {
+      "type": "doing",
+      "title": "Doing",
+      "color": "#C8635F"
+    },
+    {
+      "type": "calendar",
+      "title": "Calendar",
+      "color": "#9E8EC9",
+      "calendars": ["Calendar"],
+      "dayPresets": [1, 3, 7, 30],
+      "days": 1
+    },
+    {
+      "type": "done",
+      "title": "Done",
+      "color": "#629C7F",
+      "days": 3
+    }
+  ]
+}

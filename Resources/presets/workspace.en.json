@@ -1,0 +1,53 @@
+{
+  "tabs": [
+    {
+      "type": "todo",
+      "title": "Todo",
+      "color": "#5C86B4",
+      "list": "To Do",
+      "pinned": {
+        "title": "This Month",
+        "file": "goals.md",
+        "heading": "This Month"
+      }
+    },
+    {
+      "type": "doing",
+      "title": "Doing",
+      "color": "#C8635F"
+    },
+    {
+      "type": "calendar",
+      "title": "Calendar",
+      "color": "#9E8EC9",
+      "calendars": ["Calendar"],
+      "dayPresets": [1, 3, 7, 30],
+      "days": 1
+    },
+    {
+      "type": "github",
+      "title": "PR & Issue",
+      "color": "#6FB6CC",
+      "scope": "account",
+      "refreshInterval": 300,
+      "hideBots": false
+    },
+    {
+      "type": "pipeline",
+      "title": "Ideas",
+      "color": "#68C28E",
+      "placeholder": "New idea — press Return",
+      "stages": [
+        { "title": "Ideas", "list": "Content Ideas" },
+        { "title": "Ready to Film", "list": "Ready to Film" }
+      ],
+      "doneTitle": "Filmed"
+    },
+    {
+      "type": "done",
+      "title": "Done",
+      "color": "#629C7F",
+      "days": 3
+    }
+  ]
+}

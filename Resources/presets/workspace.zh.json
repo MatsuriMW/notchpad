@@ -1,0 +1,53 @@
+{
+  "tabs": [
+    {
+      "type": "todo",
+      "title": "Todo",
+      "color": "#5C86B4",
+      "list": "待办",
+      "pinned": {
+        "title": "本月重点",
+        "file": "goals.md",
+        "heading": "本月重点"
+      }
+    },
+    {
+      "type": "doing",
+      "title": "Doing",
+      "color": "#C8635F"
+    },
+    {
+      "type": "calendar",
+      "title": "日程",
+      "color": "#9E8EC9",
+      "calendars": ["日历"],
+      "dayPresets": [1, 3, 7, 30],
+      "days": 1
+    },
+    {
+      "type": "github",
+      "title": "PR & Issue",
+      "color": "#6FB6CC",
+      "scope": "account",
+      "refreshInterval": 300,
+      "hideBots": false
+    },
+    {
+      "type": "pipeline",
+      "title": "Ideas",
+      "color": "#68C28E",
+      "placeholder": "新灵感，回车保存",
+      "stages": [
+        { "title": "想法", "list": "选题" },
+        { "title": "待拍", "list": "待拍" }
+      ],
+      "doneTitle": "已拍"
+    },
+    {
+      "type": "done",
+      "title": "Done",
+      "color": "#629C7F",
+      "days": 3
+    }
+  ]
+}
