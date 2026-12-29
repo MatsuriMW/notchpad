@@ -108,6 +108,7 @@ extension AppModel {
                 let showDone = spec.showDone ?? true
                 let doneTitle = spec.resolvedDoneTitle
                 let sourceKind = MissingFileSourceKind.pipeline(
+                    mode: spec.resolvedPipelineMode,
                     stages: (spec.stages ?? []).map(\.title),
                     doneTitle: doneTitle,
                     showDone: showDone
@@ -115,9 +116,10 @@ extension AppModel {
                 for item in pipelineFiles.items(for: path) where !item.isExcluded && (!item.isDone || showDone) {
                     let stageTitle = item.isDone ? doneTitle : item.stageIndex.flatMap { spec.stages?.indices.contains($0) == true ? spec.stages?[$0].title : nil }
                     guard let s = SearchMatcher.score(pipelineFileItem: item, stageTitle: stageTitle, query: query) else { continue }
+                    let displayTitle = spec.resolvedPipelineMode == .tags ? item.displayTitleWithoutTags : item.rawTitle
                     push(GlobalSearchHit(
                         id: "pfile:\(index):\(item.id)", tabIndex: index, icon: item.isDone ? "checkmark.circle" : "circle",
-                        iconColor: item.isDone ? Theme.dim : accent, title: item.rawTitle,
+                        iconColor: item.isDone ? Theme.dim : accent, title: displayTitle,
                         subtitle: (path as NSString).lastPathComponent, badge: stageTitle, badgeColor: item.isDone ? Theme.dim : accent,
                         isDone: item.isDone, isPinned: false, score: s,
                         openExternal: { [weak self] in self?.openLocalOrObsidianFile(path, sourceKind: sourceKind) }

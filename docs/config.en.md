@@ -119,16 +119,62 @@ Aggregates recent completed Obsidian non-AI `DONE` tasks and completed Apple Rem
 
 ## Pipeline `pipeline`
 
-Stages you move items through, top to bottom; after the last stage comes "done". Click the circle to move an item to the next stage; click a done item to move it back.
+Stages you move items through, top to bottom; after the last stage comes "done". Click the circle to move an item to the next stage; click a done item to move it back. Uses Apple Reminders lists when unbound; when bound to a local Markdown file, supports both `"headings"` and `"tags"` sync modes with live `DispatchSource` file watching and `(mtime, size)` caching.
 
 | Field | Meaning |
 |---|---|
-| `file` | Optional custom Markdown file path (supports `/`, `~`, or relative to the Obsidian Vault / config directory). When set, stages sync against `## Heading` sections (and flat bullet lists remain supported); leave empty to use Apple Reminders. Manage via **Pipeline File Binding** in Settings |
-| `stages` | The stages, each `{ "title": "Shown name", "list": "Reminders list name" }`. `list` defaults to `title` |
-| `doneTitle` | Name of the done section, e.g. `"Filmed"`. Shows the last 10, plus how many were done this month |
+| `file` | Optional custom Markdown file path (supports `/`, `~`, or relative to the Obsidian Vault / config directory). Leave empty to use Apple Reminders. Manage via **Pipeline File Binding** in Settings |
+| `pipelineMode` | Optional. `"headings"` (default, moves items between `## Stage` sections) or `"tags"` (keeps existing `## Section` headings intact and rewrites inline `#<stageTagPrefix>/<stage>` tags in place; display and global search automatically hide tags and place active stages ahead of the initial pool) |
+| `stageTagPrefix` | Optional (`tags` mode). Prefix for inline stage tags; defaults to `"status"` (`#status/<stage>`) |
+| `omitFirstStageTag` | Optional (`tags` mode). Boolean, defaults to `true`. Untagged items belong to stage 0, and moving back to stage 0 removes the stage tag |
+| `excludedStageTags` | Optional (`tags` mode). Terminal stage tags hidden from main and done views (e.g. `["archived"]`) |
+| `filterTags` | Optional pinned filter pills (e.g. `["#video", "#article"]`). When omitted, up to 5 frequent non-stage tags are aggregated automatically |
+| `defaultCaptureTags` | Optional tags automatically appended to newly captured top-level lines (when not already present) |
+| `stages` | The stages, each `{ "title": "Shown name", "list": "Reminders list name", "tag": "Inline tag name" }`. Both `list` and `tag` default to `title` |
+| `doneTitle` | Name of the done section, e.g. `"Published"`. Shows the latest 10 items by default (all matches when filtering or searching) |
+| `doneTag` | Optional (`tags` mode). Inline tag name representing the done state; defaults to `doneTitle` |
 | `showDone` | Boolean, defaults to `true`. Set to `false` to hide the done section |
+| `promoteFolder` | Optional target subfolder (relative to Obsidian Vault) for **Promote to Note…** |
+| `promoteTemplate` | Optional template path (relative to Obsidian Vault) for **Promote to Note…** |
 
-In Reminders, each stage is a list and "done" means checked. Moving a reminder between lists on your iPhone moves it between stages here too.
+In Reminders mode, each stage is a list and "done" means checked. Moving a reminder between lists on your iPhone moves it between stages here too.
+
+Example `"tags"` configuration for a grouped Markdown file:
+
+```json
+{
+  "type": "pipeline",
+  "title": "Ideas",
+  "color": "#68C28E",
+  "pipelineMode": "tags",
+  "file": "ContentPipeline.md",
+  "stageTagPrefix": "status",
+  "omitFirstStageTag": true,
+  "excludedStageTags": ["archived"],
+  "filterTags": ["#video", "#article"],
+  "defaultCaptureTags": ["#video"],
+  "showDone": true,
+  "doneTitle": "Published",
+  "stages": [
+    { "title": "Draft", "tag": "draft" },
+    { "title": "In Progress", "tag": "in-progress" },
+    { "title": "Recorded", "tag": "recorded" }
+  ]
+}
+```
+
+## URL Scheme
+
+NotchPad registers a lightweight `notchpad://` URL Scheme for Keyboard Maestro, Raycast, and Shortcuts:
+
+| URL | Action |
+|---|---|
+| `notchpad://toggle` | Equivalent to the global hotkey (expand or collapse panel) |
+| `notchpad://tab?name=<TabTitle>` | Expand and switch to the matching visible tab (URL-encoded) |
+| `notchpad://shield?enabled=1\|0\|toggle` | Enable, disable, or toggle Presentation/Recording Shield |
+| `notchpad://cue?action=stop` | Exit the active Focus Cue Strip |
+
+> **Security & Platform Notes**: The URL Scheme is strictly limited to UI and mode toggles — it never accepts file paths or performs disk writes. Enabling the shield blocks hover-to-expand and sets window `sharingType` to `.none`. Because macOS 14+ ScreenCaptureKit may ignore `sharingType` in some full-screen capture modes, treat hover-blocking as the primary safeguard and do a quick test capture before recording.
 
 ## Sections `sections`
 
