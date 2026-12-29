@@ -59,6 +59,10 @@ final class CaptureToastHUD {
         panel.contentView = bg
     }
 
+    func setSharingType(_ type: NSWindow.SharingType) {
+        panel.sharingType = type
+    }
+
     func show(_ message: String, isError: Bool = false) {
         dismissTask?.cancel()
         label.stringValue = message

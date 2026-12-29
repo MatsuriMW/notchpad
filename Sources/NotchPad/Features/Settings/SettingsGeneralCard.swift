@@ -3,14 +3,16 @@ import SwiftUI
 import NotchPadCore
 #endif
 
-/// Settings card for panel size, UI language, launch at login, release updates, config editing, and presets.
+/// Settings card for panel size, UI language, recording shield, launch at login, release updates, config editing, and presets.
 struct SettingsGeneralCard: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updates: UpdateState
+    @ObservedObject var cue: RecordingCueState
 
     init(model: AppModel) {
         self.model = model
         self.updates = model.updates
+        self.cue = model.recordingCue
     }
 
     var body: some View {
@@ -63,6 +65,10 @@ struct SettingsGeneralCard: View {
 
                 Divider().overlay(Theme.hairline)
 
+                recordingShieldRow
+
+                Divider().overlay(Theme.hairline)
+
                 updateRow
 
                 Divider().overlay(Theme.hairline)
@@ -86,6 +92,36 @@ struct SettingsGeneralCard: View {
                     Spacer()
                 }
             }
+        }
+    }
+
+    private var recordingShieldRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Text(L.s("演示 / 录制免打扰锁", "Presentation / Recording Shield"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.text.opacity(0.9))
+                Spacer()
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { cue.shieldEnabled },
+                        set: { cue.setShield($0) }
+                    )
+                )
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+            }
+            Text(L.s(
+                "开启后禁用顶部悬停展开防穿帮，并尝试将窗口设为采集隐身（sharingType = .none）。注意：macOS 14+ ScreenCaptureKit 在部分全屏采集模式下可能忽略此属性，请以禁用悬停作为硬保险，录屏前建议试录 3 秒确认。",
+                "Disables top-edge hover expansion and requests sharingType = .none. Note: macOS 14+ ScreenCaptureKit may ignore sharingType in some full-screen captures; treat hover-blocking as the hard safeguard and run a 3s test recording."
+            ))
+            .font(.system(size: 9.5))
+            .foregroundStyle(Theme.faint)
+            Text("URL Scheme: notchpad://shield?enabled=toggle")
+                .font(.system(size: 9.5, design: .monospaced))
+                .foregroundStyle(Theme.dim.opacity(0.85))
         }
     }
 

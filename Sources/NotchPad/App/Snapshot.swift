@@ -216,6 +216,29 @@ enum Snapshot {
 
             model.showingSettings = false
             model.tabIndex = 0
+            model.recordingCue.setShield(true)
+            model.recordingCue.start(
+                RecordingCueItem(
+                    id: "demo-cue",
+                    title: L.s("演示快捷键与提词模式联动", "Demo hotkey and focus cue workflow"),
+                    bullets: [
+                        L.s("开场 15 秒展示悬停展开与收起", "Open with 15s hover expand/collapse demo"),
+                        L.s("展示免打扰锁防穿帮效果", "Show recording shield preventing accidental popups"),
+                        L.s("结尾汇总快捷键与自动化入口", "Wrap up with shortcuts and URL scheme triggers"),
+                    ],
+                    sourceFilePath: "/demo/PipelineTags.md",
+                    lineIndex: 1,
+                    expectedRawLine: "- Demo"
+                ),
+                spec: TabSpec(type: .pipeline, title: "Ideas", pipelineMode: .tags)
+            )
+            model.recordingCue.stepNext()
+            try? await Task.sleep(for: .milliseconds(250))
+            await capture(model: model, geometry: g, canvas: canvas, transparent: transparent,
+                          to: dir.appendingPathComponent("\(lang)-cue-strip.png"))
+            model.recordingCue.stop()
+            model.recordingCue.setShield(false)
+
             model.pendingMissingFile = MissingFilePrompt(
                 targetPath: "~/Documents/DemoVault/Specs/new-note.md",
                 displayLabel: "Specs/new-note.md",
