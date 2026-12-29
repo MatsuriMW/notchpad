@@ -41,8 +41,10 @@ final class OutlineTreeBuilderTests: XCTestCase {
         XCTAssertEqual(roots[1].descendantCount, 0)
 
         XCTAssertEqual(roots[2].id, "2")
+        XCTAssertEqual(roots[2].orderedMarker, "1.")
         XCTAssertEqual(roots[2].text, "Numbered C")
         XCTAssertEqual(roots[2].descendantCount, 1)
+        XCTAssertNil(roots[2].children[0].orderedMarker)
         XCTAssertEqual(roots[2].children[0].text, "Nested under C (2 spaces)")
     }
 

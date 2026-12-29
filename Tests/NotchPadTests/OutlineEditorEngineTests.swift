@@ -108,7 +108,7 @@ final class OutlineEditorEngineTests: XCTestCase {
             "\t- 子项一",
             "\t- 已有横线子项",
             "- TOREVIEW [#A] 检查 [[PR]]补充说明",
-            "    - 四空格缩进子项",
+            "\t- 四空格缩进子项",
         ])
 
         let plain = OutlineMarkdownFormatter.normalizeSingleLineSubmission("买牛奶\n\u{200B}  低脂\n- 取快递")
@@ -326,5 +326,23 @@ final class OutlineEditorEngineTests: XCTestCase {
             "\t- "
         )
         XCTAssertEqual(bs2?.newSelection, NSRange(location: 3, length: 0))
+    }
+
+    func testOrderedListReturnContinuesNumberingAndTabIndents() {
+        let line = "\t1. First step"
+        let ret = OutlineEditorEngine.outlineReturnEdit(in: line, selection: NSRange(location: (line as NSString).length, length: 0))
+        XCTAssertEqual(ret?.replacement, "\n\t2. ")
+
+        let cnLine = "\t3、第三步"
+        let cnRet = OutlineEditorEngine.outlineReturnEdit(in: cnLine, selection: NSRange(location: (cnLine as NSString).length, length: 0))
+        XCTAssertEqual(cnRet?.replacement, "\n\t4、")
+
+        let emptyOrdered = "\t\t2. "
+        let out = OutlineEditorEngine.outlineReturnEdit(in: emptyOrdered, selection: NSRange(location: (emptyOrdered as NSString).length, length: 0))
+        XCTAssertEqual((emptyOrdered as NSString).replacingCharacters(in: out!.replaceRange, with: out!.replacement), "\t2. ")
+
+        let tabEdit = OutlineEditorEngine.indentLinesEdit(in: line, selection: NSRange(location: (line as NSString).length, length: 0), outdent: false)
+        XCTAssertEqual((line as NSString).replacingCharacters(in: tabEdit!.replaceRange, with: tabEdit!.replacement), "\t\t1. First step")
+        XCTAssertTrue(OutlineEditorEngine.isUnorderedBulletLine(in: line, at: 3))
     }
 }

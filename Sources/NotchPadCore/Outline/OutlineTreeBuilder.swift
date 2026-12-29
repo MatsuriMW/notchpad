@@ -6,6 +6,7 @@ public struct OutlineBlockNode: Identifiable, Equatable, Sendable {
     public let lineOffset: Int
     public let depth: Int
     public let text: String
+    public let orderedMarker: String?
     public let children: [OutlineBlockNode]
     public let descendantCount: Int
 
@@ -18,12 +19,14 @@ public struct OutlineBlockNode: Identifiable, Equatable, Sendable {
         lineOffset: Int,
         depth: Int,
         text: String,
+        orderedMarker: String? = nil,
         children: [OutlineBlockNode] = []
     ) {
         self.id = id
         self.lineOffset = lineOffset
         self.depth = depth
         self.text = text
+        self.orderedMarker = orderedMarker
         self.children = children
         self.descendantCount = children.reduce(0) { $0 + 1 + $1.descendantCount }
     }
@@ -38,6 +41,7 @@ public enum OutlineTreeBuilder {
         struct FlatEntry {
             let lineOffset: Int
             let indent: Int
+            let orderedMarker: String?
             let text: String
         }
 
@@ -47,11 +51,16 @@ public enum OutlineTreeBuilder {
         for (offset, raw) in rawChildLines.enumerated() {
             let trimmed = raw.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { continue }
-            let withoutBullet = stripBullet(from: trimmed)
-            let cleaned = MarkdownLinePrimitives.cleanEditableTitle(withoutBullet)
+            let stripped = stripBulletAndMarker(from: trimmed)
+            let cleaned = MarkdownLinePrimitives.cleanEditableTitle(stripped.text)
             guard !cleaned.isEmpty else { continue }
-            let indent = MarkdownLinePrimitives.visualIndent(of: raw)
-            entries.append(FlatEntry(lineOffset: offset, indent: indent, text: cleaned))
+            let indent = OutlinePasteNormalizer.visualIndent(of: raw)
+            entries.append(FlatEntry(
+                lineOffset: offset,
+                indent: indent,
+                orderedMarker: stripped.orderedMarker,
+                text: cleaned
+            ))
         }
 
         guard !entries.isEmpty else { return [] }
@@ -60,13 +69,15 @@ public enum OutlineTreeBuilder {
             let lineOffset: Int
             let indent: Int
             let depth: Int
+            let orderedMarker: String?
             let text: String
             var children: [MutableNode] = []
 
-            init(lineOffset: Int, indent: Int, depth: Int, text: String) {
+            init(lineOffset: Int, indent: Int, depth: Int, orderedMarker: String?, text: String) {
                 self.lineOffset = lineOffset
                 self.indent = indent
                 self.depth = depth
+                self.orderedMarker = orderedMarker
                 self.text = text
             }
         }
@@ -83,6 +94,7 @@ public enum OutlineTreeBuilder {
                 lineOffset: entry.lineOffset,
                 indent: entry.indent,
                 depth: depth,
+                orderedMarker: entry.orderedMarker,
                 text: entry.text
             )
             if let parent = stack.last {
@@ -101,6 +113,7 @@ public enum OutlineTreeBuilder {
                     lineOffset: item.lineOffset,
                     depth: item.depth,
                     text: item.text,
+                    orderedMarker: item.orderedMarker,
                     children: freeze(item.children, prefix: id)
                 )
             }
@@ -109,13 +122,19 @@ public enum OutlineTreeBuilder {
         return freeze(roots, prefix: "")
     }
 
-    private static func stripBullet(from trimmedLine: String) -> String {
+    private static func stripBulletAndMarker(from trimmedLine: String) -> (text: String, orderedMarker: String?) {
+        if let m = OutlinePasteNormalizer.matchLeadingMarker(in: trimmedLine) {
+            let marker = m.isOrdered ? m.ordinal.map { "\($0)." } : nil
+            return (String(trimmedLine.dropFirst(m.consumedLength)), marker)
+        }
         let ns = trimmedLine as NSString
         guard let match = bulletRegex.firstMatch(in: trimmedLine, range: NSRange(location: 0, length: ns.length)),
               let range = Range(match.range, in: trimmedLine)
         else {
-            return trimmedLine
+            return (trimmedLine, nil)
         }
-        return String(trimmedLine[range.upperBound...])
+        let raw = String(trimmedLine[range]).trimmingCharacters(in: .whitespaces)
+        let ordered: String? = raw.first?.isNumber == true ? raw : nil
+        return (String(trimmedLine[range.upperBound...]), ordered)
     }
 }

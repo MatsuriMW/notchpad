@@ -212,6 +212,135 @@ final class OutlineNSTextView: NSTextView {
         super.insertText(string, replacementRange: replacementRange)
     }
 
+    override func paste(_ sender: Any?) {
+        let supportsOutlinePaste = mode == .outline || allowShiftReturnNewline
+        guard supportsOutlinePaste, !hasMarkedText() else {
+            super.paste(sender)
+            return
+        }
+
+        let pb = NSPasteboard.general
+        let plain = pb.string(forType: .string)
+        let html = pb.string(forType: .html)
+        let rtfData = pb.data(forType: .rtf)
+        let ctx = OutlinePasteNormalizer.caretContext(in: string, selection: selectedRange())
+
+        let normalized: String? = {
+            if let plain, OutlinePasteNormalizer.hasExplicitMultiLevelIndent(plain),
+               let result = OutlinePasteNormalizer.normalizePlainTextList(
+                   plain,
+                   baseIndent: ctx.baseIndent,
+                   stripFirstLinePrefix: ctx.stripFirstLinePrefix
+               ) {
+                return result
+            }
+            if let html,
+               let result = OutlinePasteNormalizer.normalizeHTMLList(
+                   html,
+                   baseIndent: ctx.baseIndent,
+                   stripFirstLinePrefix: ctx.stripFirstLinePrefix
+               ) {
+                return result
+            }
+            if let rtfData,
+               let paragraphs = Self.extractRTFListParagraphs(from: rtfData),
+               let result = OutlinePasteNormalizer.normalizeRichParagraphs(
+                   paragraphs,
+                   baseIndent: ctx.baseIndent,
+                   stripFirstLinePrefix: ctx.stripFirstLinePrefix
+               ) {
+                return result
+            }
+            if let plain,
+               let result = OutlinePasteNormalizer.normalizePlainTextList(
+                   plain,
+                   baseIndent: ctx.baseIndent,
+                   stripFirstLinePrefix: ctx.stripFirstLinePrefix
+               ) {
+                return result
+            }
+            return nil
+        }()
+
+        guard let normalized else {
+            super.paste(sender)
+            return
+        }
+
+        let end = ctx.replaceRange.location + (normalized as NSString).length
+        applyEdit(TextSelectionEdit(
+            replaceRange: ctx.replaceRange,
+            replacement: normalized,
+            newSelection: NSRange(location: end, length: 0)
+        ))
+    }
+
+    private static func extractRTFListParagraphs(from data: Data) -> [PasteRichParagraph]? {
+        guard let attr = try? NSAttributedString(
+            data: data,
+            options: [.documentType: NSAttributedString.DocumentType.rtf],
+            documentAttributes: nil
+        ) else { return nil }
+        let full = attr.string as NSString
+        guard full.length > 0 else { return nil }
+
+        var rawEntries: [(indent: Int, listDepth: Int?, ordered: Bool, ordinal: Int?, text: String)] = []
+        var location = 0
+        var hasListObject = false
+
+        while location < full.length {
+            let paraRange = full.paragraphRange(for: NSRange(location: location, length: 0))
+            location = paraRange.location + paraRange.length
+            let rawText = full.substring(with: paraRange)
+                .trimmingCharacters(in: CharacterSet.newlines)
+            guard !rawText.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            let style = attr.attribute(.paragraphStyle, at: paraRange.location, effectiveRange: nil) as? NSParagraphStyle
+            let lists = style?.textLists ?? []
+            if !lists.isEmpty {
+                hasListObject = true
+                let list = lists.last!
+                let fmt = list.markerFormat
+                let isOrdered = fmt != .disc && fmt != .circle && fmt != .square && fmt != .hyphen && fmt != .box && fmt != .check && fmt != .diamond
+                let trimmed = rawText.trimmingCharacters(in: .whitespaces)
+                let cleaned: String
+                if let m = OutlinePasteNormalizer.matchLeadingMarker(in: trimmed) {
+                    cleaned = String(trimmed.dropFirst(m.consumedLength))
+                } else {
+                    cleaned = trimmed
+                }
+                rawEntries.append((
+                    indent: Int((style?.headIndent ?? 0).rounded()),
+                    listDepth: max(0, lists.count - 1),
+                    ordered: isOrdered,
+                    ordinal: nil,
+                    text: cleaned
+                ))
+            } else {
+                let indent = Int((style?.headIndent ?? 0).rounded())
+                let trimmed = rawText.trimmingCharacters(in: .whitespaces)
+                if let m = OutlinePasteNormalizer.matchLeadingMarker(in: trimmed) {
+                    rawEntries.append((
+                        indent: indent,
+                        listDepth: nil,
+                        ordered: m.isOrdered,
+                        ordinal: m.ordinal,
+                        text: String(trimmed.dropFirst(m.consumedLength))
+                    ))
+                } else {
+                    rawEntries.append((indent: indent, listDepth: nil, ordered: false, ordinal: nil, text: trimmed))
+                }
+            }
+        }
+
+        guard hasListObject || Set(rawEntries.map(\.indent)).count >= 2 else { return nil }
+        let depths = hasListObject && rawEntries.allSatisfy({ $0.listDepth != nil })
+            ? rawEntries.compactMap(\.listDepth)
+            : OutlinePasteNormalizer.computeDepths(indents: rawEntries.map(\.indent))
+        return zip(rawEntries, depths).map { entry, depth in
+            PasteRichParagraph(depth: depth, ordered: entry.ordered, ordinal: entry.ordinal, text: entry.text)
+        }
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         let baseMenu = super.menu(for: event) ?? NSMenu()
         guard showSubmitContextMenu else { return baseMenu }

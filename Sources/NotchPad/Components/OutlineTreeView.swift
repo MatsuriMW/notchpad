@@ -132,6 +132,14 @@ private struct OutlineBlockRow: View {
                         .frame(width: 10, height: 14)
                         .padding(.top, 1)
 
+                    if let orderedMarker = node.orderedMarker {
+                        Text(orderedMarker)
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.faint)
+                            .padding(.top, 0.5)
+                    }
+
                     RichEntityText(
                         text: node.text,
                         fontSize: 11.5,
@@ -158,11 +166,20 @@ private struct OutlineBlockRow: View {
                 : L.s("展开 \(node.descendantCount) 行子块", "Expand \(node.descendantCount) sub-block(s)"))
         } else {
             HStack(alignment: .top, spacing: 5) {
-                Circle()
-                    .fill(Theme.faint.opacity(0.65))
-                    .frame(width: 3.5, height: 3.5)
-                    .frame(width: 10, height: 14)
-                    .padding(.top, 1)
+                if let orderedMarker = node.orderedMarker {
+                    Text(orderedMarker)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.faint)
+                        .frame(minWidth: 14, alignment: .trailing)
+                        .padding(.top, 0.5)
+                } else {
+                    Circle()
+                        .fill(Theme.faint.opacity(0.65))
+                        .frame(width: 3.5, height: 3.5)
+                        .frame(width: 10, height: 14)
+                        .padding(.top, 1)
+                }
 
                 RichEntityText(
                     text: node.text,
