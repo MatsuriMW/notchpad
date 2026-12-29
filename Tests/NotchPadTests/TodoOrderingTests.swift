@@ -192,4 +192,21 @@ final class TodoOrderingTests: XCTestCase {
         let sorted = [pausedNewer, reviewMid, doingOlder, pinnedPaused].sorted(by: TodoOrdering.isBefore)
         XCTAssertEqual(sorted.map(\.stableID), ["pinnedPaused", "doing", "review", "paused"])
     }
+
+    func testWikiLinkGroupingPreservesDoingStatusRankInsideGroups() {
+        struct Entry {
+            let id: String
+            let raw: String
+            let key: TodoSortKey
+        }
+        let day = Date(timeIntervalSince1970: 1_798_000_000)
+        let entries = [
+            Entry(id: "paused", raw: "[[刘海记]] 暂停任务", key: TodoSortKey(isPinned: false, statusRank: 2, day: day, timestamp: day.addingTimeInterval(3600), stableID: "paused")),
+            Entry(id: "review", raw: "[[刘海记]] 待审任务", key: TodoSortKey(isPinned: false, statusRank: 1, day: day, timestamp: day.addingTimeInterval(1800), stableID: "review")),
+            Entry(id: "doing", raw: "[[刘海记]] 进行中任务", key: TodoSortKey(isPinned: false, statusRank: 0, day: day, timestamp: day, stableID: "doing")),
+        ]
+        let groups = TodoWikiLinkGrouping.group(entries, rawTitle: \.raw, sortKey: \.key)
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups[0].items.map(\.id), ["doing", "review", "paused"])
+    }
 }

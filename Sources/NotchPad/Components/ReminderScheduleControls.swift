@@ -14,41 +14,39 @@ struct ReminderDueBadge: View {
         let color: Color = info.isOverdue ? Theme.pink : (info.isSoon ? Theme.amber : Theme.dim)
         let bg: Color = info.isOverdue ? Theme.pink.opacity(0.14) : (info.isSoon ? Theme.amber.opacity(0.14) : Theme.field)
 
-        let labelView = HStack(spacing: 3) {
-            Image(systemName: info.isOverdue ? "bell.badge.fill" : "bell.fill")
-                .font(.system(size: 8.5, weight: .semibold))
-            Text(info.text)
-                .monospacedDigit()
-                .lineLimit(1)
-        }
-        .font(.system(size: 9.5, weight: (info.isOverdue || info.isSoon) ? .semibold : .medium))
-        .foregroundStyle(color)
-        .padding(.horizontal, 5.5)
-        .padding(.vertical, 1.5)
-        .background(Capsule().fill(bg))
-
-        ZStack {
-            labelView
-                .allowsHitTesting(false)
-            Menu {
-                ForEach(ReminderPreset.availablePresets(), id: \.self) { preset in
-                    Button(preset.label(zh: L.zh)) {
+        DropdownMenuTrigger(
+            entries: {
+                var items: [DropdownMenuEntry] = ReminderPreset.availablePresets().map { preset in
+                    .action(title: preset.label(zh: L.zh)) {
                         onSetDueDate(preset.resolveDate())
                     }
                 }
-                Divider()
-                Button(L.s("清除提醒时间", "Clear reminder time"), role: .destructive) {
+                items.append(.separator)
+                items.append(.action(title: L.s("清除提醒时间", "Clear reminder time"), destructive: true) {
                     onSetDueDate(nil)
-                }
-            } label: {
-                Color.white.opacity(0.001)
+                })
+                return items
+            },
+            helpText: L.s("点击调整或清除提醒时间", "Click to reschedule or clear reminder time")
+        ) { isHovered in
+            HStack(spacing: 3) {
+                Image(systemName: info.isOverdue ? "bell.badge.fill" : "bell.fill")
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text(info.text)
+                    .monospacedDigit()
+                    .lineLimit(1)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
+            .font(.system(size: 9.5, weight: (info.isOverdue || info.isSoon) ? .semibold : .medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 5.5)
+            .padding(.vertical, 1.5)
+            .background(
+                Capsule()
+                    .fill(bg)
+                    .overlay(Capsule().strokeBorder(isHovered ? color.opacity(0.35) : .clear, lineWidth: 0.7))
+            )
+            .fixedSize()
         }
-        .fixedSize()
-        .contentShape(Capsule())
-        .help(L.s("点击调整或清除提醒时间", "Click to reschedule or clear reminder time"))
     }
 }
 

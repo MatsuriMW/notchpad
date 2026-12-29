@@ -290,28 +290,27 @@ struct QuickCaptureBar: View {
     private func targetDayToggle(_ binding: Binding<CaptureTargetDay>) -> some View {
         let isTomorrow = binding.wrappedValue == .tomorrow
         return HStack(spacing: 2) {
-            dayChip(title: L.s("今天", "Today"), selected: !isTomorrow, activeColor: model.diarySource.accentColor) {
-                binding.wrappedValue = .today
-            }
-            dayChip(title: L.s("明天", "Tomorrow"), selected: isTomorrow, activeColor: Theme.amber) {
-                binding.wrappedValue = .tomorrow
-            }
+            SelectablePill(
+                title: L.s("今天", "Today"),
+                selected: !isTomorrow,
+                accent: model.diarySource.accentColor,
+                unselectedFill: .clear,
+                fontSize: 9.5,
+                horizontalPadding: 6.5,
+                verticalPadding: 1.5
+            ) { binding.wrappedValue = .today }
+            SelectablePill(
+                title: L.s("明天", "Tomorrow"),
+                selected: isTomorrow,
+                accent: Theme.amber,
+                unselectedFill: .clear,
+                fontSize: 9.5,
+                horizontalPadding: 6.5,
+                verticalPadding: 1.5
+            ) { binding.wrappedValue = .tomorrow }
         }
         .padding(1.5)
         .background(Capsule().fill(Color.black.opacity(0.32)))
-    }
-
-    private func dayChip(title: String, selected: Bool, activeColor: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 9.5, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.black : Theme.dim)
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 1.5)
-                .background(Capsule().fill(selected ? activeColor : .clear))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     private func activePriorityBadge(_ priority: TaskPriority) -> some View {

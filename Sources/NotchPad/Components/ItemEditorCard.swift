@@ -92,28 +92,31 @@ struct ItemEditorCard: View {
                 }
 
                 if source != .reminder, let onSendToReminders {
-                    ZStack {
+                    DropdownMenuTrigger(
+                        entries: {
+                            var items: [DropdownMenuEntry] = ReminderPreset.availablePresets().map { preset in
+                                .action(title: preset.label(zh: L.zh)) {
+                                    onSendToReminders(preset.resolveDate())
+                                }
+                            }
+                            items.append(.separator)
+                            items.append(.action(title: L.s("自定义时间…", "Custom time…")) {
+                                showingAlarmPopover = true
+                            })
+                            items.append(.action(title: L.s("仅发送到提醒事项（不设时间）", "Send without alarm")) {
+                                onSendToReminders(nil)
+                            })
+                            return items
+                        },
+                        helpText: L.s("发送到 Apple 提醒事项并设闹钟", "Send to Apple Reminders with alarm"),
+                        clipCapsule: false
+                    ) { isHovered in
                         Image(systemName: "bell")
                             .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(Theme.amber.opacity(0.88))
+                            .foregroundStyle(Theme.amber.opacity(isHovered ? 1.0 : 0.88))
                             .frame(width: 20, height: 18)
-                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.field))
-                            .allowsHitTesting(false)
-                        Menu {
-                            ReminderSendMenuItems(
-                                onSend: onSendToReminders,
-                                onCustomTime: { showingAlarmPopover = true }
-                            )
-                        } label: {
-                            Color.white.opacity(0.001)
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .frame(width: 20, height: 18)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isHovered ? Theme.amber.opacity(0.14) : Theme.field))
                     }
-                    .fixedSize()
-                    .contentShape(Rectangle())
-                    .help(L.s("发送到 Apple 提醒事项并设闹钟", "Send to Apple Reminders with alarm"))
                     .reminderSchedule(isPresented: $showingAlarmPopover, model: model, onSelect: onSendToReminders)
                 }
 

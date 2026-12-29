@@ -65,7 +65,7 @@ struct PipelineView: View {
             if model.ideasSortMode == .wikiLinkGroup {
                 return grouped.map(\.key.id)
             }
-            if isSinglePool { return [] }
+            if model.ideasSortMode == .latest || isSinglePool { return [] }
             var ids = stages.map { "rem:\(index):stage:\($0.listName)" }
             if showDone { ids.append("rem:\(index):done") }
             return ids
@@ -89,18 +89,18 @@ struct PipelineView: View {
             )
 
             HStack(spacing: 7) {
-                Text(query.isEmpty
-                     ? L.s("共 \(filteredOpen.count) 条", "\(filteredOpen.count) ideas")
-                     : L.s("命中 \(filteredOpen.count) / 共 \(allOpen.count)", "\(filteredOpen.count) / \(allOpen.count) matched"))
-                    .font(.system(size: 10.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(query.isEmpty ? Theme.faint : Theme.dim)
+                ListSummaryLabel(
+                    text: query.isEmpty
+                        ? L.s("共 \(filteredOpen.count) 条", "\(filteredOpen.count) ideas")
+                        : L.s("命中 \(filteredOpen.count) / 共 \(allOpen.count)", "\(filteredOpen.count) / \(allOpen.count) matched"),
+                    color: query.isEmpty ? Theme.faint : Theme.dim
+                )
 
                 Spacer(minLength: 4)
 
                 SortModeMenu(
                     mode: $model.ideasSortMode,
-                    modes: [.smart, .wikiLinkGroup],
+                    modes: TodoSortMode.allCases,
                     smartTitle: isSinglePool
                         ? L.s("默认（最新时间）", "Default (Latest)")
                         : L.s("默认（按阶段）", "Default (By Stage)")
@@ -132,30 +132,38 @@ struct PipelineView: View {
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 2) {
-                                ForEach(grouped, id: \.key.id) { group in
-                                    let collapsed = query.isEmpty && fold.isCollapsed(group.key.id, in: .pipelineGroups)
-                                    let title = group.key.isUngrouped ? L.s("未分组", "Other") : group.key.title
-                                    let titleColor = group.key.isUngrouped ? Theme.dim : Theme.violet
-                                    let hasObsidian = model.diarySource.isObsidian
-                                    CollapsibleGroupHeader(
-                                        title: title,
-                                        countText: "\(group.items.count)",
-                                        titleColor: titleColor,
-                                        collapsed: collapsed,
-                                        helpText: (group.key.isUngrouped || !hasObsidian)
-                                            ? L.s("左键折叠", "Click to collapse")
-                                            : L.s("左键折叠 · 右键打开「\(group.key.title)」", "Click to collapse · Right-click to open “\(group.key.title)”"),
-                                        onRightClick: (group.key.isUngrouped || !hasObsidian) ? nil : {
-                                            model.openObsidianWikiLink(WikiLink(target: group.key.title, raw: "[[\(group.key.title)]]"))
-                                        },
-                                        onToggle: { fold.toggle(group.key.id, in: .pipelineGroups) }
-                                    )
-                                    if !collapsed {
-                                        ForEach(group.items) { item in
-                                            reminderIdeaRow(item, stageIndex: stages.firstIndex(where: { $0.listName == item.list }) ?? 0, accent: accent)
-                                                .padding(.leading, 8)
-                                        }
-                                    }
+                                WikiLinkGroupedSectionList(
+                                    groups: grouped,
+                                    fold: fold,
+                                    domain: .pipelineGroups,
+                                    isSearching: !query.isEmpty,
+                                    allowOpenWikiLink: model.diarySource.isObsidian,
+                                    onOpenWikiLink: model.diarySource.isObsidian ? { link in
+                                        model.openObsidianWikiLink(link)
+                                    } : nil
+                                ) { item in
+                                    reminderIdeaRow(item, stageIndex: stages.firstIndex(where: { $0.listName == item.list }) ?? 0, accent: accent)
+                                }
+                            }
+                        }
+                        .scrollIndicators(.never)
+                    }
+                } else if model.ideasSortMode == .latest {
+                    let latestItems = filteredOpen.sorted { lhs, rhs in
+                        if lhs.created != rhs.created { return lhs.created > rhs.created }
+                        return lhs.id < rhs.id
+                    }
+                    if latestItems.isEmpty {
+                        if !query.isEmpty {
+                            SearchEmptyState(model: model, search: search, accent: accent)
+                        } else {
+                            EmptyLine(text: L.s("暂无灵感", "No ideas yet"))
+                        }
+                    } else {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 2) {
+                                ForEach(latestItems) { item in
+                                    reminderIdeaRow(item, stageIndex: stages.firstIndex(where: { $0.listName == item.list }) ?? 0, accent: accent)
                                 }
                             }
                         }

@@ -121,7 +121,7 @@ enum UnifiedTodoItem: Identifiable, Equatable {
         }
     }
 
-    func sortKey(isPinned: Bool, pinnedAt: Date?, boundary: DayBoundary, calendar: Calendar = .current) -> TodoSortKey {
+    func sortKey(isPinned: Bool, pinnedAt: Date?, statusRank: Int = 0, boundary: DayBoundary, calendar: Calendar = .current) -> TodoSortKey {
         switch self {
         case .obsidian(let t):
             let logicalDay = calendar.startOfDay(for: t.day)
@@ -130,6 +130,7 @@ enum UnifiedTodoItem: Identifiable, Equatable {
                 isPinned: isPinned,
                 pinnedAt: pinnedAt,
                 priority: t.priority,
+                statusRank: statusRank,
                 day: logicalDay,
                 timestamp: ts,
                 obsidianFilePath: t.filePath,
@@ -142,6 +143,7 @@ enum UnifiedTodoItem: Identifiable, Equatable {
                 isPinned: isPinned,
                 pinnedAt: pinnedAt,
                 priority: r.priority,
+                statusRank: statusRank,
                 day: logicalDay,
                 timestamp: r.created,
                 obsidianFilePath: nil,

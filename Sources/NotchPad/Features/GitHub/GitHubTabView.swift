@@ -148,15 +148,15 @@ struct GitHubTabView: View {
                         .fixedSize()
                 }
 
-                Button { github.refresh(spec: spec, force: true) } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(github.loading ? accent : Theme.dim)
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
+                ToolbarIconButton(
+                    systemName: "arrow.clockwise",
+                    color: github.loading ? accent : Theme.dim,
+                    size: 10.5,
+                    frameSize: 20,
+                    helpText: L.s("立即刷新 GitHub", "Refresh GitHub now")
+                ) {
+                    github.refresh(spec: spec, force: true)
                 }
-                .buttonStyle(.plain)
-                .help(L.s("立即刷新 GitHub", "Refresh GitHub now"))
             }
             .padding(.horizontal, 4)
 
@@ -319,41 +319,29 @@ struct GitHubTabView: View {
     }
 
     private func pill(title: String, count: Int, on: Bool, accent: Color, showDot: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if showDot {
-                    Circle().fill(Theme.amber).frame(width: 5, height: 5)
-                }
-                Text(title)
-                    .lineLimit(1)
-                Text("\(count)")
-                    .monospacedDigit()
-                    .foregroundStyle(on ? Color.black.opacity(0.75) : (showDot ? Theme.amber : Theme.dim.opacity(0.75)))
-            }
-            .font(.system(size: 11, weight: on ? .semibold : .regular))
-            .foregroundStyle(on ? Color.black : Theme.dim)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(on ? accent : Theme.field))
-            .fixedSize()
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
+        SelectablePill(
+            title: title,
+            selected: on,
+            accent: accent,
+            leadingDotColor: showDot ? Theme.amber : nil,
+            count: count,
+            countHighlightColor: showDot ? Theme.amber : nil,
+            fontSize: 11,
+            horizontalPadding: 8,
+            verticalPadding: 3,
+            action: action
+        )
     }
 
     private func toggleChip(title: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 10.5, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? Color.black : Theme.dim)
-                .lineLimit(1)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(on ? Theme.dim : Theme.field))
-                .fixedSize()
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
+        SelectablePill(
+            title: title,
+            selected: on,
+            accent: Theme.dim,
+            horizontalPadding: 7,
+            verticalPadding: 3,
+            action: action
+        )
     }
 
     @ViewBuilder

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Static architecture linter for NotchPad (17 rules).
+"""Static architecture linter for NotchPad (18 rules).
 
 Enforces layer boundaries, dual build-mode compatibility, safe subprocess/EventKit
 ownership (including Tests/), theme color toning, visibleTabs & diarySource discipline,
-no-swiftui-popover boundary, reasoned suppressions, keycap font discipline, file size
-limits, and release hygiene.
+no-swiftui-popover and no-tiny-menu-overlay boundaries, reasoned suppressions, keycap
+font discipline, file size limits, and release hygiene.
 """
 
 from __future__ import annotations
@@ -451,6 +451,21 @@ def check_app_file(root: Path, path: Path, code: str, raw: str, comments: list[L
                 violations.append(Violation(
                     "no-swiftui-popover", rel, ln,
                     "keep hints in a non-interactive overlay and route alarms through reminderSchedule",
+                ))
+
+        # 10c. no-tiny-menu-overlay (use DropdownMenuTrigger instead of transparent Menu labels)
+        tiny_menu_re = re.compile(
+            r'""".*?"""|"(?:\\.|[^"\\])*"|\}\s*,?\s*(label:\s*\{\s*Color\.(?:clear|white\.opacity\(\s*0\.0+\d*\s*\))\s*\})',
+            re.DOTALL,
+        )
+        for m in tiny_menu_re.finditer(code):
+            if not m.group(1):
+                continue
+            ln = line_number_at(code, m.start(1))
+            if "no-tiny-menu-overlay" not in allowed.get(ln, set()):
+                violations.append(Violation(
+                    "no-tiny-menu-overlay", rel, ln,
+                    "use DropdownMenuTrigger instead of transparent Color Menu label overlays",
                 ))
 
     # 11. focus-ownership (centralize NSApp.activate / frontmostApplication in FocusCoordinator)
