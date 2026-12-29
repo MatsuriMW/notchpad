@@ -227,7 +227,7 @@ final class AppModel: ObservableObject {
         let savedSort = demo ? nil : UserDefaults.standard.string(forKey: "todoSortMode")
         todoSortMode = savedSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
         let savedDoingSort = demo ? nil : UserDefaults.standard.string(forKey: "doingSortMode")
-        doingSortMode = savedDoingSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
+        doingSortMode = savedDoingSort.flatMap(TodoSortMode.init(rawValue:)) ?? savedSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
         let savedIdeasSort = demo ? nil : UserDefaults.standard.string(forKey: "ideasSortMode")
         ideasSortMode = savedIdeasSort.flatMap(TodoSortMode.init(rawValue:)) ?? .smart
 

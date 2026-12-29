@@ -82,8 +82,16 @@ class LintArchTests(unittest.TestCase):
             )
             write_file(
                 root,
+                base + "Features/Todo/BadBlackAndPrimary.swift",
+                "Menu {\n    Button(\"A\") { if true { } }\n} label: {\n    Color.black.opacity(0.001)\n}\n"
+                "Menu(content: {\n    Button(\"B\") {}\n}, label: { Color.primary.opacity(0.01) })\n",
+            )
+            write_file(
+                root,
                 base + "Components/GoodMenu.swift",
                 "Menu { Button(\"A\") {} } label: { Text(\"Open\") }\n"
+                "Button { } label: { Color.clear }\n"
+                "Toggle(isOn: $on) { } label: { Color.white.opacity(0.001) }\n"
                 "DropdownMenuTrigger(entries: { [] }) { _ in Text(\"Sort\") }\n",
             )
             write_file(
@@ -101,6 +109,8 @@ class LintArchTests(unittest.TestCase):
             self.assertCountEqual(hits, [
                 (base + "Components/BadMenu.swift", 3),
                 (base + "Features/Todo/BadClear.swift", 1),
+                (base + "Features/Todo/BadBlackAndPrimary.swift", 3),
+                (base + "Features/Todo/BadBlackAndPrimary.swift", 8),
                 (base + "Components/BareAllowMenu.swift", 4),
             ])
             bare_reason = [(v.path, v.rule) for v in violations if v.rule == "reasoned-lint-allow"]
