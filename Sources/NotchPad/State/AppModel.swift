@@ -149,7 +149,7 @@ final class AppModel: ObservableObject {
     }
 
     var hasActiveInlineEdit: Bool {
-        interaction.hasActiveInlineEdit || reminders.editingItemID != nil || obsidian.editingTaskID != nil || pipelineFiles.editingItemID != nil
+        interaction.hasActiveInlineEdit || reminders.editingItemID != nil || obsidian.editingTaskID != nil || pipelineFiles.editingItemID != nil || pipelineFiles.editingChild != nil
     }
 
     var isInteractionActive: Bool {

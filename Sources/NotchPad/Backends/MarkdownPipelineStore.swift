@@ -224,6 +224,31 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             ).flatMap { writeAndReparse($0, url: url, config: config) }
         }
 
+        func mutateChildLine(
+            filePath: String,
+            lineIndex: Int,
+            expectedRawLine: String,
+            mutation: OutlineBulletMutation,
+            config: MarkdownPipelineConfig
+        ) -> Result<MarkdownPipelineDocument, ObsidianWriteError> {
+            let url = URL(fileURLWithPath: filePath)
+            let text: String
+            do {
+                text = try String(contentsOf: url, encoding: .utf8)
+            } catch {
+                return .failure(.fileUnreadable(error.localizedDescription))
+            }
+            return OutlineBulletCodec.apply(
+                mutation,
+                in: text,
+                lineIndex: lineIndex,
+                expectedRawLine: expectedRawLine
+            ).flatMap { res in
+                writeAndReparse(res.updatedText, url: url, config: config)
+                    .mapError { .writeFailed($0.localizedMessage) }
+            }
+        }
+
         private func readOrPrepare(url: URL) -> Result<String, MarkdownPipelineError> {
             let fm = FileManager.default
             if fm.fileExists(atPath: url.path) {
@@ -285,5 +310,9 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
 
     func delete(item: MarkdownPipelineItem, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
         await fileActor.delete(item: item, config: config)
+    }
+
+    func mutateChildLine(filePath: String, lineIndex: Int, expectedRawLine: String, mutation: OutlineBulletMutation, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, ObsidianWriteError> {
+        await fileActor.mutateChildLine(filePath: filePath, lineIndex: lineIndex, expectedRawLine: expectedRawLine, mutation: mutation, config: config)
     }
 }

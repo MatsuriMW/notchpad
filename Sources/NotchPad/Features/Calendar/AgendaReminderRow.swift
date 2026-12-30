@@ -47,12 +47,12 @@ struct AgendaReminderRow: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(L.s("完成", "Complete") + " " + item.title)
                 }
-                Button(action: toggleEditor) {
-                    Text(item.title).lineLimit(2).multilineTextAlignment(.leading)
-                        .font(.system(size: 12)).foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, minHeight: 29, alignment: .leading).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).padding(.horizontal, 7).help(item.title)
+                Text(item.title).lineLimit(2).multilineTextAlignment(.leading)
+                    .font(.system(size: 12)).foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, minHeight: 29, alignment: .leading)
+                    .padding(.horizontal, 7)
+                    .taskRowTap(canFold: false, onToggleFold: {}, onEdit: toggleEditor)
+                    .help(TaskRowTapHelp.label(canFold: false, isExpanded: false, canEdit: true))
                 if item.repeats { Image(systemName: "repeat").foregroundStyle(color).help(L.s("重复提醒", "Recurring reminder")) }
                 Text(item.list).lineLimit(1).foregroundStyle(color).padding(.horizontal, 5).padding(.vertical, 2)
                     .background(color.opacity(0.10), in: Capsule()).frame(maxWidth: 84, alignment: .trailing)

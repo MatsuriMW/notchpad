@@ -236,7 +236,10 @@ final class DemoDiaryBackend: DiaryTaskBackend {
     }
 
     func toggleDone(task: ObsidianTask, restoreKeyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
-        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else {
+            return mutateChildLine(task: task, mutation: .toggleDone(toDone: !task.isDone, restoreKeyword: restoreKeyword))
+                .map(\.updatedTask)
+        }
         tasks[i].isDone.toggle()
         tasks[i].keyword = tasks[i].isDone ? "DONE" : restoreKeyword.uppercased()
         return .success(tasks[i])
@@ -245,7 +248,9 @@ final class DemoDiaryBackend: DiaryTaskBackend {
     func setKeyword(task: ObsidianTask, keyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         let normalized = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard ObsidianLineScanner.isValidKeyword(normalized) else { return .failure(.writeFailed(L.s("无效的任务关键词", "Invalid task keyword"))) }
-        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else {
+            return mutateChildLine(task: task, mutation: .setKeyword(normalized)).map(\.updatedTask)
+        }
         let old = tasks[i]
         let updated = ObsidianTask(
             id: old.id, filePath: old.filePath, fileName: old.fileName,
@@ -263,7 +268,9 @@ final class DemoDiaryBackend: DiaryTaskBackend {
     }
 
     func setPriority(task: ObsidianTask, priority: TaskPriority?, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
-        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else {
+            return mutateChildLine(task: task, mutation: .setPriority(priority)).map(\.updatedTask)
+        }
         tasks[i].priority = priority
         return .success(tasks[i])
     }
@@ -271,19 +278,76 @@ final class DemoDiaryBackend: DiaryTaskBackend {
     func updateTitle(task: ObsidianTask, newTitle: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .failure(.writeFailed(L.s("标题不能为空", "Title cannot be empty"))) }
-        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else {
+            return mutateChildLine(task: task, mutation: .updateTitle(trimmed)).map(\.updatedTask)
+        }
         tasks[i].title = ObsidianTaskParser.cleanDisplayTitle(trimmed)
         tasks[i].rawTitle = ObsidianTaskParser.cleanEditableTitle(trimmed)
         return .success(tasks[i])
     }
 
     func delete(task: ObsidianTask, includeChildren: Bool, source: DiarySourceConfig) async -> Result<Void, ObsidianWriteError> {
-        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return .failure(.lineChanged) }
+        guard let i = tasks.firstIndex(where: { $0.id == task.id }) else {
+            return mutateChildLine(task: task, mutation: .delete(includeChildren: includeChildren)).map { _ in () }
+        }
         if tasks[i].childLineCount > 0 && !includeChildren {
             return .failure(.hasChildren(tasks[i].childLineCount))
         }
         tasks.remove(at: i)
         return .success(())
+    }
+
+    private func mutateChildLine(
+        task: ObsidianTask,
+        mutation: OutlineBulletMutation
+    ) -> Result<(updatedTask: ObsidianTask, deleted: Bool), ObsidianWriteError> {
+        guard let pIdx = tasks.firstIndex(where: { parent in
+            parent.filePath == task.filePath
+                && task.lineIndex > parent.lineIndex
+                && task.lineIndex <= parent.lineIndex + parent.childLines.count
+        }) else {
+            return .failure(.lineChanged)
+        }
+        let parent = tasks[pIdx]
+        let childOffset = task.lineIndex - parent.lineIndex - 1
+        let joined = parent.childLines.joined(separator: "\n")
+        switch OutlineBulletCodec.apply(mutation, in: joined, lineIndex: childOffset, expectedRawLine: task.rawLine) {
+        case .failure(let err):
+            return .failure(err)
+        case .success(let res):
+            let nextChildLines = MarkdownLinePrimitives.splitLines(res.updatedText).lines
+            tasks[pIdx] = ObsidianTask(
+                id: parent.id, filePath: parent.filePath, fileName: parent.fileName,
+                day: parent.day, dayKey: parent.dayKey, lineIndex: parent.lineIndex,
+                keyword: parent.keyword, isCheckbox: parent.isCheckbox, isDone: parent.isDone,
+                priority: parent.priority, title: parent.title, rawTitle: parent.rawTitle,
+                childLineCount: nextChildLines.count, childLines: nextChildLines,
+                timePrefix: parent.timePrefix, effectiveTimePrefix: parent.effectiveTimePrefix,
+                isAgentRecord: parent.isAgentRecord, timeRangeText: parent.timeRangeText,
+                origin: parent.origin, rawLine: parent.rawLine
+            )
+            if case .delete = mutation {
+                return .success((task, true))
+            }
+            guard let updatedLine = res.updatedLine,
+                  let bullet = OutlineBulletCodec.parseBulletLine(updatedLine)
+            else {
+                return .success((task, false))
+            }
+            let updated = ObsidianTask(
+                id: task.id, filePath: task.filePath, fileName: task.fileName,
+                day: task.day, dayKey: task.dayKey, lineIndex: task.lineIndex,
+                keyword: bullet.effectiveKeyword ?? "", isCheckbox: bullet.isCheckbox, isDone: bullet.isDone,
+                priority: bullet.priority,
+                title: bullet.cleanTitle.isEmpty ? bullet.rawTitle : bullet.cleanTitle,
+                rawTitle: bullet.rawTitle,
+                childLineCount: task.childLineCount, childLines: task.childLines,
+                timePrefix: task.timePrefix, effectiveTimePrefix: task.effectiveTimePrefix,
+                isAgentRecord: false, timeRangeText: task.timeRangeText,
+                origin: task.origin, rawLine: updatedLine
+            )
+            return .success((updated, false))
+        }
     }
 
     func open(task: ObsidianTask, source: DiarySourceConfig) {}

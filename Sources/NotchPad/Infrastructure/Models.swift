@@ -287,4 +287,5 @@ protocol MarkdownPipelineBackend: AnyObject {
     func move(item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError>
     func updateTitle(item: MarkdownPipelineItem, newTitle: String, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError>
     func delete(item: MarkdownPipelineItem, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, MarkdownPipelineError>
+    func mutateChildLine(filePath: String, lineIndex: Int, expectedRawLine: String, mutation: OutlineBulletMutation, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, ObsidianWriteError>
 }

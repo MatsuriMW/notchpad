@@ -13,6 +13,7 @@ final class DiaryTaskState: ObservableObject {
     @Published var writeNotice: String?
     @Published var editingTaskID: String?
     @Published var editDraft = ""
+    var editingTask: ObsidianTask?
     private let demo: Bool
     @Published var diaryDays: Int {
         didSet {

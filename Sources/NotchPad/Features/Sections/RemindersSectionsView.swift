@@ -171,6 +171,7 @@ struct RemindersSectionsList: View {
                                             model: model,
                                             reminders: reminders,
                                             fold: fold,
+                                            pins: model.pins,
                                             item: item,
                                             accent: colors[i],
                                             toggle: { reminders.toggle(item) },

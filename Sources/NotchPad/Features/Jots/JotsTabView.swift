@@ -189,8 +189,16 @@ struct JotRow: View {
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover ? Theme.hover : .clear))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
-        .help(jot.text)
-        .onTapGesture(perform: open)
+        .help(TaskRowTapHelp.label(canFold: isLong, isExpanded: isExpanded, canEdit: true))
+        .taskRowTap(
+            canFold: isLong,
+            onToggleFold: {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    fold.toggleLongText(expandKey)
+                }
+            },
+            onEdit: open
+        )
         .contextMenu {
             Button(L.s("在备忘录中打开", "Open in Notes"), action: open)
             EntityActionMenu.items(

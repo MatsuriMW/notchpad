@@ -553,10 +553,13 @@ final class ObsidianTaskParserTests: XCTestCase {
         let nestedSource = "- TODO 父任务\n\t- TODO 子任务\n\t\t- 孙行说明\n- TODO 保留项\n"
         let aiTarget = "- 🤖 自动记录\n"
         let parsed = ObsidianTaskParser.parse(text: nestedSource, filePath: "/v/2026_12_25.md", day: sampleDay, dayKey: "2026-12-25")
-        let subtask = parsed[1]
+        XCTAssertEqual(parsed.map(\.title), ["父任务", "保留项"])
+        let childNodes = OutlineTreeBuilder.buildTree(from: parsed[0].childLines)
+        XCTAssertEqual(childNodes.count, 1)
+        let subtask = childNodes[0]
         guard case .success(let moved) = ObsidianTaskParser.moveTaskBlock(
             from: nestedSource,
-            lineIndex: subtask.lineIndex,
+            lineIndex: parsed[0].lineIndex + 1 + subtask.lineOffset,
             expectedRawLine: subtask.rawLine,
             into: aiTarget
         ) else {

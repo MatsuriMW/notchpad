@@ -98,6 +98,19 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
         }
     }
 
+    func mutateChildLine(filePath: String, lineIndex: Int, expectedRawLine: String, mutation: OutlineBulletMutation, config: MarkdownPipelineConfig) async -> Result<MarkdownPipelineDocument, ObsidianWriteError> {
+        let current = docs[filePath] ?? seedDocument(for: config)
+        return OutlineBulletCodec.apply(
+            mutation,
+            in: current,
+            lineIndex: lineIndex,
+            expectedRawLine: expectedRawLine
+        ).map { res in
+            docs[filePath] = res.updatedText
+            return TagPipelineParser.parseDocument(text: res.updatedText, filePath: filePath, config: config)
+        }
+    }
+
     private func seedDocument(for config: MarkdownPipelineConfig) -> String {
         switch config.mode {
         case .headings:

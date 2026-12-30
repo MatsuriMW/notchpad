@@ -71,6 +71,7 @@ public enum ObsidianTaskParser {
         var inFrontmatter = false
         var inCodeFence = false
         var aiParentIndent: Int?
+        var taskParentIndent: Int?
         var lastManualTimePrefix: String?
 
         for (index, rawLine) in lines.enumerated() {
@@ -93,8 +94,11 @@ public enum ObsidianTaskParser {
             }
             if inCodeFence { continue }
 
-            // Blank line ends AI child block only if next non-blank isn't indented; ignore here
-            if trimmed.isEmpty { continue }
+            // Blank line ends contiguous task child block; AI child block keeps existing behavior.
+            if trimmed.isEmpty {
+                taskParentIndent = nil
+                continue
+            }
 
             let indent = MarkdownLinePrimitives.visualIndent(of: rawLine)
             if let aiIndent = aiParentIndent {
@@ -103,6 +107,14 @@ public enum ObsidianTaskParser {
                     continue
                 } else {
                     aiParentIndent = nil
+                }
+            }
+            if let tpIndent = taskParentIndent {
+                if indent > tpIndent {
+                    // Child task/sub-bullet stays nested strictly inside its parent task's `childLines`.
+                    continue
+                } else {
+                    taskParentIndent = nil
                 }
             }
 
@@ -140,6 +152,7 @@ public enum ObsidianTaskParser {
                 guard !cleanTitle.isEmpty else { continue }
                 let id = "\(filePath):\(index)"
                 let childLines = MarkdownLinePrimitives.extractChildLines(in: lines, parentIndex: index)
+                taskParentIndent = indent
                 results.append(ObsidianTask(
                     id: id,
                     filePath: filePath,
@@ -215,6 +228,9 @@ public enum ObsidianTaskParser {
             guard !cleanTitle.isEmpty else { continue }
             let id = "\(filePath):\(index)"
             let childLines = MarkdownLinePrimitives.extractChildLines(in: lines, parentIndex: index)
+            if !isAgentRecord {
+                taskParentIndent = indent
+            }
             let effectiveTime = rangeLatestTime ?? validTimePrefix ?? (isAgentRecord ? nil : lastManualTimePrefix)
             results.append(ObsidianTask(
                 id: id,
@@ -242,50 +258,47 @@ public enum ObsidianTaskParser {
         return results
     }
 
-    /// Safely toggle one task line between open and DONE, preserving line endings and refusing stale edits.
+    /// Safely toggle one task or bullet line between open and DONE, preserving line endings and refusing stale edits.
     public static func toggleLine(
         in text: String,
         lineIndex: Int,
         expectedRawLine: String,
         toDone: Bool,
-        restoreKeyword: String = "TODO"
+        restoreKeyword: String = "TODO",
+        keywords: ObsidianKeywordConfig = .default
     ) -> Result<(updatedText: String, updatedLine: String), ObsidianWriteError> {
-        var split = MarkdownLinePrimitives.splitLines(text)
-        guard let targetIndex = MarkdownLinePrimitives.locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
-            return .failure(.lineChanged)
+        OutlineBulletCodec.apply(
+            .toggleDone(toDone: toDone, restoreKeyword: restoreKeyword),
+            in: text,
+            lineIndex: lineIndex,
+            expectedRawLine: expectedRawLine,
+            keywords: keywords
+        ).flatMap { res in
+            guard let updatedLine = res.updatedLine else { return .failure(.lineChanged) }
+            return .success((updatedText: res.updatedText, updatedLine: updatedLine))
         }
-
-        let original = split.lines[targetIndex]
-        guard let updated = replaceTaskMarker(in: original, toDone: toDone, restoreKeyword: restoreKeyword) else {
-            return .failure(.lineChanged)
-        }
-        split.lines[targetIndex] = updated
-        return .success((updatedText: split.joined(), updatedLine: updated))
     }
 
-    /// Safely replace a task's keyword or checkbox marker with `keyword` (e.g. `DOING`, `TODO`, `DONE`).
+    /// Safely replace a task's keyword or checkbox marker (or promote a plain bullet) with `keyword`.
     public static func setKeyword(
         in text: String,
         lineIndex: Int,
         expectedRawLine: String,
-        to keyword: String
+        to keyword: String,
+        keywords: ObsidianKeywordConfig = .default
     ) -> Result<(updatedText: String, updatedLine: String, normalizedKeyword: String), ObsidianWriteError> {
-        let normalized = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard ObsidianLineScanner.isValidKeyword(normalized) else {
-            return .failure(.writeFailed("无效的任务关键词"))
+        OutlineBulletCodec.apply(
+            .setKeyword(keyword),
+            in: text,
+            lineIndex: lineIndex,
+            expectedRawLine: expectedRawLine,
+            keywords: keywords
+        ).flatMap { res in
+            guard let updatedLine = res.updatedLine, let normalizedKeyword = res.normalizedKeyword else {
+                return .failure(.lineChanged)
+            }
+            return .success((updatedText: res.updatedText, updatedLine: updatedLine, normalizedKeyword: normalizedKeyword))
         }
-
-        var split = MarkdownLinePrimitives.splitLines(text)
-        guard let targetIndex = MarkdownLinePrimitives.locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
-            return .failure(.lineChanged)
-        }
-
-        let original = split.lines[targetIndex]
-        guard let updated = replaceTaskMarkerWithKeyword(in: original, keyword: normalized) else {
-            return .failure(.lineChanged)
-        }
-        split.lines[targetIndex] = updated
-        return .success((updatedText: split.joined(), updatedLine: updated, normalizedKeyword: normalized))
     }
 
     /// Safely set, update, or clear a Logseq `[#A]` / `[#B]` / `[#C]` priority token right after the task marker.
@@ -293,50 +306,41 @@ public enum ObsidianTaskParser {
         in text: String,
         lineIndex: Int,
         expectedRawLine: String,
-        priority: TaskPriority?
+        priority: TaskPriority?,
+        keywords: ObsidianKeywordConfig = .default
     ) -> Result<(updatedText: String, updatedLine: String), ObsidianWriteError> {
-        var split = MarkdownLinePrimitives.splitLines(text)
-        guard let targetIndex = MarkdownLinePrimitives.locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
-            return .failure(.lineChanged)
+        OutlineBulletCodec.apply(
+            .setPriority(priority),
+            in: text,
+            lineIndex: lineIndex,
+            expectedRawLine: expectedRawLine,
+            keywords: keywords
+        ).flatMap { res in
+            guard let updatedLine = res.updatedLine else { return .failure(.lineChanged) }
+            return .success((updatedText: res.updatedText, updatedLine: updatedLine))
         }
-
-        let original = split.lines[targetIndex]
-        guard let updated = replaceTaskPriority(in: original, priority: priority) else {
-            return .failure(.lineChanged)
-        }
-        split.lines[targetIndex] = updated
-        return .success((updatedText: split.joined(), updatedLine: updated))
     }
 
-    /// Safely replace a task's title text while preserving indent, bullet, time prefix, marker, priority, trailing comments, and block ID.
+    /// Safely replace a task or bullet's title text while preserving indent, bullet, time prefix, marker, priority, trailing comments, and block ID.
     public static func updateTitle(
         in text: String,
         lineIndex: Int,
         expectedRawLine: String,
-        newTitle: String
+        newTitle: String,
+        keywords: ObsidianKeywordConfig = .default
     ) -> Result<(updatedText: String, updatedLine: String, cleanTitle: String, rawTitle: String), ObsidianWriteError> {
-        let sanitized = MarkdownLinePrimitives.sanitizeSingleLine(newTitle)
-        guard !sanitized.isEmpty else {
-            return .failure(.writeFailed("标题不能为空"))
+        OutlineBulletCodec.apply(
+            .updateTitle(newTitle),
+            in: text,
+            lineIndex: lineIndex,
+            expectedRawLine: expectedRawLine,
+            keywords: keywords
+        ).flatMap { res in
+            guard let updatedLine = res.updatedLine, let cleanTitle = res.cleanTitle, let rawTitle = res.rawTitle else {
+                return .failure(.lineChanged)
+            }
+            return .success((updatedText: res.updatedText, updatedLine: updatedLine, cleanTitle: cleanTitle, rawTitle: rawTitle))
         }
-
-        var split = MarkdownLinePrimitives.splitLines(text)
-        guard let targetIndex = MarkdownLinePrimitives.locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
-            return .failure(.lineChanged)
-        }
-
-        let original = split.lines[targetIndex]
-        guard let parts = replaceTaskTitle(in: original, newTitle: sanitized) else {
-            return .failure(.lineChanged)
-        }
-
-        split.lines[targetIndex] = parts.updatedLine
-        return .success((
-            updatedText: split.joined(),
-            updatedLine: parts.updatedLine,
-            cleanTitle: cleanDisplayTitle(parts.bodyWithMeta),
-            rawTitle: cleanEditableTitle(parts.bodyWithMeta)
-        ))
     }
 
     /// Safely delete a task line (and optionally its contiguous deeper-indented child lines).
@@ -346,23 +350,12 @@ public enum ObsidianTaskParser {
         expectedRawLine: String,
         includeChildren: Bool = false
     ) -> Result<(updatedText: String, deletedLineCount: Int), ObsidianWriteError> {
-        var split = MarkdownLinePrimitives.splitLines(text)
-        guard let targetIndex = MarkdownLinePrimitives.locateTargetLine(in: split, lineIndex: lineIndex, expectedRawLine: expectedRawLine) else {
-            return .failure(.lineChanged)
-        }
-
-        let childCount = MarkdownLinePrimitives.countChildLines(in: split.lines, parentIndex: targetIndex)
-        if childCount > 0 && !includeChildren {
-            return .failure(.hasChildren(childCount))
-        }
-
-        let removeCount = 1 + childCount
-        split.lines.removeSubrange(targetIndex..<(targetIndex + removeCount))
-
-        if split.lines.isEmpty {
-            return .success((updatedText: "", deletedLineCount: removeCount))
-        }
-        return .success((updatedText: split.joined(), deletedLineCount: removeCount))
+        OutlineBulletCodec.apply(
+            .delete(includeChildren: includeChildren),
+            in: text,
+            lineIndex: lineIndex,
+            expectedRawLine: expectedRawLine
+        ).map { (updatedText: $0.updatedText, deletedLineCount: $0.deletedLineCount) }
     }
 
     /// Safely append one or more raw lines to a diary document, inserting above Agent Deck's managed section when present.
@@ -469,114 +462,6 @@ public enum ObsidianTaskParser {
 
     private static func matchKeyword(_ body: String) -> (keyword: String, remainder: String)? {
         ObsidianLineScanner.matchKeyword(body)
-    }
-
-    private static func replaceTaskPriority(in line: String, priority: TaskPriority?) -> String? {
-        guard let bullet = MarkdownLinePrimitives.matchBullet(line) else { return nil }
-        var prefix = bullet.prefix
-        var rest = bullet.body
-
-        if let tp = ObsidianLineScanner.matchTimePrefix(rest) {
-            prefix += tp.raw
-            rest = tp.remainder
-        }
-
-        guard let marker = ObsidianLineScanner.matchMarker(rest) else { return nil }
-        prefix += marker.token
-        let afterMarker = marker.remainder
-        let contentAfterSpaces = afterMarker.drop(while: { $0 == " " || $0 == "\t" })
-        let contentStr = String(contentAfterSpaces)
-
-        if let existing = ObsidianLineScanner.matchPriority(contentStr) {
-            let tail = String(existing.remainder.drop(while: { $0 == " " || $0 == "\t" }))
-            if let priority {
-                let lead = afterMarker.prefix(while: { $0 == " " || $0 == "\t" })
-                let leadingSep = lead.isEmpty ? " " : String(lead)
-                return tail.isEmpty
-                    ? prefix + leadingSep + priority.logseqToken
-                    : prefix + leadingSep + priority.logseqToken + " " + tail
-            } else {
-                return tail.isEmpty ? prefix : prefix + " " + tail
-            }
-        } else {
-            guard let priority else { return line }
-            return contentStr.isEmpty
-                ? prefix + " " + priority.logseqToken
-                : prefix + " " + priority.logseqToken + " " + contentStr
-        }
-    }
-
-    private static func replaceTaskMarker(in line: String, toDone: Bool, restoreKeyword: String) -> String? {
-        guard let bullet = MarkdownLinePrimitives.matchBullet(line) else { return nil }
-        var prefix = bullet.prefix
-        var rest = bullet.body
-
-        if let tp = ObsidianLineScanner.matchTimePrefix(rest) {
-            prefix += tp.raw
-            rest = tp.remainder
-        }
-
-        if let box = MarkdownLinePrimitives.matchCheckbox(rest) {
-            return prefix + (toDone ? "[x]" : "[ ]") + box.remainder
-        }
-        if let kw = ObsidianLineScanner.matchKeyword(rest) {
-            let targetKw = toDone ? "DONE" : restoreKeyword.uppercased()
-            return prefix + targetKw + kw.remainder
-        }
-        return nil
-    }
-
-    private static func replaceTaskMarkerWithKeyword(in line: String, keyword: String) -> String? {
-        guard let bullet = MarkdownLinePrimitives.matchBullet(line) else { return nil }
-        var prefix = bullet.prefix
-        var rest = bullet.body
-
-        if let tp = ObsidianLineScanner.matchTimePrefix(rest) {
-            prefix += tp.raw
-            rest = tp.remainder
-        }
-
-        guard let marker = ObsidianLineScanner.matchMarker(rest) else { return nil }
-        return prefix + keyword + marker.remainder
-    }
-
-    private static func replaceTaskTitle(in line: String, newTitle: String) -> (updatedLine: String, bodyWithMeta: String)? {
-        guard let bullet = MarkdownLinePrimitives.matchBullet(line) else { return nil }
-        var prefix = bullet.prefix
-        var rest = bullet.body
-
-        if let tp = ObsidianLineScanner.matchTimePrefix(rest) {
-            prefix += tp.raw
-            rest = tp.remainder
-        }
-
-        guard let marker = ObsidianLineScanner.matchMarker(rest) else { return nil }
-        prefix += marker.token
-        var afterMarker = marker.remainder
-        let leadingSpaces = String(afterMarker.prefix(while: { $0 == " " || $0 == "\t" }))
-        afterMarker = String(afterMarker.dropFirst(leadingSpaces.count))
-
-        if let pMatch = ObsidianLineScanner.matchPriority(afterMarker) {
-            prefix += (leadingSpaces.isEmpty ? " " : leadingSpaces) + pMatch.token
-            let afterPriority = pMatch.remainder
-            let pLead = String(afterPriority.prefix(while: { $0 == " " || $0 == "\t" }))
-            afterMarker = String(afterPriority.dropFirst(pLead.count))
-            prefix += pLead.isEmpty ? " " : pLead
-        } else {
-            prefix += leadingSpaces.isEmpty ? " " : leadingSpaces
-        }
-
-        if let agent = ObsidianLineScanner.stripLeadingAgentMarker(afterMarker) {
-            prefix += agent.marker
-            afterMarker = agent.remainder
-        }
-        if let range = ObsidianLineScanner.matchInlineTimeRange(afterMarker) {
-            prefix += range.raw
-            afterMarker = range.remainder
-        }
-        let trailingMeta = MarkdownLinePrimitives.extractTrailingMetadata(from: afterMarker)
-        let bodyWithMeta = newTitle + trailingMeta
-        return (updatedLine: prefix + bodyWithMeta, bodyWithMeta: bodyWithMeta)
     }
 
     public static func cleanEditableTitle(_ raw: String) -> String {

@@ -58,6 +58,14 @@ extension AppModel {
                 self.pipelineFiles.endEdit(save: save, spec: self.activePipelineSpecForEditing())
             }
         }
+        pipelineFiles.onChildKeyRenamed = { [weak self] oldKey, newKey in
+            self?.pins.renameKey(from: oldKey, to: newKey)
+            self?.todoProgress.renameKey(from: oldKey, to: newKey)
+        }
+        pipelineFiles.onChildKeyRemoved = { [weak self] key in
+            self?.pins.unpin(key)
+            self?.todoProgress.clear(key)
+        }
         obsidian.onDaysChanged = { [weak self] in
             guard let self else { return }
             self.obsidian.refresh(source: self.diarySource, force: true)
