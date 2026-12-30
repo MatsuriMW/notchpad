@@ -7,7 +7,7 @@ struct DoneItemRow: View {
     let model: AppModel
     @ObservedObject var obsidian: DiaryTaskState
     @ObservedObject var reminders: RemindersState
-    @ObservedObject var fold: FoldState
+    let fold: FoldState
     let entry: UnifiedDoneItem
     let badge: String
     let badgeColor: Color
@@ -66,6 +66,16 @@ struct DoneItemRow: View {
     }
 
     var body: some View {
+        ItemFoldScope(itemFold: fold.itemFold) { itemFold in
+            rowContainer(itemFold: itemFold)
+        }
+    }
+
+    @ViewBuilder
+    private func rowContainer(itemFold: ItemFoldState) -> some View {
+        let isTitleExpanded = childLineCount > 0
+            ? itemFold.isChildrenExpanded(entry.id)
+            : (isLongSingleText && itemFold.isLongTextExpanded(entry.id))
         Group {
             if isEditingObsidian, case .obsidian(let task) = entry {
                 ItemEditorCard(
@@ -130,12 +140,10 @@ struct DoneItemRow: View {
                         .taskRowTap(
                             canFold: childLineCount > 0 || isLongSingleText,
                             onToggleFold: {
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    if childLineCount > 0 {
-                                        fold.toggleChildren(entry.id)
-                                    } else if isLongSingleText {
-                                        fold.toggleLongText(entry.id)
-                                    }
+                                if childLineCount > 0 {
+                                    itemFold.toggleChildren(entry.id)
+                                } else if isLongSingleText {
+                                    itemFold.toggleLongText(entry.id)
                                 }
                             },
                             onEdit: beginEdit
@@ -149,14 +157,14 @@ struct DoneItemRow: View {
                         if childLineCount > 0 {
                             ChildLinesDisclosureBadge(
                                 count: childLineCount,
-                                expanded: fold.isChildrenExpanded(entry.id)
+                                expanded: itemFold.isChildrenExpanded(entry.id)
                             ) {
-                                fold.toggleChildren(entry.id)
+                                itemFold.toggleChildren(entry.id)
                             }
                             .padding(.top, 2)
                         } else if isLongSingleText {
-                            LongTextDisclosureBadge(expanded: fold.isLongTextExpanded(entry.id)) {
-                                fold.toggleLongText(entry.id)
+                            LongTextDisclosureBadge(expanded: itemFold.isLongTextExpanded(entry.id)) {
+                                itemFold.toggleLongText(entry.id)
                             }
                             .padding(.top, 2)
                         }
@@ -182,7 +190,7 @@ struct DoneItemRow: View {
                             .padding(.top, 2)
                     }
 
-                    if !childLines.isEmpty && fold.isChildrenExpanded(entry.id) {
+                    if !childLines.isEmpty && itemFold.isChildrenExpanded(entry.id) {
                         let childDelegate: OutlineMutationDelegate? = {
                             guard case .obsidian(let task) = entry else { return nil }
                             return .forDiaryTask(

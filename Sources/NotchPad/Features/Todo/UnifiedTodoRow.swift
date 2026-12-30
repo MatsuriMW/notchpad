@@ -10,7 +10,7 @@ struct UnifiedTodoRow: View {
     @ObservedObject var reminders: RemindersState
     let pins: PinState
     let todoProgress: TodoProgressState
-    @ObservedObject var fold: FoldState
+    let fold: FoldState
     let isPinned: Bool
     let accent: Color
     let showObsidianDay: Bool
@@ -106,6 +106,13 @@ struct UnifiedTodoRow: View {
     }
 
     var body: some View {
+        ItemFoldScope(itemFold: fold.itemFold) { itemFold in
+            rowContainer(itemFold: itemFold)
+        }
+    }
+
+    @ViewBuilder
+    private func rowContainer(itemFold: ItemFoldState) -> some View {
         Group {
             if isEditingObsidian, case .obsidian(let task) = entry {
                 ItemEditorCard(
@@ -158,7 +165,7 @@ struct UnifiedTodoRow: View {
                 )
             } else {
                 let childLines = entry.obsidianTask?.childLines ?? []
-                let childrenExpanded = !childLines.isEmpty && fold.isChildrenExpanded(entry.pinKey)
+                let childrenExpanded = !childLines.isEmpty && itemFold.isChildrenExpanded(entry.pinKey)
                 TodoRowProgressContainer(
                     pinKey: entry.pinKey,
                     todoProgress: todoProgress,
@@ -170,7 +177,7 @@ struct UnifiedTodoRow: View {
                     isDragging: $progressHandleDragging
                 ) {
                     VStack(alignment: .leading, spacing: 5) {
-                        rowBody
+                        rowBody(itemFold: itemFold)
                         if childrenExpanded {
                             let childDelegate: OutlineMutationDelegate? = {
                                 guard case .obsidian(let task) = entry, !isAgentEntry else { return nil }
@@ -192,6 +199,7 @@ struct UnifiedTodoRow: View {
                                 contextFilePath: isAppleNotesEntry ? nil : entry.obsidianTask?.filePath,
                                 allowWikiLinks: !isAppleNotesEntry && entryIsObsidian,
                                 leadingPadding: 28,
+                                newestFirst: isAgentEntry,
                                 onOpenWikiLink: onOpenWikiLink,
                                 delegate: childDelegate
                             )
@@ -225,8 +233,11 @@ struct UnifiedTodoRow: View {
         }
     }
 
-    private var rowBody: some View {
-        HStack(alignment: .top, spacing: 7) {
+    private func rowBody(itemFold: ItemFoldState) -> some View {
+        let isTitleExpanded = childLineCount > 0
+            ? itemFold.isChildrenExpanded(entry.pinKey)
+            : (isLongSingleText && itemFold.isLongTextExpanded(entry.pinKey))
+        return HStack(alignment: .top, spacing: 7) {
             TaskStatusButton(
                 isDone: false,
                 color: statusColor,
@@ -272,12 +283,10 @@ struct UnifiedTodoRow: View {
             .taskRowTap(
                 canFold: childLineCount > 0 || isLongSingleText,
                 onToggleFold: {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        if childLineCount > 0 {
-                            fold.toggleChildren(entry.pinKey)
-                        } else if isLongSingleText {
-                            fold.toggleLongText(entry.pinKey)
-                        }
+                    if childLineCount > 0 {
+                        itemFold.toggleChildren(entry.pinKey)
+                    } else if isLongSingleText {
+                        itemFold.toggleLongText(entry.pinKey)
                     }
                 },
                 onEdit: isAgentEntry ? nil : onBeginEdit
@@ -314,14 +323,14 @@ struct UnifiedTodoRow: View {
             if childLineCount > 0 {
                 ChildLinesDisclosureBadge(
                     count: childLineCount,
-                    expanded: fold.isChildrenExpanded(entry.pinKey)
+                    expanded: itemFold.isChildrenExpanded(entry.pinKey)
                 ) {
-                    fold.toggleChildren(entry.pinKey)
+                    itemFold.toggleChildren(entry.pinKey)
                 }
                 .padding(.top, 2)
             } else if isLongSingleText {
-                LongTextDisclosureBadge(expanded: fold.isLongTextExpanded(entry.pinKey)) {
-                    fold.toggleLongText(entry.pinKey)
+                LongTextDisclosureBadge(expanded: itemFold.isLongTextExpanded(entry.pinKey)) {
+                    itemFold.toggleLongText(entry.pinKey)
                 }
                 .padding(.top, 2)
             }

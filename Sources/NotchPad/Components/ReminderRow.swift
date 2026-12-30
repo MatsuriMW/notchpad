@@ -13,7 +13,7 @@ struct MoveTarget: Identifiable {
 struct TodoRow<M: View>: View {
     let model: AppModel
     @ObservedObject var reminders: RemindersState
-    @ObservedObject var fold: FoldState
+    let fold: FoldState
     @ObservedObject var pins: PinState
     let item: TodoItem
     let accent: Color
@@ -30,15 +30,19 @@ struct TodoRow<M: View>: View {
         OutlineMarkdownFormatter.isLongSingleBlock(item.title)
     }
 
-    private var isExpanded: Bool {
-        isLongText && fold.isLongTextExpanded(item.pinKey)
-    }
-
     private var isPinned: Bool {
         pins.isPinned(item.pinKey)
     }
 
     var body: some View {
+        ItemFoldScope(itemFold: fold.itemFold) { itemFold in
+            rowContainer(itemFold: itemFold)
+        }
+    }
+
+    private func rowContainer(itemFold: ItemFoldState) -> some View {
+        let isExpanded = isLongText && itemFold.isLongTextExpanded(item.pinKey)
+        return Group {
         if reminders.editingItemID == item.id {
             ItemEditorCard(
                 model: model,
@@ -102,9 +106,7 @@ struct TodoRow<M: View>: View {
                     .overlay(TitleHitArea(
                         text: item.title,
                         onClick: isLongText ? {
-                            withAnimation(.easeOut(duration: 0.14)) {
-                                fold.toggleLongText(item.pinKey)
-                            }
+                            itemFold.toggleLongText(item.pinKey)
                         } : nil,
                         onDoubleClick: { reminders.beginEdit(item) },
                         onDragStart: { reminders.titleDragActive = true; reminders.beginDrag(item) },
@@ -129,7 +131,7 @@ struct TodoRow<M: View>: View {
 
                     if isLongText {
                         LongTextDisclosureBadge(expanded: isExpanded) {
-                            fold.toggleLongText(item.pinKey)
+                            itemFold.toggleLongText(item.pinKey)
                         }
                         .padding(.top, 2)
                     }
@@ -182,6 +184,7 @@ struct TodoRow<M: View>: View {
                 Divider()
                 menu()
             }
+        }
         }
     }
 }

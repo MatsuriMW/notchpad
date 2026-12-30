@@ -7,7 +7,7 @@ struct FilePipelineRow<M: View>: View {
     let model: AppModel
     @ObservedObject var store: MarkdownPipelineState
     @ObservedObject var pins: PinState
-    @ObservedObject var fold: FoldState
+    let fold: FoldState
     let item: MarkdownPipelineItem
     let accent: Color
     let spec: TabSpec
@@ -49,8 +49,18 @@ struct FilePipelineRow<M: View>: View {
     }
 
     var body: some View {
+        ItemFoldScope(itemFold: fold.itemFold) { itemFold in
+            rowContainer(itemFold: itemFold)
+        }
+    }
+
+    @ViewBuilder
+    private func rowContainer(itemFold: ItemFoldState) -> some View {
         let isEditing = store.editingItemID == item.id
-        let childrenExpanded = !item.childLines.isEmpty && fold.isChildrenExpanded(expandedKey)
+        let childrenExpanded = !item.childLines.isEmpty && itemFold.isChildrenExpanded(expandedKey)
+        let isTitleExpanded = item.childLineCount > 0
+            ? childrenExpanded
+            : (isLongSingleText && itemFold.isLongTextExpanded(expandedKey))
 
         if isEditing {
             ItemEditorCard(
@@ -121,12 +131,10 @@ struct FilePipelineRow<M: View>: View {
                         .overlay(TitleHitArea(
                             text: actionTitle,
                             onClick: (item.childLineCount > 0 || isLongSingleText) ? {
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    if item.childLineCount > 0 {
-                                        fold.toggleChildren(expandedKey)
-                                    } else if isLongSingleText {
-                                        fold.toggleLongText(expandedKey)
-                                    }
+                                if item.childLineCount > 0 {
+                                    itemFold.toggleChildren(expandedKey)
+                                } else if isLongSingleText {
+                                    itemFold.toggleLongText(expandedKey)
                                 }
                             } : nil,
                             onDoubleClick: { store.beginEdit(item, spec: spec) },
@@ -163,12 +171,12 @@ struct FilePipelineRow<M: View>: View {
                                 count: item.childLineCount,
                                 expanded: childrenExpanded
                             ) {
-                                fold.toggleChildren(expandedKey)
+                                itemFold.toggleChildren(expandedKey)
                             }
                             .padding(.top, 2)
                         } else if isLongSingleText {
-                            LongTextDisclosureBadge(expanded: fold.isLongTextExpanded(expandedKey)) {
-                                fold.toggleLongText(expandedKey)
+                            LongTextDisclosureBadge(expanded: itemFold.isLongTextExpanded(expandedKey)) {
+                                itemFold.toggleLongText(expandedKey)
                             }
                             .padding(.top, 2)
                         }

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum TaskRowTapHelp {
@@ -19,42 +20,44 @@ enum TaskRowTapHelp {
     }
 }
 
-/// Unifies row interaction across all task, item, and outline surfaces:
-/// single-click toggles fold/expand (debounced when editing is enabled so double-click never flaps),
-/// and double-click opens inline editing.
+/// Unifies row interaction across all task, item, and outline surfaces with zero single-click delay:
+/// tap 1 toggles fold immediately; a second tap within `NSEvent.doubleClickInterval` restores the
+/// pre-double-click fold state and opens inline editing immediately.
 struct TaskRowTapModifier: ViewModifier {
     let canFold: Bool
     let onToggleFold: () -> Void
     let onEdit: (() -> Void)?
 
-    @State private var pendingSingleClick: Task<Void, Never>?
+    @State private var lastTapAt: TimeInterval = 0
+    @State private var toggledOnFirstTap = false
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
-                pendingSingleClick?.cancel()
-                pendingSingleClick = nil
-                onEdit?()
-            }
             .onTapGesture(count: 1) {
-                guard canFold else { return }
-                pendingSingleClick?.cancel()
-                if onEdit == nil {
-                    pendingSingleClick = nil
-                    onToggleFold()
+                let now = ProcessInfo.processInfo.systemUptime
+                let isDouble = onEdit != nil && lastTapAt > 0 && (now - lastTapAt) <= NSEvent.doubleClickInterval
+                if isDouble {
+                    lastTapAt = 0
+                    let shouldRevert = toggledOnFirstTap
+                    toggledOnFirstTap = false
+                    if shouldRevert {
+                        onToggleFold()
+                    }
+                    onEdit?()
                     return
                 }
-                pendingSingleClick = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 190_000_000)
-                    guard !Task.isCancelled else { return }
-                    pendingSingleClick = nil
+                lastTapAt = now
+                if canFold {
+                    toggledOnFirstTap = true
                     onToggleFold()
+                } else {
+                    toggledOnFirstTap = false
                 }
             }
             .onDisappear {
-                pendingSingleClick?.cancel()
-                pendingSingleClick = nil
+                lastTapAt = 0
+                toggledOnFirstTap = false
             }
     }
 }

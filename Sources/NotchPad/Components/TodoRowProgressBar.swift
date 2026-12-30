@@ -303,19 +303,21 @@ struct TodoRowProgressContainer<Content: View>: View {
                     cornerRadius: cornerRadius
                 )
             )
-            .overlay(
-                TodoRowProgressEdgeHandle(
-                    progress: progress,
-                    coordinateSpaceName: Self.trackSpace,
-                    enabled: handleEnabled,
-                    isHandleHovered: $isHandleHovered,
-                    isDragging: $isDragging,
-                    onDragStart: { todoProgress.beginDrag(for: pinKey) },
-                    onPreview: { pct in todoProgress.previewProgress(pct, for: pinKey) },
-                    onCommit: { pct in todoProgress.commitProgress(pct, for: pinKey) },
-                    onDragEnd: { todoProgress.endDrag(for: pinKey) }
-                )
-            )
+            .overlay {
+                if progress != nil {
+                    TodoRowProgressEdgeHandle(
+                        progress: progress,
+                        coordinateSpaceName: Self.trackSpace,
+                        enabled: handleEnabled,
+                        isHandleHovered: $isHandleHovered,
+                        isDragging: $isDragging,
+                        onDragStart: { todoProgress.beginDrag(for: pinKey) },
+                        onPreview: { pct in todoProgress.previewProgress(pct, for: pinKey) },
+                        onCommit: { pct in todoProgress.commitProgress(pct, for: pinKey) },
+                        onDragEnd: { todoProgress.endDrag(for: pinKey) }
+                    )
+                }
+            }
     }
 }
 

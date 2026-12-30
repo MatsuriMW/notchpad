@@ -7,11 +7,12 @@ import NotchPadCore
 struct OutlineBlockRow: View {
     let taskKey: String
     let node: OutlineBlockNode
-    @ObservedObject var fold: FoldState
+    @ObservedObject var itemFold: ItemFoldState
     @ObservedObject var pins: PinState
     let model: AppModel
     let contextFilePath: String?
     let allowWikiLinks: Bool
+    var newestFirst: Bool = false
     let onOpenWikiLink: ((WikiLink) -> Void)?
     let delegate: OutlineMutationDelegate?
 
@@ -31,9 +32,9 @@ struct OutlineBlockRow: View {
     }
     private var isExpanded: Bool {
         if node.hasChildren {
-            return fold.isOutlineNodeExpanded(taskKey: taskKey, nodeID: node.id)
+            return itemFold.isOutlineNodeExpanded(taskKey: taskKey, nodeID: node.id)
         }
-        return isLongSingleText && fold.isLongTextExpanded(foldKey)
+        return isLongSingleText && itemFold.isLongTextExpanded(foldKey)
     }
     private var pinKey: String {
         delegate?.pinKeyForNode(node) ?? "\(taskKey)#\(node.id)"
@@ -90,20 +91,50 @@ struct OutlineBlockRow: View {
                 readOnlyRow
             }
 
-            if node.hasChildren && fold.isOutlineNodeExpanded(taskKey: taskKey, nodeID: node.id) {
+            if node.hasChildren && itemFold.isOutlineNodeExpanded(taskKey: taskKey, nodeID: node.id) {
+                let showAll = itemFold.isFullOutlineExpanded(foldKey)
+                let sliced = OutlineChildWindowPolicy.visibleSlice(
+                    from: node.children,
+                    newestFirst: newestFirst,
+                    showAll: showAll
+                )
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(node.children) { child in
+                    if !newestFirst && sliced.hiddenCount > 0 {
+                        OutlineChildWindowToggleButton(
+                            hiddenCount: sliced.hiddenCount,
+                            showingAll: false
+                        ) {
+                            itemFold.toggleFullOutline(foldKey)
+                        }
+                    }
+                    ForEach(sliced.nodes) { child in
                         OutlineBlockRow(
                             taskKey: taskKey,
                             node: child,
-                            fold: fold,
+                            itemFold: itemFold,
                             pins: pins,
                             model: model,
                             contextFilePath: contextFilePath,
                             allowWikiLinks: allowWikiLinks,
+                            newestFirst: newestFirst,
                             onOpenWikiLink: onOpenWikiLink,
                             delegate: delegate
                         )
+                    }
+                    if newestFirst && sliced.hiddenCount > 0 {
+                        OutlineChildWindowToggleButton(
+                            hiddenCount: sliced.hiddenCount,
+                            showingAll: false
+                        ) {
+                            itemFold.toggleFullOutline(foldKey)
+                        }
+                    } else if showAll && node.children.count > OutlineChildWindowPolicy.defaultVisibleLimit {
+                        OutlineChildWindowToggleButton(
+                            hiddenCount: node.children.count - OutlineChildWindowPolicy.defaultVisibleLimit,
+                            showingAll: true
+                        ) {
+                            itemFold.toggleFullOutline(foldKey)
+                        }
                     }
                 }
                 .padding(.leading, 9)
@@ -114,7 +145,6 @@ struct OutlineBlockRow: View {
                         .padding(.vertical, 2)
                 }
                 .padding(.leading, 6)
-                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }
@@ -139,7 +169,6 @@ struct OutlineBlockRow: View {
                                 .font(.system(size: 7.5, weight: .bold))
                                 .foregroundStyle(isExpanded ? Theme.cyan : (hover ? Theme.dim : Theme.faint))
                                 .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                                .animation(.easeOut(duration: 0.13), value: isExpanded)
                                 .frame(width: 10, height: 15)
                                 .contentShape(Rectangle())
                         }
@@ -225,7 +254,7 @@ struct OutlineBlockRow: View {
                             .padding(.top, 1.5)
                     } else if isLongSingleText {
                         LongTextDisclosureBadge(expanded: isExpanded) {
-                            fold.toggleLongText(foldKey)
+                            itemFold.toggleLongText(foldKey)
                         }
                         .padding(.top, 1)
                     }
@@ -260,7 +289,6 @@ struct OutlineBlockRow: View {
                     .font(.system(size: 7.5, weight: .bold))
                     .foregroundStyle(isExpanded ? Theme.cyan : (hover ? Theme.dim : Theme.faint))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .animation(.easeOut(duration: 0.13), value: isExpanded)
                     .frame(width: 10, height: 14)
                     .padding(.top, 1)
             } else if node.orderedMarker == nil {
@@ -298,7 +326,7 @@ struct OutlineBlockRow: View {
                     .padding(.top, 1.5)
             } else if isLongSingleText {
                 LongTextDisclosureBadge(expanded: isExpanded) {
-                    fold.toggleLongText(foldKey)
+                    itemFold.toggleLongText(foldKey)
                 }
                 .padding(.top, 1)
             }
@@ -412,12 +440,10 @@ struct OutlineBlockRow: View {
     }
 
     private func toggleFold() {
-        withAnimation(.easeOut(duration: 0.14)) {
-            if node.hasChildren {
-                fold.toggleOutlineNode(taskKey: taskKey, nodeID: node.id)
-            } else if isLongSingleText {
-                fold.toggleLongText(foldKey)
-            }
+        if node.hasChildren {
+            itemFold.toggleOutlineNode(taskKey: taskKey, nodeID: node.id)
+        } else if isLongSingleText {
+            itemFold.toggleLongText(foldKey)
         }
     }
 }

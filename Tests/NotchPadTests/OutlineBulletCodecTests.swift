@@ -248,4 +248,30 @@ final class OutlineBulletCodecTests: XCTestCase {
         XCTAssertEqual(reloadedSibling.priority, sibling.priority)
         XCTAssertEqual(reloadedSibling.title, sibling.title)
     }
+
+    func testOutlineChildWindowPolicyCapsToLatestFive() {
+        let nodes = (1...8).map { i in
+            OutlineBlockNode(id: "\(i - 1)", lineOffset: i - 1, depth: 0, text: "Item \(i)")
+        }
+
+        // <= 5 returns all with hiddenCount 0
+        let short = OutlineChildWindowPolicy.visibleSlice(from: Array(nodes.prefix(5)), newestFirst: false)
+        XCTAssertEqual(short.nodes.map(\.text), ["Item 1", "Item 2", "Item 3", "Item 4", "Item 5"])
+        XCTAssertEqual(short.hiddenCount, 0)
+
+        // Manual outlines (chronological): show latest 5 (suffix)
+        let chrono = OutlineChildWindowPolicy.visibleSlice(from: nodes, newestFirst: false)
+        XCTAssertEqual(chrono.nodes.map(\.text), ["Item 4", "Item 5", "Item 6", "Item 7", "Item 8"])
+        XCTAssertEqual(chrono.hiddenCount, 3)
+
+        // Agent Deck outlines (newestFirst): show latest 5 (prefix)
+        let agent = OutlineChildWindowPolicy.visibleSlice(from: nodes, newestFirst: true)
+        XCTAssertEqual(agent.nodes.map(\.text), ["Item 1", "Item 2", "Item 3", "Item 4", "Item 5"])
+        XCTAssertEqual(agent.hiddenCount, 3)
+
+        // showAll returns full list
+        let all = OutlineChildWindowPolicy.visibleSlice(from: nodes, newestFirst: false, showAll: true)
+        XCTAssertEqual(all.nodes.count, 8)
+        XCTAssertEqual(all.hiddenCount, 0)
+    }
 }

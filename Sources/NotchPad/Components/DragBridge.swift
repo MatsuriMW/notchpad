@@ -92,7 +92,7 @@ final class TitleHitView: NSView, NSDraggingSource {
     private var downAt: NSPoint?
     private var cancelMonitor: Any?
     private var dragCancelled = false
-    private var pendingSingleClick: DispatchWorkItem?
+    private var toggledOnFirstClick = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
@@ -102,9 +102,6 @@ final class TitleHitView: NSView, NSDraggingSource {
             rightMouseDown(with: event)
             return
         }
-        if event.clickCount >= 2 {
-            cancelPendingSingleClick()
-        }
         downAt = event.locationInWindow
     }
 
@@ -112,7 +109,7 @@ final class TitleHitView: NSView, NSDraggingSource {
         guard let start = downAt else { return }
         let p = event.locationInWindow
         guard hypot(p.x - start.x, p.y - start.y) > 4 else { return }
-        cancelPendingSingleClick()
+        toggledOnFirstClick = false
         downAt = nil
         dragCancelled = false
         cancelMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -133,27 +130,19 @@ final class TitleHitView: NSView, NSDraggingSource {
         guard downAt != nil else { return }
         downAt = nil
         if event.clickCount >= 2, let onDoubleClick {
-            cancelPendingSingleClick()
+            if toggledOnFirstClick {
+                toggledOnFirstClick = false
+                onClick?()
+            }
             onDoubleClick()
             return
         }
-        guard let onClick else { return }
-        if onDoubleClick == nil {
+        if let onClick {
+            toggledOnFirstClick = (onDoubleClick != nil)
             onClick()
-            return
+        } else {
+            toggledOnFirstClick = false
         }
-        cancelPendingSingleClick()
-        let work = DispatchWorkItem { [weak self] in
-            self?.pendingSingleClick = nil
-            onClick()
-        }
-        pendingSingleClick = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
-    }
-
-    private func cancelPendingSingleClick() {
-        pendingSingleClick?.cancel()
-        pendingSingleClick = nil
     }
 
     func draggingSession(_ session: NSDraggingSession,

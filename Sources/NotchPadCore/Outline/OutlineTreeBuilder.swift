@@ -183,3 +183,25 @@ public enum OutlineTreeBuilder {
         return (trimmedLine, nil)
     }
 }
+
+/// Caps expanded direct child blocks to the latest `defaultVisibleLimit` entries by default so long outlines stay crisp.
+public enum OutlineChildWindowPolicy {
+    public static let defaultVisibleLimit = 5
+
+    public static func visibleSlice(
+        from nodes: [OutlineBlockNode],
+        limit: Int = defaultVisibleLimit,
+        newestFirst: Bool = false,
+        showAll: Bool = false
+    ) -> (nodes: [OutlineBlockNode], hiddenCount: Int) {
+        let clampedLimit = max(1, limit)
+        guard nodes.count > clampedLimit, !showAll else {
+            return (nodes, 0)
+        }
+        let hidden = nodes.count - clampedLimit
+        let slice = newestFirst
+            ? Array(nodes.prefix(clampedLimit))
+            : Array(nodes.suffix(clampedLimit))
+        return (slice, hidden)
+    }
+}
