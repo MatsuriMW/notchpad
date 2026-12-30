@@ -34,7 +34,7 @@ Save your changes and the next hover picks them up. If something is wrong, a yel
 | `vault` | (required) | Vault root path; supports `~` (e.g. `"~/Documents/MyVault"`) |
 | `diaryFolder` | `"日记"` | Daily notes folder relative to `vault` |
 | `dateFormat` | `"YYYY_MM_DD"` | Filename date pattern (supports `YYYY` / `MM` / `DD`) |
-| `days` | `1` | Default lookback window in days (`1` = today only; allowed range `1–90`, inline custom entry supported) |
+| `days` | `1` | Default lookback window in days (`1` = today only; allowed range `1–90`, inline custom entry supported; missing diary dates automatically backfill backward to collect up to `N` existing files) |
 | `dayPresets` | `[1, 3, 7]` | Quick switcher buttons shown in the panel |
 | `dayStart` | `"00:00"` | Custom diary day-cut time (`HH:MM`, 24-hour clock; e.g. `"07:00"` treats `00:00–06:59` as the previous diary day; applies to `todo` and `done` diary resolution while `calendar` always uses natural days) |
 | `openKeywords` | none | Extra task keywords treated as open |
@@ -51,7 +51,7 @@ When `obsidian` is omitted, NotchPad automatically binds to Apple Notes (preferr
 |---|---|---|
 | `folder` | `"NotchPad"` | Apple Notes folder name (editable in Settings) |
 | `dateFormat` | `"YYYY-MM-DD"` | Daily note title date pattern (`YYYY` / `MM` / `DD`) |
-| `days` | `1` | Default lookback window in days (`1–90`) |
+| `days` | `1` | Default lookback window in days (`1–90`; missing dates automatically backfill backward to collect up to `N` existing notes) |
 | `dayPresets` | `[1, 3, 7]` | Quick switcher buttons shown in the panel |
 | `dayStart` | `"00:00"` | Custom logical day-cut time (`HH:MM`, applies to `todo`, `doing`, `done`; `calendar` always uses natural days) |
 
