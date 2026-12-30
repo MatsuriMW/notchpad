@@ -173,6 +173,17 @@ extension AppModel {
                     }
                 ))
             }
+        case .thread:
+            for (idx, post) in threadComposer.posts.enumerated() {
+                guard let s = query.score(primary: post.text) else { continue }
+                let snippet = post.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? post.text
+                push(GlobalSearchHit(
+                    id: "thread:\(index):\(post.id.uuidString)", tabIndex: index, icon: "bubble.left.and.text.bubble.right",
+                    iconColor: accent, title: snippet,
+                    subtitle: L.s("草稿 #\(idx + 1)", "Draft #\(idx + 1)"),
+                    badge: L.s("发送到X", "Post to X"), badgeColor: accent, isDone: false, isPinned: false, score: s, openExternal: nil
+                ))
+            }
         }
 
         return ranked

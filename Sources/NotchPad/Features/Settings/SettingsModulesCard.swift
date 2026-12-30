@@ -116,6 +116,7 @@ struct SettingsModulesCard: View {
         case .sections: return L.s("分段", "Sections")
         case .done: return "Done"
         case .jots: return L.s("速记", "Jots")
+        case .thread: return L.s("发送到X", "Post to X")
         }
     }
 
@@ -159,6 +160,9 @@ struct SettingsModulesCard: View {
             return L.s("最近 \(d) 天", "Last \(d)d")
         case .jots:
             return tab.folderName
+        case .thread:
+            let n = tab.xAccounts?.count ?? 0
+            return n > 0 ? L.s("\(n) 个 X 账号", "\(n) X account(s)") : L.s("仅草稿模式", "Draft-only")
         }
     }
 }

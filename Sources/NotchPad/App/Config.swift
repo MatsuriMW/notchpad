@@ -175,6 +175,8 @@ struct TabSpec: Codable, Equatable {
         case done
         /// 速记：写进备忘录的一个文件夹
         case jots
+        /// X / Twitter 串推编排与发布（源自 Thread Studio）
+        case thread
     }
 
     var type: Kind
@@ -217,6 +219,13 @@ struct TabSpec: Codable, Equatable {
     var days: Int?
     /// jots
     var folder: String?
+    /// thread（仅存元数据与偏好；API 密钥仅存 macOS 钥匙串）
+    var xAccounts: [XAccountProfile]?
+    var defaultXAccountID: String?
+    var xPremiumLongPosts: Bool?
+    var xAutoSplit: Bool?
+    var xLogToDiary: Bool?
+    var xPostTag: String?
 
     var isEnabled: Bool { enabled ?? true }
     var folderName: String { folder ?? title }

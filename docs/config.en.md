@@ -218,6 +218,22 @@ In the file:
 
 Each jot is its own note; the first line becomes the note's title.
 
+## Post to X `thread` (off by default in public presets)
+
+Toggle **Post to X** on in Settings to compose threads, preview them live, and post in one click; public presets ship with `"enabled": false`.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` in public presets | Hidden from the top TabBar until enabled in Settings |
+| `xAccounts` | `[]` | X account metadata (`id`, `name`, `handle` only — **never secrets**) |
+| `defaultXAccountID` | none | Default account ID for posting |
+| `xPremiumLongPosts` | `false` | Enable X Premium long posts (25,000-character limit) |
+| `xAutoSplit` | `true` | Automatically split long pasted text into a thread |
+| `xLogToDiary` | `true` | Log posted threads into today's diary `DONE` |
+| `xPostTag` | none | Optional tag appended when logging to the diary (e.g. `"#tweet"`) |
+
+> All 4 OAuth 1.0a credentials (`API Key`, `API Key Secret`, `Access Token`, `Access Token Secret`) are stored strictly in macOS Keychain, never in `config.json`. Drafting, preview, and copy work without keys, and an inline setup guide explains how to configure them.
+
 ## Tips
 
 - **Missing lists are created** in your default Reminders account (usually iCloud).

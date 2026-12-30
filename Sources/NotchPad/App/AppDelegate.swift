@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(NotchPadCore)
+import NotchPadCore
+#endif
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: NotchController?
@@ -22,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let code = value("--set-language") {
             ConfigStore.setLanguage(code)
             exit(0)
+        }
+        if args.contains("--import-thread-studio") {
+            runThreadStudioImportAndExit()
+            return
         }
         NSApp.mainMenu = makeMainMenu()
 
@@ -84,5 +91,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.addItem(editItem)
 
         return main
+    }
+
+    private func runThreadStudioImportAndExit() {
+        Task { @MainActor in
+            var cfg = ConfigStore.load().config
+            guard let obsSpec = cfg.obsidian else {
+                fputs("ERROR: Obsidian vault is not configured in config.json\n", stderr)
+                exit(1)
+            }
+            let importResult = await ThreadStudioImporter.importFromVault(spec: obsSpec, demo: false)
+            switch importResult {
+            case .failure(let err):
+                fputs("ERROR: \(err.message)\n", stderr)
+                exit(1)
+            case .success(let outcome):
+                var threadTab = cfg.tabs.first(where: { $0.type == .thread }) ?? TabSpec(
+                    type: .thread,
+                    title: L.s("发送到X", "Post to X"),
+                    color: ThemeColorTone.cyanHex,
+                    xAutoSplit: true,
+                    xLogToDiary: true
+                )
+                if !outcome.accounts.isEmpty {
+                    threadTab.xAccounts = outcome.accounts
+                }
+                if let defID = outcome.defaultAccountID, !defID.isEmpty {
+                    threadTab.defaultXAccountID = defID
+                }
+                threadTab.xPostTag = outcome.postTag
+                threadTab.xAutoSplit = outcome.autoSplit ? nil : false
+                threadTab.xPremiumLongPosts = outcome.premiumLongPosts ? true : nil
+
+                if let idx = cfg.tabs.firstIndex(where: { $0.type == .thread }) {
+                    cfg.tabs[idx] = threadTab
+                } else {
+                    cfg.tabs.append(threadTab)
+                }
+
+                print("IMPORT: \(outcome.summaryMessage)")
+                var verifyFailed = outcome.cliUnavailable || outcome.missingKeyAccountCount > 0
+                if let primaryID = threadTab.defaultXAccountID ?? threadTab.xAccounts?.first?.id {
+                    let creds = XKeychainStore.load(accountID: primaryID)
+                    if creds.isComplete {
+                        let verify = await XApiStore().verifyAccount(credentials: creds)
+                        switch verify {
+                        case .success(let user):
+                            if var accounts = threadTab.xAccounts,
+                               let i = accounts.firstIndex(where: { $0.id == primaryID }) {
+                                accounts[i].handle = user.username
+                                threadTab.xAccounts = accounts
+                                if let tIdx = cfg.tabs.firstIndex(where: { $0.type == .thread }) {
+                                    cfg.tabs[tIdx] = threadTab
+                                }
+                            }
+                            print("VERIFIED: @\(user.username)")
+                        case .failure(let err):
+                            fputs("VERIFY_ERROR: \(err.message)\n", stderr)
+                            verifyFailed = true
+                        }
+                    } else {
+                        verifyFailed = true
+                    }
+                }
+                try? ConfigStore.save(cfg)
+                exit(verifyFailed ? 1 : 0)
+            }
+        }
     }
 }
