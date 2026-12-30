@@ -21,6 +21,8 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
             result = MarkdownPipelineParser.appendItem(to: current, title: title, stageIndex: stageIndex, stages: config.stages, doneTitle: config.doneTitle)
         case .tags:
             result = TagPipelineParser.appendItem(to: current, title: title, targetSection: targetSection, defaultCaptureTags: config.defaultCaptureTags, stages: config.stages, doneTitle: config.doneTitle, options: config.tagOptions)
+        case .checklist:
+            result = ChecklistPipelineParser.appendItem(to: current, title: title)
         }
         return result.map { updated in
             docs[filePath] = updated
@@ -36,6 +38,8 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
             result = MarkdownPipelineParser.appendOutline(to: current, rawText: rawText, stageIndex: stageIndex, stages: config.stages, doneTitle: config.doneTitle)
         case .tags:
             result = TagPipelineParser.appendOutline(to: current, rawText: rawText, targetSection: targetSection, defaultCaptureTags: config.defaultCaptureTags, stages: config.stages, doneTitle: config.doneTitle, options: config.tagOptions)
+        case .checklist:
+            result = ChecklistPipelineParser.appendOutline(to: current, rawText: rawText)
         }
         return result.map { payload in
             docs[filePath] = payload.updated
@@ -64,6 +68,8 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
             result = MarkdownPipelineParser.moveItem(in: current, lineIndex: item.lineIndex, expectedRawLine: item.rawLine, toStageIndex: toStageIndex, toDone: toDone, stages: config.stages, doneTitle: config.doneTitle)
         case .tags:
             result = TagPipelineParser.moveItem(in: current, lineIndex: item.lineIndex, expectedRawLine: item.rawLine, toStageIndex: toStageIndex, toDone: toDone, stages: config.stages, doneTitle: config.doneTitle, options: config.tagOptions)
+        case .checklist:
+            result = ChecklistPipelineParser.toggleDone(in: current, lineIndex: item.lineIndex, expectedRawLine: item.rawLine, toDone: toDone)
         }
         return result.map { updated in
             docs[item.filePath] = updated
@@ -117,6 +123,8 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
             return seedHeadingsDocument(stages: config.stages, doneTitle: config.doneTitle)
         case .tags:
             return seedTagsDocument(config: config)
+        case .checklist:
+            return seedChecklistDocument()
         }
     }
 
@@ -159,6 +167,23 @@ final class DemoMarkdownPipeline: MarkdownPipelineBackend {
         - \(L.s("对比多模块与单模块编译差异", "Compare SPM multi-module vs single-module builds")) \(s2Tag) #video
         - \(L.s("整理双语快照回归门禁方案", "Summarize bilingual snapshot regression gates")) \(doneTag) #article
         - \(L.s("已归档旧方案备忘", "Old archived draft note")) \(excludedTag) #article
+        """
+    }
+
+    private func seedChecklistDocument() -> String {
+        let period = PipelineMonthPeriod.current()
+        return """
+        ---
+        journal: 每月
+        journal-date: \(period.yyyy)-\(period.mm)-01
+        ---
+        - [ ] \(L.s("梳理本月 3 个核心交付里程碑", "Review 3 core milestones for this month"))
+        \t- \(L.s("确认 PR 自动审查与双构建门禁", "Confirm PR review loop and dual-build gate"))
+        \t- \(L.s("整理月度复盘与下月优先级", "Draft monthly retrospective and next priorities"))
+        - [ ] \(L.s("预约体检并复查年度预算", "Schedule annual checkup and review budget"))
+        - [ ] \(L.s("把 [[灵感收件箱]] 中高价值选题推进到录制队列", "Move top topics from [[Ideas]] into recording queue"))
+        - [x] \(L.s("完成 NotchPad 1.18 发布的配置备份", "Back up NotchPad config before 1.18 upgrade"))
+        - [x] \(L.s("清理旧的临时测试分支", "Prune stale temporary test branches"))
         """
     }
 }

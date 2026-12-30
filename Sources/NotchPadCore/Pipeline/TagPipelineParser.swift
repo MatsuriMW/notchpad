@@ -31,6 +31,9 @@ public enum TagPipelineParser {
                 options: config.tagOptions
             )
             return MarkdownPipelineDocument(items: items, sectionHeadings: sectionHeadings(in: text))
+        case .checklist:
+            let items = ChecklistPipelineParser.parse(text: text, filePath: filePath)
+            return MarkdownPipelineDocument(items: items, sectionHeadings: [])
         }
     }
 

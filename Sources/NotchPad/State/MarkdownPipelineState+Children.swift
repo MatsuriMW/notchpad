@@ -61,10 +61,12 @@ extension MarkdownPipelineState {
         oldPinKey: String,
         mutation: OutlineBulletMutation,
         spec: TabSpec,
+        month: PipelineMonthPeriod? = nil,
+        boundary: DayBoundary = .midnight,
         onNeedsChildrenConfirm: ((Int) -> Void)? = nil
     ) {
         writeNotice = nil
-        let config = spec.markdownPipelineConfig
+        let config = spec.markdownPipelineConfig(for: month, boundary: boundary)
         Task {
             switch await backend.mutateChildLine(
                 filePath: filePath,
@@ -91,7 +93,7 @@ extension MarkdownPipelineState {
                 onNeedsChildrenConfirm?(count)
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(filePath: filePath, spec: spec, force: true)
+                refresh(filePath: filePath, spec: spec, month: month, boundary: boundary, force: true)
             }
         }
     }

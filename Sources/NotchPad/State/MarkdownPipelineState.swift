@@ -14,6 +14,7 @@ final class MarkdownPipelineState: ObservableObject {
     @Published var editDraft = ""
     @Published var editingChild: PipelineChildEditTarget?
     @Published var childEditDraft = ""
+    @Published var selectedMonthByTemplate: [String: PipelineMonthPeriod] = [:]
 
     var titleDragActive = false
     var dragging: (item: MarkdownPipelineItem, at: Date)?
@@ -79,10 +80,10 @@ final class MarkdownPipelineState: ObservableObject {
         watcher?.update(filePaths: Array(next.keys))
     }
 
-    func refresh(filePath: String, spec: TabSpec, force: Bool = false) {
+    func refresh(filePath: String, spec: TabSpec, month: PipelineMonthPeriod? = nil, boundary: DayBoundary = .midnight, force: Bool = false) {
         guard force || Date().timeIntervalSince(lastLoad[filePath] ?? .distantPast) > 1.5 else { return }
         lastLoad[filePath] = Date()
-        let config = spec.markdownPipelineConfig
+        let config = spec.markdownPipelineConfig(for: month, boundary: boundary)
         Task {
             switch await backend.load(filePath: filePath, config: config) {
             case .success(let doc):
@@ -96,11 +97,11 @@ final class MarkdownPipelineState: ObservableObject {
         }
     }
 
-    func add(_ title: String, filePath: String, spec: TabSpec, stageIndex: Int = 0, targetSection: String? = nil) {
+    func add(_ title: String, filePath: String, spec: TabSpec, stageIndex: Int = 0, targetSection: String? = nil, month: PipelineMonthPeriod? = nil, boundary: DayBoundary = .midnight) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         writeNotice = nil
-        let config = spec.markdownPipelineConfig
+        let config = spec.markdownPipelineConfig(for: month, boundary: boundary)
         Task {
             switch await backend.append(filePath: filePath, title: trimmed, stageIndex: stageIndex, targetSection: targetSection, config: config) {
             case .success(let doc):
@@ -111,7 +112,7 @@ final class MarkdownPipelineState: ObservableObject {
                 lastLoad[filePath] = Date()
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(filePath: filePath, spec: spec, force: true)
+                refresh(filePath: filePath, spec: spec, month: month, boundary: boundary, force: true)
             }
         }
     }
@@ -122,12 +123,14 @@ final class MarkdownPipelineState: ObservableObject {
         spec: TabSpec,
         stageIndex: Int = 0,
         targetSection: String? = nil,
+        month: PipelineMonthPeriod? = nil,
+        boundary: DayBoundary = .midnight,
         completion: ((Result<Int, MarkdownPipelineError>) -> Void)? = nil
     ) {
         let cleaned = rawText.replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
         writeNotice = nil
-        let config = spec.markdownPipelineConfig
+        let config = spec.markdownPipelineConfig(for: month, boundary: boundary)
         Task {
             switch await backend.appendOutline(filePath: filePath, rawText: rawText, stageIndex: stageIndex, targetSection: targetSection, config: config) {
             case .success(let payload):
@@ -139,7 +142,7 @@ final class MarkdownPipelineState: ObservableObject {
                 completion?(.success(payload.addedCount))
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(filePath: filePath, spec: spec, force: true)
+                refresh(filePath: filePath, spec: spec, month: month, boundary: boundary, force: true)
                 completion?(.failure(err))
             }
         }
@@ -149,10 +152,12 @@ final class MarkdownPipelineState: ObservableObject {
         _ item: MarkdownPipelineItem,
         childText: String,
         spec: TabSpec,
+        month: PipelineMonthPeriod? = nil,
+        boundary: DayBoundary = .midnight,
         completion: ((Result<[MarkdownPipelineItem], MarkdownPipelineError>) -> Void)? = nil
     ) {
         writeNotice = nil
-        let config = spec.markdownPipelineConfig
+        let config = spec.markdownPipelineConfig(for: month, boundary: boundary)
         Task {
             switch await backend.appendChildLine(item: item, childText: childText, config: config) {
             case .success(let doc):
@@ -163,26 +168,30 @@ final class MarkdownPipelineState: ObservableObject {
                 completion?(.success(doc.items))
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(filePath: item.filePath, spec: spec, force: true)
+                refresh(filePath: item.filePath, spec: spec, month: month, boundary: boundary, force: true)
                 completion?(.failure(err))
             }
         }
     }
 
-    func advance(_ item: MarkdownPipelineItem, spec: TabSpec) {
+    func advance(_ item: MarkdownPipelineItem, spec: TabSpec, month: PipelineMonthPeriod? = nil, boundary: DayBoundary = .midnight) {
+        if spec.resolvedPipelineMode == .checklist {
+            place(item, toStageIndex: item.isDone ? 0 : nil, toDone: !item.isDone, spec: spec, month: month, boundary: boundary)
+            return
+        }
         let count = spec.pipelineStages.count
         if item.isDone {
-            place(item, toStageIndex: max(0, count - 1), toDone: false, spec: spec)
+            place(item, toStageIndex: max(0, count - 1), toDone: false, spec: spec, month: month, boundary: boundary)
         } else if let current = item.stageIndex, current + 1 < count {
-            place(item, toStageIndex: current + 1, toDone: false, spec: spec)
+            place(item, toStageIndex: current + 1, toDone: false, spec: spec, month: month, boundary: boundary)
         } else {
-            place(item, toStageIndex: nil, toDone: true, spec: spec)
+            place(item, toStageIndex: nil, toDone: true, spec: spec, month: month, boundary: boundary)
         }
     }
 
-    func place(_ item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, spec: TabSpec) {
+    func place(_ item: MarkdownPipelineItem, toStageIndex: Int?, toDone: Bool, spec: TabSpec, month: PipelineMonthPeriod? = nil, boundary: DayBoundary = .midnight) {
         writeNotice = nil
-        let config = spec.markdownPipelineConfig
+        let config = spec.markdownPipelineConfig(for: month, boundary: boundary)
         Task {
             switch await backend.move(item: item, toStageIndex: toStageIndex, toDone: toDone, config: config) {
             case .success(let doc):
@@ -192,7 +201,7 @@ final class MarkdownPipelineState: ObservableObject {
                 lastLoad[item.filePath] = Date()
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(filePath: item.filePath, spec: spec, force: true)
+                refresh(filePath: item.filePath, spec: spec, month: month, boundary: boundary, force: true)
             }
         }
     }
@@ -219,11 +228,11 @@ final class MarkdownPipelineState: ObservableObject {
         rename(item, to: editDraft, spec: spec)
     }
 
-    func rename(_ item: MarkdownPipelineItem, to newTitle: String, spec: TabSpec) {
+    func rename(_ item: MarkdownPipelineItem, to newTitle: String, spec: TabSpec, month: PipelineMonthPeriod? = nil, boundary: DayBoundary = .midnight) {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != item.rawTitle else { return }
         writeNotice = nil
-        let config = spec.markdownPipelineConfig
+        let config = spec.markdownPipelineConfig(for: month, boundary: boundary)
         Task {
             switch await backend.updateTitle(item: item, newTitle: trimmed, config: config) {
             case .success(let doc):
@@ -233,18 +242,18 @@ final class MarkdownPipelineState: ObservableObject {
                 lastLoad[item.filePath] = Date()
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(filePath: item.filePath, spec: spec, force: true)
+                refresh(filePath: item.filePath, spec: spec, month: month, boundary: boundary, force: true)
             }
         }
     }
 
-    func delete(_ item: MarkdownPipelineItem, spec: TabSpec) {
+    func delete(_ item: MarkdownPipelineItem, spec: TabSpec, month: PipelineMonthPeriod? = nil, boundary: DayBoundary = .midnight) {
         if editingItemID == item.id {
             editingItemID = nil
             onEditingChanged(false)
         }
         writeNotice = nil
-        let config = spec.markdownPipelineConfig
+        let config = spec.markdownPipelineConfig(for: month, boundary: boundary)
         Task {
             switch await backend.delete(item: item, config: config) {
             case .success(let doc):
@@ -254,7 +263,7 @@ final class MarkdownPipelineState: ObservableObject {
                 lastLoad[item.filePath] = Date()
             case .failure(let err):
                 writeNotice = err.localizedMessage
-                refresh(filePath: item.filePath, spec: spec, force: true)
+                refresh(filePath: item.filePath, spec: spec, month: month, boundary: boundary, force: true)
             }
         }
     }
@@ -270,15 +279,15 @@ final class MarkdownPipelineState: ObservableObject {
         titleDragActive = false
     }
 
-    func drop(onStage stageIndex: Int, filePath: String, spec: TabSpec) -> Bool {
+    func drop(onStage stageIndex: Int, filePath: String, spec: TabSpec, month: PipelineMonthPeriod? = nil, boundary: DayBoundary = .midnight) -> Bool {
         guard let item = takeDragged(matchingFile: filePath) else { return false }
-        place(item, toStageIndex: stageIndex, toDone: false, spec: spec)
+        place(item, toStageIndex: stageIndex, toDone: false, spec: spec, month: month, boundary: boundary)
         return true
     }
 
-    func dropDone(filePath: String, spec: TabSpec) -> Bool {
+    func dropDone(filePath: String, spec: TabSpec, month: PipelineMonthPeriod? = nil, boundary: DayBoundary = .midnight) -> Bool {
         guard let item = takeDragged(matchingFile: filePath) else { return false }
-        place(item, toStageIndex: nil, toDone: true, spec: spec)
+        place(item, toStageIndex: nil, toDone: true, spec: spec, month: month, boundary: boundary)
         return true
     }
 

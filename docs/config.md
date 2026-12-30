@@ -123,8 +123,9 @@
 
 | 字段 | 说明 |
 |---|---|
-| `file` | 可选。绑定一个自定义 Markdown 文件路径（支持 `/`、`~`，或相对于 Obsidian Vault / 配置目录）；留空时使用 Apple 提醒事项。也可在内置设置「流水线文件绑定」中直接选择、新建或解绑 |
-| `pipelineMode` | 可选。`"headings"`（默认，按 `## 阶段名` 搬移条目）或 `"tags"`（保留原有 `## 分组` 标题，原地改写 `#<stageTagPrefix>/<stage>` 行内标签；展示与全局搜索会自动隐藏标签，并把活跃推进阶段排在初始阶段前） |
+| `file` | 可选。绑定一个自定义 Markdown 文件路径（支持 `/`、`~`，或相对于 Obsidian Vault / 配置目录；支持 `{{YYYY}}`、`{{MM}}`、`{{M}}` 月度模板占位符，自动跟随 `obsidian.dayStart` 逻辑月并在工具栏切换上/下月）；留空时使用 Apple 提醒事项。也可在内置设置「流水线文件绑定」中直接选择、新建或解绑 |
+| `newFileTemplate` | 可选。绑定文件不存在、首次写入或确认新建时自动写入的初始内容模板（支持 `{{YYYY}}`、`{{MM}}`、`{{M}}`，适合月度日记 YAML frontmatter） |
+| `pipelineMode` | 可选。`"headings"`（默认，按 `## 阶段名` 搬移条目）、`"tags"`（保留原有 `## 分组` 标题，原地改写 `#<stageTagPrefix>/<stage>` 行内标签；展示与全局搜索会自动隐藏标签，并把活跃推进阶段排在初始阶段前）或 `"checklist"`（单文件清单模式：解析全文件顶层列表项并原地切换 `- [ ]` / `- [x]`，底部可折叠「已完成」区） |
 | `stageTagPrefix` | 可选（`tags` 模式）。行内阶段标签前缀，默认 `"status"`，对应 `#status/<stage>` |
 | `omitFirstStageTag` | 可选（`tags` 模式）。布尔值，默认 `true`。无阶段标签的条目归入第 0 阶段；退回第 0 阶段时移除阶段标签 |
 | `excludedStageTags` | 可选（`tags` 模式）。需从主视图与完成区隐藏的终态标签名数组，例如 `["archived"]` |

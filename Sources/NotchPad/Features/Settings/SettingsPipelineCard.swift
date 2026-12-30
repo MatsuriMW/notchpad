@@ -18,8 +18,8 @@ struct SettingsPipelineCard: View {
                         row(rawIndex: rawIndex, tab: tab)
                     }
                     Text(L.s(
-                        "支持按「## 阶段名」搬移条目，或保持原分组原地改写「#prefix/阶段」行内标签；未绑定时继续使用 Apple 提醒事项。",
-                        "Sync stages either by '## Heading' sections or in-place '#prefix/stage' inline tags. Unbind to use Apple Reminders."
+                        "支持按「## 阶段名」搬移、原地改写「#prefix/阶段」标签，或单文件「清单」模式（- [ ] / - [x]）；路径支持 {{YYYY}}/{{MM}} 按月自动切换，未绑定时使用 Apple 提醒事项。",
+                        "Sync by '## Heading', in-place '#prefix/stage' tags, or flat 'Checklist' (- [ ] / - [x]). Paths support {{YYYY}}/{{MM}} monthly templates. Unbind to use Apple Reminders."
                     ))
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.faint)
@@ -29,7 +29,7 @@ struct SettingsPipelineCard: View {
     }
 
     private func row(rawIndex: Int, tab: TabSpec) -> some View {
-        let resolvedPath = tab.resolvedPipelineFilePath(obsidian: model.diarySource.obsidianSpec)
+        let resolvedPath = model.resolvedPipelineFilePath(for: tab)
         let color = model.accent(for: tab, rawIndex: rawIndex)
 
         return VStack(alignment: .leading, spacing: 7) {
@@ -88,7 +88,8 @@ struct SettingsPipelineCard: View {
                         mode: tab.resolvedPipelineMode,
                         stages: (tab.stages ?? []).map(\.title),
                         doneTitle: tab.resolvedDoneTitle,
-                        showDone: tab.showDone ?? true
+                        showDone: tab.showDone ?? true,
+                        initialContent: tab.resolvedNewFileContent(for: model.resolvedPipelineMonth(for: tab), boundary: model.diaryDayBoundary)
                     )
                     Button { model.openLocalOrObsidianFile(resolvedPath, sourceKind: sourceKind, displayLabel: (resolvedPath as NSString).lastPathComponent) } label: {
                         Image(systemName: "arrow.up.right")
@@ -133,7 +134,8 @@ struct SettingsPipelineCard: View {
     }
 
     private func modeConfigSection(rawIndex: Int, tab: TabSpec, accent: Color) -> some View {
-        let isTagMode = tab.resolvedPipelineMode == .tags
+        let mode = tab.resolvedPipelineMode
+        let isTagMode = mode == .tags
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(L.s("同步模式", "Mode"))
@@ -141,7 +143,7 @@ struct SettingsPipelineCard: View {
                     .foregroundStyle(Theme.dim)
                 SelectablePill(
                     title: L.s("按标题", "By Headings"),
-                    selected: !isTagMode,
+                    selected: mode == .headings,
                     accent: accent,
                     fontSize: 10,
                     horizontalPadding: 7.5,
@@ -163,6 +165,16 @@ struct SettingsPipelineCard: View {
                             spec.stageTagPrefix = "status"
                         }
                     }
+                }
+                SelectablePill(
+                    title: L.s("清单", "Checklist"),
+                    selected: mode == .checklist,
+                    accent: accent,
+                    fontSize: 10,
+                    horizontalPadding: 7.5,
+                    verticalPadding: 2
+                ) {
+                    model.updatePipelineTab(at: rawIndex) { $0.pipelineMode = .checklist }
                 }
                 Spacer(minLength: 4)
                 presetMenu(rawIndex: rawIndex)

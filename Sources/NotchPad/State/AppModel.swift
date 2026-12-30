@@ -283,6 +283,9 @@ final class AppModel: ObservableObject {
             notes.refresh(folder: tab.folderName)
         case .pipeline:
             refreshPipelineFile(for: tab)
+            if tab.isMonthlyTemplate {
+                syncPipelineWatchers()
+            }
         default:
             break
         }
