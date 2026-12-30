@@ -399,13 +399,40 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
     private static func matchMutatedTask(
         in parsed: [ObsidianTask],
         updatedLine: String?,
-        fallbackID: String
+        fallbackTask: ObsidianTask
     ) -> Result<ObsidianTask, ObsidianWriteError> {
         if let updatedLine,
            let matched = parsed.first(where: { $0.rawLine == updatedLine }) {
             return .success(matched)
         }
-        return parsed.first(where: { $0.id == fallbackID }).map(Result.success) ?? .failure(.lineChanged)
+        if let matched = parsed.first(where: { $0.id == fallbackTask.id }) {
+            return .success(matched)
+        }
+        if let updatedLine, let bullet = OutlineBulletCodec.parseBulletLine(updatedLine) {
+            return .success(ObsidianTask(
+                id: fallbackTask.id,
+                filePath: fallbackTask.filePath,
+                fileName: fallbackTask.fileName,
+                day: fallbackTask.day,
+                dayKey: fallbackTask.dayKey,
+                lineIndex: fallbackTask.lineIndex,
+                keyword: bullet.effectiveKeyword ?? "",
+                isCheckbox: bullet.isCheckbox,
+                isDone: bullet.isDone,
+                priority: bullet.priority,
+                title: bullet.cleanTitle.isEmpty ? bullet.rawTitle : bullet.cleanTitle,
+                rawTitle: bullet.rawTitle,
+                childLineCount: fallbackTask.childLineCount,
+                childLines: fallbackTask.childLines,
+                timePrefix: fallbackTask.timePrefix,
+                effectiveTimePrefix: fallbackTask.effectiveTimePrefix,
+                isAgentRecord: fallbackTask.isAgentRecord,
+                timeRangeText: fallbackTask.timeRangeText,
+                origin: fallbackTask.origin,
+                rawLine: updatedLine
+            ))
+        }
+        return .failure(.lineChanged)
     }
 
     func toggleDone(task: ObsidianTask, restoreKeyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
@@ -415,7 +442,7 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             ObsidianTaskParser.toggleLine(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, toDone: targetDone, restoreKeyword: restoreKeyword)
                 .map { (updatedText: $0.updatedText, updatedLine: $0.updatedLine) }
         }
-        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackID: task.id) }
+        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackTask: task) }
     }
 
     func setKeyword(task: ObsidianTask, keyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
@@ -424,7 +451,7 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             ObsidianTaskParser.setKeyword(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, to: keyword)
                 .map { (updatedText: $0.updatedText, updatedLine: $0.updatedLine) }
         }
-        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackID: task.id) }
+        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackTask: task) }
     }
 
     func setPriority(task: ObsidianTask, priority: TaskPriority?, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
@@ -433,7 +460,7 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             ObsidianTaskParser.setPriority(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, priority: priority)
                 .map { (updatedText: $0.updatedText, updatedLine: $0.updatedLine) }
         }
-        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackID: task.id) }
+        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackTask: task) }
     }
 
     func updateTitle(task: ObsidianTask, newTitle: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
@@ -442,7 +469,7 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             ObsidianTaskParser.updateTitle(in: md, lineIndex: task.lineIndex, expectedRawLine: task.rawLine, newTitle: newTitle)
                 .map { (updatedText: $0.updatedText, updatedLine: $0.updatedLine) }
         }
-        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackID: task.id) }
+        return res.flatMap { Self.matchMutatedTask(in: $0.tasks, updatedLine: $0.updatedLine, fallbackTask: task) }
     }
 
     func delete(task: ObsidianTask, includeChildren: Bool, source: DiarySourceConfig) async -> Result<Void, ObsidianWriteError> {

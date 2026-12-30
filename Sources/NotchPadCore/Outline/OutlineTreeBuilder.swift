@@ -6,12 +6,23 @@ public struct OutlineBlockNode: Identifiable, Equatable, Sendable {
     public let lineOffset: Int
     public let depth: Int
     public let text: String
+    public let cleanTitle: String
     public let orderedMarker: String?
+    public let rawLine: String
+    public let keyword: String?
+    public let isCheckbox: Bool
+    public let isDone: Bool
+    public let priority: TaskPriority?
+    public let childLines: [String]
     public let children: [OutlineBlockNode]
     public let descendantCount: Int
 
     public var hasChildren: Bool {
         !children.isEmpty
+    }
+
+    public var isTaskLine: Bool {
+        isCheckbox || keyword != nil
     }
 
     public init(
@@ -20,13 +31,27 @@ public struct OutlineBlockNode: Identifiable, Equatable, Sendable {
         depth: Int,
         text: String,
         orderedMarker: String? = nil,
+        rawLine: String = "",
+        keyword: String? = nil,
+        isCheckbox: Bool = false,
+        isDone: Bool = false,
+        priority: TaskPriority? = nil,
+        cleanTitle: String? = nil,
+        childLines: [String] = [],
         children: [OutlineBlockNode] = []
     ) {
         self.id = id
         self.lineOffset = lineOffset
         self.depth = depth
         self.text = text
+        self.cleanTitle = cleanTitle ?? text
         self.orderedMarker = orderedMarker
+        self.rawLine = rawLine
+        self.keyword = keyword
+        self.isCheckbox = isCheckbox
+        self.isDone = isDone
+        self.priority = priority
+        self.childLines = childLines
         self.children = children
         self.descendantCount = children.reduce(0) { $0 + 1 + $1.descendantCount }
     }
@@ -35,14 +60,21 @@ public struct OutlineBlockNode: Identifiable, Equatable, Sendable {
 /// Converts raw indented Markdown child lines into a true hierarchical tree using visual indentation.
 /// Properly handles mixed tabs (4 columns) and spaces (2/4 columns) without skipping depth levels.
 public enum OutlineTreeBuilder {
-    private static let bulletRegex = try! NSRegularExpression(pattern: #"^([-*+]|\d+[.)])[ \t]+"#)
-
-    public static func buildTree(from rawChildLines: [String]) -> [OutlineBlockNode] {
+    public static func buildTree(
+        from rawChildLines: [String],
+        keywords: ObsidianKeywordConfig = .default
+    ) -> [OutlineBlockNode] {
         struct FlatEntry {
             let lineOffset: Int
             let indent: Int
+            let rawLine: String
             let orderedMarker: String?
-            let text: String
+            let rawTitle: String
+            let cleanTitle: String
+            let keyword: String?
+            let isCheckbox: Bool
+            let isDone: Bool
+            let priority: TaskPriority?
         }
 
         var entries: [FlatEntry] = []
@@ -51,34 +83,53 @@ public enum OutlineTreeBuilder {
         for (offset, raw) in rawChildLines.enumerated() {
             let trimmed = raw.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { continue }
-            let stripped = stripBulletAndMarker(from: trimmed)
-            let cleaned = MarkdownLinePrimitives.cleanEditableTitle(stripped.text)
-            guard !cleaned.isEmpty else { continue }
             let indent = OutlinePasteNormalizer.visualIndent(of: raw)
+
+            if let parsed = OutlineBulletCodec.parseBulletLine(raw, keywords: keywords) {
+                guard !parsed.cleanTitle.isEmpty || !parsed.rawTitle.isEmpty else { continue }
+                entries.append(FlatEntry(
+                    lineOffset: offset,
+                    indent: indent,
+                    rawLine: raw,
+                    orderedMarker: parsed.orderedMarker,
+                    rawTitle: parsed.rawTitle,
+                    cleanTitle: parsed.cleanTitle.isEmpty ? parsed.rawTitle : parsed.cleanTitle,
+                    keyword: parsed.keyword,
+                    isCheckbox: parsed.isCheckbox,
+                    isDone: parsed.isDone,
+                    priority: parsed.priority
+                ))
+                continue
+            }
+
+            let stripped = stripFallbackMarker(from: trimmed)
+            let cleanedEditable = MarkdownLinePrimitives.cleanEditableTitle(stripped.text)
+            guard !cleanedEditable.isEmpty else { continue }
+            let cleanedDisplay = MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: cleanedEditable)
             entries.append(FlatEntry(
                 lineOffset: offset,
                 indent: indent,
+                rawLine: raw,
                 orderedMarker: stripped.orderedMarker,
-                text: cleaned
+                rawTitle: cleanedEditable,
+                cleanTitle: cleanedDisplay.isEmpty ? cleanedEditable : cleanedDisplay,
+                keyword: nil,
+                isCheckbox: false,
+                isDone: false,
+                priority: nil
             ))
         }
 
         guard !entries.isEmpty else { return [] }
 
         final class MutableNode {
-            let lineOffset: Int
-            let indent: Int
+            let entry: FlatEntry
             let depth: Int
-            let orderedMarker: String?
-            let text: String
             var children: [MutableNode] = []
 
-            init(lineOffset: Int, indent: Int, depth: Int, orderedMarker: String?, text: String) {
-                self.lineOffset = lineOffset
-                self.indent = indent
+            init(entry: FlatEntry, depth: Int) {
+                self.entry = entry
                 self.depth = depth
-                self.orderedMarker = orderedMarker
-                self.text = text
             }
         }
 
@@ -86,17 +137,11 @@ public enum OutlineTreeBuilder {
         var stack: [MutableNode] = []
 
         for entry in entries {
-            while let top = stack.last, entry.indent <= top.indent {
+            while let top = stack.last, entry.indent <= top.entry.indent {
                 stack.removeLast()
             }
             let depth = stack.count
-            let node = MutableNode(
-                lineOffset: entry.lineOffset,
-                indent: entry.indent,
-                depth: depth,
-                orderedMarker: entry.orderedMarker,
-                text: entry.text
-            )
+            let node = MutableNode(entry: entry, depth: depth)
             if let parent = stack.last {
                 parent.children.append(node)
             } else {
@@ -108,12 +153,20 @@ public enum OutlineTreeBuilder {
         func freeze(_ nodes: [MutableNode], prefix: String) -> [OutlineBlockNode] {
             nodes.enumerated().map { idx, item in
                 let id = prefix.isEmpty ? "\(idx)" : "\(prefix).\(idx)"
+                let childSlice = MarkdownLinePrimitives.extractChildLines(in: rawChildLines, parentIndex: item.entry.lineOffset)
                 return OutlineBlockNode(
                     id: id,
-                    lineOffset: item.lineOffset,
+                    lineOffset: item.entry.lineOffset,
                     depth: item.depth,
-                    text: item.text,
-                    orderedMarker: item.orderedMarker,
+                    text: item.entry.rawTitle,
+                    orderedMarker: item.entry.orderedMarker,
+                    rawLine: item.entry.rawLine,
+                    keyword: item.entry.keyword,
+                    isCheckbox: item.entry.isCheckbox,
+                    isDone: item.entry.isDone,
+                    priority: item.entry.priority,
+                    cleanTitle: item.entry.cleanTitle,
+                    childLines: childSlice,
                     children: freeze(item.children, prefix: id)
                 )
             }
@@ -122,19 +175,33 @@ public enum OutlineTreeBuilder {
         return freeze(roots, prefix: "")
     }
 
-    private static func stripBulletAndMarker(from trimmedLine: String) -> (text: String, orderedMarker: String?) {
+    private static func stripFallbackMarker(from trimmedLine: String) -> (text: String, orderedMarker: String?) {
         if let m = OutlinePasteNormalizer.matchLeadingMarker(in: trimmedLine) {
             let marker = m.isOrdered ? m.ordinal.map { "\($0)." } : nil
             return (String(trimmedLine.dropFirst(m.consumedLength)), marker)
         }
-        let ns = trimmedLine as NSString
-        guard let match = bulletRegex.firstMatch(in: trimmedLine, range: NSRange(location: 0, length: ns.length)),
-              let range = Range(match.range, in: trimmedLine)
-        else {
-            return (trimmedLine, nil)
+        return (trimmedLine, nil)
+    }
+}
+
+/// Caps expanded direct child blocks to the latest `defaultVisibleLimit` entries by default so long outlines stay crisp.
+public enum OutlineChildWindowPolicy {
+    public static let defaultVisibleLimit = 5
+
+    public static func visibleSlice(
+        from nodes: [OutlineBlockNode],
+        limit: Int = defaultVisibleLimit,
+        newestFirst: Bool = false,
+        showAll: Bool = false
+    ) -> (nodes: [OutlineBlockNode], hiddenCount: Int) {
+        let clampedLimit = max(1, limit)
+        guard nodes.count > clampedLimit, !showAll else {
+            return (nodes, 0)
         }
-        let raw = String(trimmedLine[range]).trimmingCharacters(in: .whitespaces)
-        let ordered: String? = raw.first?.isNumber == true ? raw : nil
-        return (String(trimmedLine[range.upperBound...]), ordered)
+        let hidden = nodes.count - clampedLimit
+        let slice = newestFirst
+            ? Array(nodes.prefix(clampedLimit))
+            : Array(nodes.suffix(clampedLimit))
+        return (slice, hidden)
     }
 }

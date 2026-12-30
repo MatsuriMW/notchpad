@@ -12,9 +12,10 @@ struct TodoRowProgressBackground: View {
     var activeColor: Color = Theme.taskTodo
     var isHandleHovered: Bool = false
     var isDragging: Bool = false
+    var cornerRadius: CGFloat = 8
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if let progress {
             let clamped = TodoProgress.clamp(progress)
             let tint = todoProgressColor(clamped, activeColor: activeColor)
@@ -268,6 +269,74 @@ struct TodoRowProgressEdgeHandle: View {
         } else if !active && cursorPushed {
             NSCursor.pop()
             cursorPushed = false
+        }
+    }
+}
+
+/// Isolates `TodoProgressState` observation to the row's progress background and drag strip.
+struct TodoRowProgressContainer<Content: View>: View {
+    let pinKey: String
+    @ObservedObject var todoProgress: TodoProgressState
+    let isPinned: Bool
+    let isHovered: Bool
+    let activeColor: Color
+    var handleEnabled: Bool = true
+    var cornerRadius: CGFloat = 8
+    @Binding var isHandleHovered: Bool
+    @Binding var isDragging: Bool
+    @ViewBuilder let content: () -> Content
+
+    private static var trackSpace: String { "todoRowProgressTrack" }
+
+    var body: some View {
+        let progress = todoProgress.progress(for: pinKey)
+        content()
+            .coordinateSpace(name: Self.trackSpace)
+            .background(
+                TodoRowProgressBackground(
+                    progress: progress,
+                    isPinned: isPinned,
+                    isHovered: isHovered,
+                    activeColor: activeColor,
+                    isHandleHovered: isHandleHovered,
+                    isDragging: isDragging,
+                    cornerRadius: cornerRadius
+                )
+            )
+            .overlay {
+                if progress != nil {
+                    TodoRowProgressEdgeHandle(
+                        progress: progress,
+                        coordinateSpaceName: Self.trackSpace,
+                        enabled: handleEnabled,
+                        isHandleHovered: $isHandleHovered,
+                        isDragging: $isDragging,
+                        onDragStart: { todoProgress.beginDrag(for: pinKey) },
+                        onPreview: { pct in todoProgress.previewProgress(pct, for: pinKey) },
+                        onCommit: { pct in todoProgress.commitProgress(pct, for: pinKey) },
+                        onDragEnd: { todoProgress.endDrag(for: pinKey) }
+                    )
+                }
+            }
+    }
+}
+
+/// Isolates `TodoProgressState` observation for the compact percentage badge.
+struct TodoRowProgressBadgeSlot: View {
+    let pinKey: String
+    @ObservedObject var todoProgress: TodoProgressState
+    let activeColor: Color
+    let isDragging: Bool
+
+    var body: some View {
+        if let progress = todoProgress.progress(for: pinKey) {
+            TodoProgressBadge(
+                progress: progress,
+                activeColor: activeColor,
+                isDragging: isDragging
+            ) { value in
+                todoProgress.setProgress(value, for: pinKey)
+            }
         }
     }
 }

@@ -12,6 +12,8 @@ final class MarkdownPipelineState: ObservableObject {
     @Published var writeNotice: String?
     @Published var editingItemID: String?
     @Published var editDraft = ""
+    @Published var editingChild: PipelineChildEditTarget?
+    @Published var childEditDraft = ""
 
     var titleDragActive = false
     var dragging: (item: MarkdownPipelineItem, at: Date)?
@@ -19,9 +21,11 @@ final class MarkdownPipelineState: ObservableObject {
     var onMakeKey: () -> Void = {}
     var onEditingChanged: (Bool) -> Void = { _ in }
     var onBeginEdit: () -> Void = {}
+    var onChildKeyRenamed: (_ oldKey: String, _ newKey: String) -> Void = { _, _ in }
+    var onChildKeyRemoved: (String) -> Void = { _ in }
 
-    private let backend: MarkdownPipelineBackend
-    private var lastLoad: [String: Date] = [:]
+    let backend: MarkdownPipelineBackend
+    var lastLoad: [String: Date] = [:]
     private var watcher: MarkdownPipelineWatcher?
     private var watchedSpecs: [String: TabSpec] = [:]
 
@@ -203,6 +207,9 @@ final class MarkdownPipelineState: ObservableObject {
     }
 
     func endEdit(save: Bool, spec: TabSpec?) {
+        if editingChild != nil {
+            endEditChild(save: save, spec: spec)
+        }
         guard let id = editingItemID else { return }
         editingItemID = nil
         onEditingChanged(false)
@@ -275,7 +282,7 @@ final class MarkdownPipelineState: ObservableObject {
         return true
     }
 
-    private func applyDocument(_ doc: MarkdownPipelineDocument, for filePath: String) {
+    func applyDocument(_ doc: MarkdownPipelineDocument, for filePath: String) {
         itemsByFile[filePath] = doc.items
         sectionHeadingsByFile[filePath] = doc.sectionHeadings
     }

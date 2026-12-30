@@ -67,7 +67,8 @@ final class NativeDropArea: NSView {
 
 struct TitleHitArea: NSViewRepresentable {
     let text: String
-    let onClick: () -> Void
+    var onClick: (() -> Void)? = nil
+    var onDoubleClick: (() -> Void)? = nil
     let onDragStart: () -> Void
     let onDragEnd: () -> Void
 
@@ -76,6 +77,7 @@ struct TitleHitArea: NSViewRepresentable {
     func updateNSView(_ view: TitleHitView, context: Context) {
         view.text = text
         view.onClick = onClick
+        view.onDoubleClick = onDoubleClick
         view.onDragStart = onDragStart
         view.onDragEnd = onDragEnd
     }
@@ -83,12 +85,14 @@ struct TitleHitArea: NSViewRepresentable {
 
 final class TitleHitView: NSView, NSDraggingSource {
     var text = ""
-    var onClick: () -> Void = {}
+    var onClick: (() -> Void)?
+    var onDoubleClick: (() -> Void)?
     var onDragStart: () -> Void = {}
     var onDragEnd: () -> Void = {}
     private var downAt: NSPoint?
     private var cancelMonitor: Any?
     private var dragCancelled = false
+    private var toggledOnFirstClick = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
@@ -105,6 +109,7 @@ final class TitleHitView: NSView, NSDraggingSource {
         guard let start = downAt else { return }
         let p = event.locationInWindow
         guard hypot(p.x - start.x, p.y - start.y) > 4 else { return }
+        toggledOnFirstClick = false
         downAt = nil
         dragCancelled = false
         cancelMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -124,7 +129,20 @@ final class TitleHitView: NSView, NSDraggingSource {
     override func mouseUp(with event: NSEvent) {
         guard downAt != nil else { return }
         downAt = nil
-        onClick()
+        if event.clickCount >= 2, let onDoubleClick {
+            if toggledOnFirstClick {
+                toggledOnFirstClick = false
+                onClick?()
+            }
+            onDoubleClick()
+            return
+        }
+        if let onClick {
+            toggledOnFirstClick = (onDoubleClick != nil)
+            onClick()
+        } else {
+            toggledOnFirstClick = false
+        }
     }
 
     func draggingSession(_ session: NSDraggingSession,

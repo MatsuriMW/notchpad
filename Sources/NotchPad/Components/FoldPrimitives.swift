@@ -29,9 +29,7 @@ struct CollapsibleGroupHeader<Trailing: View>: View {
             if let onTitleAction {
                 return AnyView(
                     HStack(spacing: 6) {
-                        Button {
-                            withAnimation(.easeOut(duration: 0.16)) { onToggle() }
-                        } label: {
+                        Button(action: onToggle) {
                             chevronIcon
                                 .frame(width: 12, height: 16)
                                 .contentShape(Rectangle())
@@ -55,9 +53,7 @@ struct CollapsibleGroupHeader<Trailing: View>: View {
                 )
             }
             return AnyView(
-                Button {
-                    withAnimation(.easeOut(duration: 0.16)) { onToggle() }
-                } label: {
+                Button(action: onToggle) {
                     headerBody
                 }
                 .buttonStyle(.plain)
@@ -86,7 +82,6 @@ struct CollapsibleGroupHeader<Trailing: View>: View {
             .font(.system(size: 8.5, weight: .bold))
             .foregroundStyle(hover ? Theme.dim : Theme.faint)
             .rotationEffect(.degrees(collapsed ? 0 : 90))
-            .animation(.easeOut(duration: 0.15), value: collapsed)
             .frame(width: 10)
     }
 
@@ -271,11 +266,7 @@ struct FoldAllToggleButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.16)) {
-                action()
-            }
-        } label: {
+        Button(action: action) {
             Image(systemName: allCollapsed ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(allCollapsed ? Theme.cyan : Theme.dim)
@@ -294,16 +285,11 @@ struct ChildLinesDisclosureBadge: View {
     let action: () -> Void
 
     var body: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.15)) {
-                action()
-            }
-        } label: {
+        Button(action: action) {
             HStack(spacing: 2) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 7.5, weight: .bold))
                     .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .animation(.easeOut(duration: 0.14), value: expanded)
                 Text("\(count)")
                     .monospacedDigit()
             }
@@ -328,16 +314,11 @@ struct LongTextDisclosureBadge: View {
     let action: () -> Void
 
     var body: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.15)) {
-                action()
-            }
-        } label: {
+        Button(action: action) {
             HStack(spacing: 2) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 7.5, weight: .bold))
                     .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .animation(.easeOut(duration: 0.14), value: expanded)
                 Text(expanded ? L.s("收起", "Less") : L.s("全文", "More"))
             }
             .font(.system(size: 9.5, weight: .semibold))

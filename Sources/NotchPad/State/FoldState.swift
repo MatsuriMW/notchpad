@@ -1,4 +1,72 @@
-import Foundation
+import SwiftUI
+
+/// Isolated per-item expansion state so toggling one row never triggers parent list re-sorting or group rebuilds.
+@MainActor
+final class ItemFoldState: ObservableObject {
+    @Published var expandedTaskChildren: Set<String> = []
+    @Published var expandedOutlineNodes: Set<String> = []
+    @Published var expandedLongTexts: Set<String> = []
+    @Published var expandedFullOutlines: Set<String> = []
+
+    func isChildrenExpanded(_ key: String) -> Bool {
+        expandedTaskChildren.contains(key)
+    }
+
+    func toggleChildren(_ key: String) {
+        if expandedTaskChildren.contains(key) {
+            expandedTaskChildren.remove(key)
+        } else {
+            expandedTaskChildren.insert(key)
+        }
+    }
+
+    func isOutlineNodeExpanded(taskKey: String, nodeID: String) -> Bool {
+        expandedOutlineNodes.contains("\(taskKey)#\(nodeID)")
+    }
+
+    func toggleOutlineNode(taskKey: String, nodeID: String) {
+        let composite = "\(taskKey)#\(nodeID)"
+        if expandedOutlineNodes.contains(composite) {
+            expandedOutlineNodes.remove(composite)
+        } else {
+            expandedOutlineNodes.insert(composite)
+        }
+    }
+
+    func isLongTextExpanded(_ key: String) -> Bool {
+        expandedLongTexts.contains(key)
+    }
+
+    func toggleLongText(_ key: String) {
+        if expandedLongTexts.contains(key) {
+            expandedLongTexts.remove(key)
+        } else {
+            expandedLongTexts.insert(key)
+        }
+    }
+
+    func isFullOutlineExpanded(_ key: String) -> Bool {
+        expandedFullOutlines.contains(key)
+    }
+
+    func toggleFullOutline(_ key: String) {
+        if expandedFullOutlines.contains(key) {
+            expandedFullOutlines.remove(key)
+        } else {
+            expandedFullOutlines.insert(key)
+        }
+    }
+}
+
+/// Scopes `ItemFoldState` observation strictly to the wrapped row so parent lists stay untouched on expand/collapse.
+struct ItemFoldScope<Content: View>: View {
+    @ObservedObject var itemFold: ItemFoldState
+    @ViewBuilder let content: (ItemFoldState) -> Content
+
+    var body: some View {
+        content(itemFold)
+    }
+}
 
 enum FoldDomain: String, CaseIterable {
     case todoGroups
@@ -15,9 +83,23 @@ enum FoldDomain: String, CaseIterable {
 @MainActor
 final class FoldState: ObservableObject {
     @Published private var collapsed: [FoldDomain: Set<String>] = [:]
-    @Published var expandedTaskChildren: Set<String> = []
-    @Published var expandedOutlineNodes: Set<String> = []
-    @Published var expandedLongTexts: Set<String> = []
+    let itemFold = ItemFoldState()
+    var expandedTaskChildren: Set<String> {
+        get { itemFold.expandedTaskChildren }
+        set { itemFold.expandedTaskChildren = newValue }
+    }
+    var expandedOutlineNodes: Set<String> {
+        get { itemFold.expandedOutlineNodes }
+        set { itemFold.expandedOutlineNodes = newValue }
+    }
+    var expandedLongTexts: Set<String> {
+        get { itemFold.expandedLongTexts }
+        set { itemFold.expandedLongTexts = newValue }
+    }
+    var expandedFullOutlines: Set<String> {
+        get { itemFold.expandedFullOutlines }
+        set { itemFold.expandedFullOutlines = newValue }
+    }
     @Published var pinnedCardCollapsed: Bool = false {
         didSet { persistBool(pinnedCardCollapsed, key: "fold.pinnedCardCollapsed") }
     }
@@ -82,40 +164,35 @@ final class FoldState: ObservableObject {
     }
 
     func isChildrenExpanded(_ key: String) -> Bool {
-        expandedTaskChildren.contains(key)
+        itemFold.isChildrenExpanded(key)
     }
 
     func toggleChildren(_ key: String) {
-        if expandedTaskChildren.contains(key) {
-            expandedTaskChildren.remove(key)
-        } else {
-            expandedTaskChildren.insert(key)
-        }
+        itemFold.toggleChildren(key)
     }
 
     func isOutlineNodeExpanded(taskKey: String, nodeID: String) -> Bool {
-        expandedOutlineNodes.contains("\(taskKey)#\(nodeID)")
+        itemFold.isOutlineNodeExpanded(taskKey: taskKey, nodeID: nodeID)
     }
 
     func toggleOutlineNode(taskKey: String, nodeID: String) {
-        let composite = "\(taskKey)#\(nodeID)"
-        if expandedOutlineNodes.contains(composite) {
-            expandedOutlineNodes.remove(composite)
-        } else {
-            expandedOutlineNodes.insert(composite)
-        }
+        itemFold.toggleOutlineNode(taskKey: taskKey, nodeID: nodeID)
     }
 
     func isLongTextExpanded(_ key: String) -> Bool {
-        expandedLongTexts.contains(key)
+        itemFold.isLongTextExpanded(key)
     }
 
     func toggleLongText(_ key: String) {
-        if expandedLongTexts.contains(key) {
-            expandedLongTexts.remove(key)
-        } else {
-            expandedLongTexts.insert(key)
-        }
+        itemFold.toggleLongText(key)
+    }
+
+    func isFullOutlineExpanded(_ key: String) -> Bool {
+        itemFold.isFullOutlineExpanded(key)
+    }
+
+    func toggleFullOutline(_ key: String) {
+        itemFold.toggleFullOutline(key)
     }
 
     private func storageKey(_ domain: FoldDomain) -> String {

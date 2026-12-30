@@ -151,7 +151,7 @@ struct JotsView: View {
 
 struct JotRow: View {
     let model: AppModel
-    @ObservedObject var fold: FoldState
+    let fold: FoldState
     let jot: Jot
     let accent: Color
     let open: () -> Void
@@ -161,47 +161,53 @@ struct JotRow: View {
 
     private var expandKey: String { "jot:\(jot.id)" }
     private var isLong: Bool { OutlineMarkdownFormatter.isLongSingleBlock(jot.text) }
-    private var isExpanded: Bool { isLong && fold.isLongTextExpanded(expandKey) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(Fmt.time.string(from: jot.date))
-                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(accent.opacity(0.75))
-                .frame(width: 40, alignment: .leading)
-                .padding(.top, 1)
-            RichEntityText(
-                text: isExpanded ? jot.text : jot.headline,
-                fontSize: 13,
-                color: Theme.text,
-                lineLimit: isExpanded ? nil : 2
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if isLong {
-                LongTextDisclosureBadge(expanded: isExpanded) {
-                    fold.toggleLongText(expandKey)
+        ItemFoldScope(itemFold: fold.itemFold) { itemFold in
+            let isExpanded = isLong && itemFold.isLongTextExpanded(expandKey)
+            HStack(alignment: .top, spacing: 10) {
+                Text(Fmt.time.string(from: jot.date))
+                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(accent.opacity(0.75))
+                    .frame(width: 40, alignment: .leading)
+                    .padding(.top, 1)
+                RichEntityText(
+                    text: isExpanded ? jot.text : jot.headline,
+                    fontSize: 13,
+                    color: Theme.text,
+                    lineLimit: isExpanded ? nil : 2
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if isLong {
+                    LongTextDisclosureBadge(expanded: isExpanded) {
+                        itemFold.toggleLongText(expandKey)
+                    }
+                    .padding(.top, 1.5)
                 }
-                .padding(.top, 1.5)
             }
-        }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 12)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover ? Theme.hover : .clear))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .help(jot.text)
-        .onTapGesture(perform: open)
-        .contextMenu {
-            Button(L.s("在备忘录中打开", "Open in Notes"), action: open)
-            EntityActionMenu.items(
-                for: jot.text,
-                model: model,
-                allowWikiLinks: model.diarySource.isObsidian,
-                leadingDivider: true,
-                trailingDivider: true,
-                onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
+            .padding(.vertical, 4)
+            .padding(.horizontal, 12)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover ? Theme.hover : .clear))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+            .help(TaskRowTapHelp.label(canFold: isLong, isExpanded: isExpanded, canEdit: true))
+            .taskRowTap(
+                canFold: isLong,
+                onToggleFold: { itemFold.toggleLongText(expandKey) },
+                onEdit: open
             )
-            Button(L.s("删除（移到最近删除）", "Delete (moves to Recently Deleted)"), role: .destructive, action: delete)
+            .contextMenu {
+                Button(L.s("在备忘录中打开", "Open in Notes"), action: open)
+                EntityActionMenu.items(
+                    for: jot.text,
+                    model: model,
+                    allowWikiLinks: model.diarySource.isObsidian,
+                    leadingDivider: true,
+                    trailingDivider: true,
+                    onOpenWikiLink: model.diarySource.isObsidian ? { link in model.openObsidianWikiLink(link) } : nil
+                )
+                Button(L.s("删除（移到最近删除）", "Delete (moves to Recently Deleted)"), role: .destructive, action: delete)
+            }
         }
     }
 }

@@ -10,7 +10,7 @@ struct UnifiedTodoRow: View {
     @ObservedObject var reminders: RemindersState
     let pins: PinState
     let todoProgress: TodoProgressState
-    @ObservedObject var fold: FoldState
+    let fold: FoldState
     let isPinned: Bool
     let accent: Color
     let showObsidianDay: Bool
@@ -91,13 +91,6 @@ struct UnifiedTodoRow: View {
         childLineCount == 0 && OutlineMarkdownFormatter.isLongSingleBlock(entry.richTitle)
     }
 
-    private var isTitleExpanded: Bool {
-        if childLineCount > 0 {
-            return fold.isChildrenExpanded(entry.pinKey)
-        }
-        return isLongSingleText && fold.isLongTextExpanded(entry.pinKey)
-    }
-
     private var entitySourceText: String {
         guard let task = entry.obsidianTask, !task.childLines.isEmpty else {
             return entry.richTitle
@@ -106,6 +99,13 @@ struct UnifiedTodoRow: View {
     }
 
     var body: some View {
+        ItemFoldScope(itemFold: fold.itemFold) { itemFold in
+            rowContainer(itemFold: itemFold)
+        }
+    }
+
+    @ViewBuilder
+    private func rowContainer(itemFold: ItemFoldState) -> some View {
         Group {
             if isEditingObsidian, case .obsidian(let task) = entry {
                 ItemEditorCard(
@@ -158,7 +158,7 @@ struct UnifiedTodoRow: View {
                 )
             } else {
                 let childLines = entry.obsidianTask?.childLines ?? []
-                let childrenExpanded = !childLines.isEmpty && fold.isChildrenExpanded(entry.pinKey)
+                let childrenExpanded = !childLines.isEmpty && itemFold.isChildrenExpanded(entry.pinKey)
                 TodoRowProgressContainer(
                     pinKey: entry.pinKey,
                     todoProgress: todoProgress,
@@ -170,8 +170,20 @@ struct UnifiedTodoRow: View {
                     isDragging: $progressHandleDragging
                 ) {
                     VStack(alignment: .leading, spacing: 5) {
-                        rowBody
+                        rowBody(itemFold: itemFold)
                         if childrenExpanded {
+                            let childDelegate: OutlineMutationDelegate? = {
+                                guard case .obsidian(let task) = entry, !isAgentEntry else { return nil }
+                                return .forDiaryTask(
+                                    parent: task,
+                                    model: model,
+                                    obsidian: obsidian,
+                                    pins: pins,
+                                    sourceColor: sourceColor,
+                                    onOpenSource: onOpenSource,
+                                    onOpenWikiLink: onOpenWikiLink
+                                )
+                            }()
                             OutlineTreeView(
                                 taskKey: entry.pinKey,
                                 rawChildLines: childLines,
@@ -180,7 +192,9 @@ struct UnifiedTodoRow: View {
                                 contextFilePath: isAppleNotesEntry ? nil : entry.obsidianTask?.filePath,
                                 allowWikiLinks: !isAppleNotesEntry && entryIsObsidian,
                                 leadingPadding: 28,
-                                onOpenWikiLink: onOpenWikiLink
+                                newestFirst: isAgentEntry,
+                                onOpenWikiLink: onOpenWikiLink,
+                                delegate: childDelegate
                             )
                         }
                         if let count = pendingDeleteChildCount {
@@ -212,61 +226,35 @@ struct UnifiedTodoRow: View {
         }
     }
 
-    private var rowBody: some View {
-        HStack(alignment: .top, spacing: 7) {
-            Button(action: onToggleDone) {
-                Circle()
-                    .strokeBorder(statusColor, lineWidth: 1.35)
-                    .frame(width: 14, height: 14)
-                    .frame(width: 20, height: 18)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(entry.obsidianTask?.origin.markDoneHelpLabel ?? L.s("标记完成", "Mark done"))
+    private func rowBody(itemFold: ItemFoldState) -> some View {
+        let isTitleExpanded = childLineCount > 0
+            ? itemFold.isChildrenExpanded(entry.pinKey)
+            : (isLongSingleText && itemFold.isLongTextExpanded(entry.pinKey))
+        return HStack(alignment: .top, spacing: 7) {
+            TaskStatusButton(
+                isDone: false,
+                color: statusColor,
+                helpText: entry.obsidianTask?.origin.markDoneHelpLabel ?? L.s("标记完成", "Mark done"),
+                action: onToggleDone
+            )
 
             if isPinned {
-                Button(action: onTogglePin) {
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(Theme.amber)
-                        .frame(width: 14, height: 18)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(L.s("取消置顶", "Unpin"))
+                TaskPinButton(action: onTogglePin)
             }
 
             if let p = entry.priority {
-                let c = priorityColor(p)
-                Button { onSetPriority(TaskPriority.next(after: p)) } label: {
-                    Text(p.label)
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(c)
-                        .frame(width: 16, height: 15)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(c.opacity(0.16)))
-                        .padding(.top, 2)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(L.s("点一下切换优先级 A→B→C→无", "Click to cycle priority A→B→C→None"))
+                TaskPriorityBadgeButton(priority: p, onSetPriority: onSetPriority)
             }
 
             if case .obsidian(let t) = entry, !t.isCheckbox && t.keyword != "TODO" {
                 let isInDoing = t.isInDoingLane(using: obsidian.keywordConfig)
-                let badge = Text(t.keyword)
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(statusColor)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(statusColor.opacity(0.14)))
-                    .padding(.top, 2)
-                if isInDoing, t.canMoveToTodoLane(using: obsidian.keywordConfig), let onSetKeyword {
-                    Button { onSetKeyword("TODO") } label: { badge }
-                        .buttonStyle(.plain)
-                        .help(L.s("点一下移回 TODO", "Click to move back to TODO"))
-                } else {
-                    badge
-                }
+                let canReset = isInDoing && t.canMoveToTodoLane(using: obsidian.keywordConfig) && onSetKeyword != nil
+                TaskKeywordBadge(
+                    keyword: t.keyword,
+                    color: statusColor,
+                    helpText: canReset ? L.s("点一下移回 TODO", "Click to move back to TODO") : nil,
+                    onTap: canReset ? { onSetKeyword?("TODO") } : nil
+                )
             }
 
             if isAgentEntry {
@@ -285,19 +273,22 @@ struct UnifiedTodoRow: View {
             )
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 1)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if isAgentEntry && childLineCount > 0 {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        fold.toggleChildren(entry.pinKey)
+            .taskRowTap(
+                canFold: childLineCount > 0 || isLongSingleText,
+                onToggleFold: {
+                    if childLineCount > 0 {
+                        itemFold.toggleChildren(entry.pinKey)
+                    } else if isLongSingleText {
+                        itemFold.toggleLongText(entry.pinKey)
                     }
-                } else {
-                    onBeginEdit()
-                }
-            }
-            .help(isAgentEntry && childLineCount > 0
-                ? L.s("点击展开/收起轮次与子项", "Click to expand/collapse turns & sub-items")
-                : L.s("点击编辑条目", "Click to edit"))
+                },
+                onEdit: isAgentEntry ? nil : onBeginEdit
+            )
+            .help(TaskRowTapHelp.label(
+                canFold: childLineCount > 0 || isLongSingleText,
+                isExpanded: isTitleExpanded,
+                canEdit: !isAgentEntry
+            ))
 
             if let range = entry.obsidianTask?.timeRangeText, !range.isEmpty {
                 Text(range)
@@ -325,14 +316,14 @@ struct UnifiedTodoRow: View {
             if childLineCount > 0 {
                 ChildLinesDisclosureBadge(
                     count: childLineCount,
-                    expanded: fold.isChildrenExpanded(entry.pinKey)
+                    expanded: itemFold.isChildrenExpanded(entry.pinKey)
                 ) {
-                    fold.toggleChildren(entry.pinKey)
+                    itemFold.toggleChildren(entry.pinKey)
                 }
                 .padding(.top, 2)
             } else if isLongSingleText {
-                LongTextDisclosureBadge(expanded: fold.isLongTextExpanded(entry.pinKey)) {
-                    fold.toggleLongText(entry.pinKey)
+                LongTextDisclosureBadge(expanded: itemFold.isLongTextExpanded(entry.pinKey)) {
+                    itemFold.toggleLongText(entry.pinKey)
                 }
                 .padding(.top, 2)
             }
@@ -457,69 +448,5 @@ struct UnifiedTodoRow: View {
     private var entryIsObsidian: Bool {
         if case .obsidian = entry { return true }
         return false
-    }
-}
-
-/// Isolates `TodoProgressState` observation to the row's progress background and drag strip.
-private struct TodoRowProgressContainer<Content: View>: View {
-    let pinKey: String
-    @ObservedObject var todoProgress: TodoProgressState
-    let isPinned: Bool
-    let isHovered: Bool
-    let activeColor: Color
-    let handleEnabled: Bool
-    @Binding var isHandleHovered: Bool
-    @Binding var isDragging: Bool
-    @ViewBuilder let content: () -> Content
-
-    private static var trackSpace: String { "todoRowProgressTrack" }
-
-    var body: some View {
-        let progress = todoProgress.progress(for: pinKey)
-        content()
-            .coordinateSpace(name: Self.trackSpace)
-            .background(
-                TodoRowProgressBackground(
-                    progress: progress,
-                    isPinned: isPinned,
-                    isHovered: isHovered,
-                    activeColor: activeColor,
-                    isHandleHovered: isHandleHovered,
-                    isDragging: isDragging
-                )
-            )
-            .overlay(
-                TodoRowProgressEdgeHandle(
-                    progress: progress,
-                    coordinateSpaceName: Self.trackSpace,
-                    enabled: handleEnabled,
-                    isHandleHovered: $isHandleHovered,
-                    isDragging: $isDragging,
-                    onDragStart: { todoProgress.beginDrag(for: pinKey) },
-                    onPreview: { pct in todoProgress.previewProgress(pct, for: pinKey) },
-                    onCommit: { pct in todoProgress.commitProgress(pct, for: pinKey) },
-                    onDragEnd: { todoProgress.endDrag(for: pinKey) }
-                )
-            )
-    }
-}
-
-/// Isolates `TodoProgressState` observation for the compact percentage badge.
-private struct TodoRowProgressBadgeSlot: View {
-    let pinKey: String
-    @ObservedObject var todoProgress: TodoProgressState
-    let activeColor: Color
-    let isDragging: Bool
-
-    var body: some View {
-        if let progress = todoProgress.progress(for: pinKey) {
-            TodoProgressBadge(
-                progress: progress,
-                activeColor: activeColor,
-                isDragging: isDragging
-            ) { value in
-                todoProgress.setProgress(value, for: pinKey)
-            }
-        }
     }
 }

@@ -4,12 +4,23 @@ import NotchPadCore
 #endif
 
 extension DiaryTaskState {
+    private func applyTaskUpdate(_ updated: ObsidianTask, source: DiarySourceConfig) {
+        if editingTask?.id == updated.id {
+            editingTask = updated
+        }
+        if let idx = tasks.firstIndex(where: { $0.id == updated.id }) {
+            tasks[idx] = updated
+        } else {
+            refresh(source: source, force: true)
+        }
+    }
+
     func toggle(_ task: ObsidianTask, source: DiarySourceConfig) {
         writeNotice = nil
         let restoreKey = "\(task.filePath)::\(task.lineIndex)"
         let restoreKw: String
         if !task.isDone {
-            let kw = task.isCheckbox ? "TODO" : task.keyword
+            let kw = task.isCheckbox || task.keyword.isEmpty ? "TODO" : task.keyword
             previousKeywords[restoreKey] = kw
             restoreKw = kw
         } else {
@@ -20,9 +31,7 @@ extension DiaryTaskState {
             switch await backend(for: source).toggleDone(task: task, restoreKeyword: restoreKw, source: source) {
             case .success(let updated):
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                    if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
-                        tasks[idx] = updated
-                    }
+                    applyTaskUpdate(updated, source: source)
                 }
             case .failure(let err):
                 writeNotice = err.displayMessage(for: source)
@@ -39,9 +48,7 @@ extension DiaryTaskState {
             switch await backend(for: source).setKeyword(task: task, keyword: normalized, source: source) {
             case .success(let updated):
                 withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
-                    if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
-                        tasks[idx] = updated
-                    }
+                    applyTaskUpdate(updated, source: source)
                 }
             case .failure(let err):
                 writeNotice = err.displayMessage(for: source)
@@ -57,9 +64,7 @@ extension DiaryTaskState {
             switch await backend(for: source).setPriority(task: task, priority: priority, source: source) {
             case .success(let updated):
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                    if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
-                        tasks[idx] = updated
-                    }
+                    applyTaskUpdate(updated, source: source)
                 }
             case .failure(let err):
                 writeNotice = err.displayMessage(for: source)
@@ -147,6 +152,7 @@ extension DiaryTaskState {
             case .success(let moved):
                 if editingTaskID == task.id {
                     editingTaskID = nil
+                    editingTask = nil
                     onEditingChanged(false)
                 }
                 let newPinKey = ObsidianTask.makePinKey(filePath: moved.targetFilePath, title: task.title)
@@ -170,15 +176,18 @@ extension DiaryTaskState {
         onBeginEdit()
         onMakeKey()
         editDraft = task.rawTitle
+        editingTask = task
         editingTaskID = task.id
         onEditingChanged(true)
     }
 
     func endEdit(save: Bool, source: DiarySourceConfig, pins: PinState) {
         guard let id = editingTaskID else { return }
+        let target = tasks.first(where: { $0.id == id }) ?? editingTask
         editingTaskID = nil
+        editingTask = nil
         onEditingChanged(false)
-        guard save, let task = tasks.first(where: { $0.id == id }) else { return }
+        guard save, let task = target else { return }
         updateTitle(task, to: editDraft, source: source, pins: pins)
     }
 
@@ -192,9 +201,7 @@ extension DiaryTaskState {
                 pins.renameKey(from: task.pinKey, to: updated.pinKey)
                 onTaskKeyRenamed(task.pinKey, updated.pinKey)
                 withAnimation(.easeOut(duration: 0.16)) {
-                    if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
-                        tasks[idx] = updated
-                    }
+                    applyTaskUpdate(updated, source: source)
                 }
             case .failure(let err):
                 writeNotice = err.displayMessage(for: source)
@@ -216,6 +223,7 @@ extension DiaryTaskState {
             case .success:
                 if editingTaskID == task.id {
                     editingTaskID = nil
+                    editingTask = nil
                     onEditingChanged(false)
                 }
                 pins.unpin(task.pinKey)
