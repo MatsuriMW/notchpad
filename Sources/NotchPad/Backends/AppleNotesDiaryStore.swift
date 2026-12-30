@@ -30,35 +30,48 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
         // Serializes read-modify-write cycles across `await` suspension points to prevent actor reentrancy lost updates.
         private let mutationGate = AsyncSerialGate()
 
-        func load(spec: AppleNotesDiarySpec, days: Int) async -> Result<[ObsidianTask], BackendError> {
+        func load(spec: AppleNotesDiarySpec, days: Int) async -> Result<DiaryLoadResult, BackendError> {
             let folder = spec.resolvedFolder
-            let targets = Self.dayTargets(spec: spec, days: days)
-            let titles = targets.map(\.title)
-            let titleJSON = (try? String(data: JSONEncoder().encode(titles), encoding: .utf8)) ?? "[]"
+            let now = Date()
+            let calendar = Calendar.current
+            let dateFormat = spec.resolvedDateFormat
+            let boundary = spec.resolvedDayBoundary
+            let candidates = DiaryWindowResolver.candidateNames(
+                requestedDays: days,
+                dateFormat: dateFormat,
+                referenceDate: now,
+                dayBoundary: boundary,
+                calendar: calendar
+            )
+            let candidatesJSON = (try? String(data: JSONEncoder().encode(candidates), encoding: .utf8)) ?? "[]"
 
             let script = """
             function run(argv) {
               const Notes = Application('Notes');
               const acc = account(Notes);
               const folderName = argv[0];
-              const wanted = JSON.parse(argv[1]);
+              const candidates = JSON.parse(argv[1]);
+              const limit = Math.max(1, parseInt(argv[2], 10) || 1);
               const names = acc.folders.name();
               const fi = names.indexOf(folderName);
               if (fi < 0) return JSON.stringify([]);
               const notes = acc.folders[fi].notes;
               const nNames = notes.name();
-              const out = [];
-              const wantedSet = new Set(wanted);
+              const indexByName = new Map();
               for (let i = 0; i < nNames.length; i++) {
-                if (wantedSet.has(nNames[i])) {
-                  const n = notes[i];
-                  out.push({ id: n.id(), title: nNames[i], plaintext: n.plaintext() });
-                }
+                if (!indexByName.has(nNames[i])) indexByName.set(nNames[i], i);
+              }
+              const out = [];
+              for (let i = 0; i < candidates.length && out.length < limit; i++) {
+                const title = candidates[i];
+                if (!indexByName.has(title)) continue;
+                const n = notes[indexByName.get(title)];
+                out.push({ id: n.id(), title: title, plaintext: n.plaintext() });
               }
               return JSON.stringify(out);
             }
             """
-            let result = await AppleNotesDiaryStore.runJXA(script, [folder, titleJSON])
+            let result = await AppleNotesDiaryStore.runJXA(script, [folder, candidatesJSON, String(max(1, days))])
             switch result {
             case .failure(let err):
                 return .failure(err)
@@ -72,17 +85,27 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
                 for row in rows where map[row.title] == nil {
                     map[row.title] = row
                 }
+                let resolved = DiaryWindowResolver.resolve(
+                    requestedDays: days,
+                    existingNames: Set(map.keys),
+                    dateFormat: dateFormat,
+                    referenceDate: now,
+                    dayBoundary: boundary,
+                    calendar: calendar
+                )
+                let activeTitles = Set(resolved.targets.map(\.formattedName))
+                notesByTitle = notesByTitle.filter { key, value in
+                    value.folder != folder || activeTitles.contains(String(key.dropFirst(folder.count + 1)))
+                }
                 var all: [ObsidianTask] = []
-                for target in targets {
-                    guard let row = map[target.title] else {
-                        notesByTitle.removeValue(forKey: "\(folder)|\(target.title)")
-                        continue
-                    }
-                    let md = AppleNotesOutlineCodec.decodePlaintextToMarkdown(plaintext: row.plaintext, expectedTitle: target.title)
-                    notesByTitle["\(folder)|\(target.title)"] = (folder: folder, id: row.id, markdown: md)
+                for target in resolved.targets {
+                    guard let row = map[target.formattedName] else { continue }
+                    let virtualPath = AppleNotesOutlineCodec.noteVirtualPath(folder: folder, dayKey: target.dayKey)
+                    let md = AppleNotesOutlineCodec.decodePlaintextToMarkdown(plaintext: row.plaintext, expectedTitle: target.formattedName)
+                    notesByTitle["\(folder)|\(target.formattedName)"] = (folder: folder, id: row.id, markdown: md)
                     let parsed = ObsidianTaskParser.parse(
                         text: md,
-                        filePath: target.virtualPath,
+                        filePath: virtualPath,
                         day: target.date,
                         dayKey: target.dayKey,
                         keywords: .default,
@@ -90,7 +113,7 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
                     )
                     all.append(contentsOf: parsed)
                 }
-                return .success(all)
+                return .success(DiaryLoadResult(tasks: all, window: resolved.window))
             }
         }
 
@@ -322,23 +345,6 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             notesByTitle["\(folder)|\(title)"]?.id
         }
 
-        static func dayTargets(spec: AppleNotesDiarySpec, days: Int, now: Date = Date(), calendar: Calendar = .current) -> [DayTarget] {
-            let count = max(1, days)
-            let folder = spec.resolvedFolder
-            let start = spec.resolvedDayBoundary.logicalDay(for: now, calendar: calendar)
-            return (0..<count).compactMap { offset in
-                guard let date = calendar.date(byAdding: .day, value: -offset, to: start) else { return nil }
-                let dayKey = ObsidianLineScanner.formatDayKey(date, calendar: calendar)
-                let title = AppleNotesOutlineCodec.formatNoteTitle(for: date, format: spec.resolvedDateFormat, calendar: calendar)
-                return DayTarget(
-                    date: date,
-                    dayKey: dayKey,
-                    title: title,
-                    virtualPath: AppleNotesOutlineCodec.noteVirtualPath(folder: folder, dayKey: dayKey)
-                )
-            }
-        }
-
         static func dayTarget(spec: AppleNotesDiarySpec, dayOffset: Int, now: Date = Date(), calendar: Calendar = .current) -> DayTarget? {
             let folder = spec.resolvedFolder
             let start = spec.resolvedDayBoundary.logicalDay(for: now, calendar: calendar)
@@ -364,8 +370,10 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
 
     private let cache = Cache()
 
-    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<[ObsidianTask], BackendError> {
-        guard let spec = source.notesSpec else { return .success([]) }
+    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<DiaryLoadResult, BackendError> {
+        guard let spec = source.notesSpec else {
+            return .success(DiaryLoadResult(tasks: [], window: .nominal(days: days, boundary: source.resolvedDayBoundary)))
+        }
         return await cache.load(spec: spec, days: days)
     }
 

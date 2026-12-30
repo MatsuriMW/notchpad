@@ -162,6 +162,8 @@ private struct UnifiedTodoList: View {
                     }
                 }
 
+                DiaryBackfillBadge(window: obsidian.resolvedWindow, requestedDays: obsidian.diaryDays, source: model.diarySource)
+
                 DayRangePicker(
                     presets: model.dayPresets,
                     selection: $obsidian.diaryDays,

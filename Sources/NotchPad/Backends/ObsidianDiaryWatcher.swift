@@ -11,6 +11,7 @@ final class ObsidianDiaryWatcher {
     private final class WatchHandles: @unchecked Sendable {
         var dirSource: DispatchSourceFileSystemObject?
         var fileSource: DispatchSourceFileSystemObject?
+        var fallbackFileSource: DispatchSourceFileSystemObject?
         var debounceTask: Task<Void, Never>?
 
         func cancelDir() {
@@ -23,11 +24,17 @@ final class ObsidianDiaryWatcher {
             fileSource = nil
         }
 
+        func cancelFallbackFile() {
+            fallbackFileSource?.cancel()
+            fallbackFileSource = nil
+        }
+
         func cancelAll() {
             debounceTask?.cancel()
             debounceTask = nil
             cancelDir()
             cancelFile()
+            cancelFallbackFile()
         }
 
         deinit {
@@ -37,8 +44,10 @@ final class ObsidianDiaryWatcher {
 
     private let queue = DispatchQueue(label: "io.github.jianing1117.notchpad.diary-watcher", qos: .utility)
     private let handles = WatchHandles()
+    private var activeSpec: ObsidianSpec?
     private var watchedDirPath: String?
     private var watchedFilePath: String?
+    private var watchedFallbackPath: String?
     private var onChange: () -> Void
 
     init(onChange: @escaping () -> Void) {
@@ -54,6 +63,7 @@ final class ObsidianDiaryWatcher {
             stop()
             return
         }
+        activeSpec = spec
         let vault = spec.resolvedVaultPath
         let dirPath = URL(fileURLWithPath: vault, isDirectory: true)
             .appendingPathComponent(spec.resolvedDiaryFolder, isDirectory: true).path
@@ -74,7 +84,7 @@ final class ObsidianDiaryWatcher {
                     if needsReopen {
                         self.reopenDirectory()
                     }
-                    // Also reattach today's file descriptor in case it was just created or atomically replaced.
+                    // Also reattach today's file descriptor (or latest fallback) in case files changed.
                     self.reopenFile()
                     self.scheduleNotify()
                 }
@@ -82,26 +92,19 @@ final class ObsidianDiaryWatcher {
         }
 
         if filePath != watchedFilePath {
-            handles.cancelFile()
             watchedFilePath = filePath
-            if let filePath {
-                handles.fileSource = makeSource(path: filePath) { [weak self] needsReopen in
-                    Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        if needsReopen {
-                            self.reopenFile()
-                        }
-                        self.scheduleNotify()
-                    }
-                }
-            }
+            reopenFile()
+        } else if handles.fileSource == nil {
+            reopenFile()
         }
     }
 
     func stop() {
         handles.cancelAll()
+        activeSpec = nil
         watchedDirPath = nil
         watchedFilePath = nil
+        watchedFallbackPath = nil
     }
 
     private func reopenDirectory() {
@@ -118,9 +121,36 @@ final class ObsidianDiaryWatcher {
     }
 
     private func reopenFile() {
-        guard let path = watchedFilePath else { return }
         handles.cancelFile()
-        handles.fileSource = makeSource(path: path) { [weak self] needsReopen in
+        if let path = watchedFilePath {
+            let todaySource = makeSource(path: path) { [weak self] needsReopen in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if needsReopen { self.reopenFile() }
+                    self.scheduleNotify()
+                }
+            }
+            if let todaySource {
+                handles.fileSource = todaySource
+                handles.cancelFallbackFile()
+                watchedFallbackPath = nil
+                return
+            }
+        }
+
+        guard let spec = activeSpec,
+              let fallbackPath = ObsidianDiaryFileLocator.latestExistingDiaryPath(spec: spec)
+        else {
+            handles.cancelFallbackFile()
+            watchedFallbackPath = nil
+            return
+        }
+        if fallbackPath == watchedFallbackPath && handles.fallbackFileSource != nil {
+            return
+        }
+        handles.cancelFallbackFile()
+        watchedFallbackPath = fallbackPath
+        handles.fallbackFileSource = makeSource(path: fallbackPath) { [weak self] needsReopen in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if needsReopen { self.reopenFile() }

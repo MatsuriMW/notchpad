@@ -98,6 +98,7 @@ struct DoneTabView: View {
                     allowCustom: true,
                     customRange: DayRangePolicy.diary.allowedRange
                 )
+                DiaryBackfillBadge(window: obsidian.resolvedWindow, requestedDays: obsidian.diaryDays, source: model.diarySource)
                 Spacer()
                 if groups.count > 1 {
                     let dayKeys = dates.map { DayKeyPolicy.legacyFoldDayKey($0) }
@@ -121,12 +122,13 @@ struct DoneTabView: View {
             }
             .padding(.horizontal, 4)
 
-            let strip = model.showTimeHints && obsidian.diaryDays > 1 && (obsidian.state == .ready || !allDoneItems.isEmpty)
+            let spanDays = obsidian.effectiveLookbackDays
+            let strip = model.showTimeHints && spanDays > 1 && (obsidian.state == .ready || !allDoneItems.isEmpty)
                 ? HorizonStripBuilder.buildDone(
                     counts: query.isEmpty ? groups.mapValues(\.count)
                         : Dictionary(grouping: allDoneItems, by: { $0.logicalDay(using: boundary) }).mapValues(\.count),
                     matches: query.isEmpty ? nil : groups.mapValues(\.count),
-                    days: obsidian.diaryDays, boundary: boundary
+                    days: obsidian.diaryDays, spanDays: spanDays, boundary: boundary
                 ) : nil
             HorizonDayBrowser(snapshot: strip, boundary: boundary, accent: accent, fold: fold, domain: .doneDays) { selected, proxy in
                 if doneItems.isEmpty && selected == nil {

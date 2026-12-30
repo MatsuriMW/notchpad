@@ -241,9 +241,14 @@ protocol JotBackend: AnyObject {
     func delete(id: String) async
 }
 
+struct DiaryLoadResult: Sendable {
+    let tasks: [ObsidianTask]
+    let window: DiaryLookbackWindow
+}
+
 @MainActor
 protocol DiaryTaskBackend: AnyObject {
-    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<[ObsidianTask], BackendError>
+    func loadTasks(source: DiarySourceConfig, days: Int) async -> Result<DiaryLoadResult, BackendError>
     func activeKeywordConfig(source: DiarySourceConfig) async -> ObsidianKeywordConfig
     func appendTask(source: DiarySourceConfig, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError>
     func appendOutline(source: DiarySourceConfig, rawText: String, priority: TaskPriority?, keyword: String, dayOffset: Int) async -> Result<[ObsidianTask], ObsidianWriteError>

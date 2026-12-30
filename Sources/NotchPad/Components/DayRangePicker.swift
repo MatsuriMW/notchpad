@@ -136,3 +136,31 @@ struct DayRangePicker: View {
         }
     }
 }
+
+/// Subtle caption rendered beside `DayRangePicker` only when missing recent diaries triggered backward fill.
+struct DiaryBackfillBadge: View {
+    let window: DiaryLookbackWindow?
+    let requestedDays: Int
+    let source: DiarySourceConfig
+
+    var body: some View {
+        if let window, window.isBackfilled, window.requestedDays == max(1, requestedDays) {
+            let start = Fmt.shortMonthDay.string(from: window.oldestLogicalDay)
+            let end = Fmt.shortMonthDay.string(from: window.logicalToday)
+            Text("\(start)–\(end)")
+                .font(.system(size: 9.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Theme.faint)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(Theme.field.opacity(0.75)))
+                .lineLimit(1)
+                .fixedSize()
+                .help(source.isObsidian
+                      ? L.s("最近有未创建的日记，已自动倒推补齐 \(window.matchedDays.count) 份已创建日记（\(start)–\(end)）",
+                            "Recent diary missing — backfilled \(window.matchedDays.count) existing file(s) (\(start)–\(end))")
+                      : L.s("最近有未创建的备忘录，已自动倒推补齐 \(window.matchedDays.count) 份已创建笔记（\(start)–\(end)）",
+                            "Recent note missing — backfilled \(window.matchedDays.count) existing note(s) (\(start)–\(end))"))
+        }
+    }
+}

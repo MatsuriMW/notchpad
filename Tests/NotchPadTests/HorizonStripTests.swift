@@ -68,6 +68,15 @@ final class HorizonStripTests: XCTestCase {
         XCTAssertEqual(strip.bins[2].heightRatio, log1p(1.0)/log1p(8.0), accuracy: 1e-8)
     }
 
+    func testDoneSupportsBackfilledSpanDays() {
+        let strip = HorizonStripBuilder.buildDone(
+            counts: [f.at(-96): 2, f.at(-72): 5, f.at(-48): 1],
+            days: 3, spanDays: 4, boundary: DayBoundary(hour: 7), now: f.at(4), calendar: f.calendar
+        )
+        XCTAssertEqual(strip.bins.map(\.id), ["2026-03-04", "2026-03-05", "2026-03-06", "2026-03-07"])
+        XCTAssertEqual(strip.bins.map(\.count), [2, 5, 1, 0])
+    }
+
     func testDenseStripEdgesAndGaps() {
         let layout = HorizonStripLayout(width: 568, count: 365)
         XCTAssertEqual(layout.gap, 0)

@@ -7,6 +7,7 @@ import NotchPadCore
 @MainActor
 final class DiaryTaskState: ObservableObject {
     @Published var tasks: [ObsidianTask] = []
+    @Published private(set) var resolvedWindow: DiaryLookbackWindow?
     @Published private(set) var keywordConfig: ObsidianKeywordConfig = .default
     @Published var state: SourceState = .idle
     @Published var writeNotice: String?
@@ -24,6 +25,7 @@ final class DiaryTaskState: ObservableObject {
     }
 
     var onDaysChanged: () -> Void = {}
+    var onEffectiveWindowExpanded: () -> Void = {}
     var onMakeKey: () -> Void = {}
     var onEditingChanged: (Bool) -> Void = { _ in }
     var onBeginEdit: () -> Void = {}
@@ -52,6 +54,13 @@ final class DiaryTaskState: ObservableObject {
 
     var doneTasks: [ObsidianTask] {
         tasks.filter(\.isInDoneLane)
+    }
+
+    var effectiveLookbackDays: Int {
+        if let window = resolvedWindow, window.requestedDays == max(diaryDays, 1) {
+            return window.effectiveSpanDays
+        }
+        return max(diaryDays, 1)
     }
 
     init(obsidianBackend: DiaryTaskBackend, appleNotesBackend: DiaryTaskBackend, initialDays: Int, presets: [Int], demo: Bool) {
@@ -128,10 +137,21 @@ final class DiaryTaskState: ObservableObject {
             guard activeSource == source else { return }
             switch result {
             case .success(let loaded):
+                let previousOldest = resolvedWindow?.oldestLogicalDay
                 withAnimation(.easeOut(duration: 0.12)) {
                     if keywordConfig != kwConfig { keywordConfig = kwConfig }
-                    tasks = loaded
+                    tasks = loaded.tasks
+                    resolvedWindow = loaded.window
                     state = .ready
+                }
+                let didExpand: Bool
+                if let previousOldest {
+                    didExpand = loaded.window.oldestLogicalDay < previousOldest
+                } else {
+                    didExpand = loaded.window.isBackfilled
+                }
+                if didExpand {
+                    onEffectiveWindowExpanded()
                 }
             case .failure(let err):
                 state = err.denied ? .denied : .failed(err.message)
