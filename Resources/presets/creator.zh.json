@@ -32,6 +32,12 @@
         { "title": "紧急不重要", "color": "#9E8EC9" },
         { "title": "不重要不紧急", "color": "#8F9299" }
       ]
+    },
+    {
+      "type": "thread",
+      "title": "发送到X",
+      "color": "#6FB6CC",
+      "enabled": false
     }
   ]
 }

@@ -28,11 +28,7 @@ struct SettingsThreadCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     let accounts = tab.xAccounts ?? []
                     if accounts.isEmpty && !addingAccount {
-                        Text(L.s("未绑定 X 账号时，仍可使用编排器、预览和复制 THREAD START/END 草稿。密钥仅保存在 macOS 钥匙串。",
-                                 "Without an X account you can still compose, preview, and copy THREAD START/END drafts. Keys live strictly in macOS Keychain."))
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
+                        XSetupGuideBanner(compact: true)
                     } else {
                         ForEach(accounts) { account in
                             accountRow(account, isDefault: tab.defaultXAccountID == account.id)
@@ -240,6 +236,7 @@ struct SettingsThreadCard: View {
 
     private var addAccountForm: some View {
         VStack(alignment: .leading, spacing: 6) {
+            XSetupGuideBanner(compact: true)
             TextField(L.s("账号别名（例如 主号）", "Account label (e.g. Main)"), text: $nameDraft)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.small)

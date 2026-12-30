@@ -32,6 +32,12 @@
         { "title": "Urgent, Not Important", "color": "#9E8EC9" },
         { "title": "Neither", "color": "#8F9299" }
       ]
+    },
+    {
+      "type": "thread",
+      "title": "Post to X",
+      "color": "#6FB6CC",
+      "enabled": false
     }
   ]
 }

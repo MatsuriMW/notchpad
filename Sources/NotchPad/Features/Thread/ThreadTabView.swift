@@ -140,6 +140,14 @@ struct ThreadTabView: View {
                 statusBanner(text: notice.text, isError: notice.isError, urls: composer.lastPostedURLs)
             }
 
+            if !hasCreds {
+                XSetupGuideBanner(compact: true) {
+                    model.settingsSection = .sync
+                    model.showingSettings = true
+                }
+                .padding(.horizontal, 4)
+            }
+
             if composer.previewMode {
                 ThreadPreviewView(
                     posts: composer.nonEmptyPosts,

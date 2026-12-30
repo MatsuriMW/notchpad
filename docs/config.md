@@ -218,6 +218,22 @@
 
 每条速记是一条单独的笔记，第一行就是笔记标题。
 
+## 发送到X `thread`（公版默认关闭）
+
+在顶部模块开关中开启「发送到X」即可使用串推编排、实时预览与一键发送；公版预设默认配置为 `"enabled": false`。
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | 公版预设 `false` | 设为 `false` 时隐藏在顶部 TabBar 之外，可在设置页随时开启 |
+| `xAccounts` | `[]` | X 账号元数据列表（仅存账号 `id`、`name`、`handle`，**绝不存放密钥**） |
+| `defaultXAccountID` | 无 | 默认发推账号 ID |
+| `xPremiumLongPosts` | `false` | 是否启用 X Premium 长推文（25,000 字上限） |
+| `xAutoSplit` | `true` | 粘贴长文时是否自动拆分成串推 |
+| `xLogToDiary` | `true` | 发送成功后是否自动记录到今日日记 `DONE` |
+| `xPostTag` | 无 | 自动记入日记时附加的标签（例如 `"#tweet"`） |
+
+> 4 项 OAuth 1.0a 凭据（`API Key`、`API Key Secret`、`Access Token`、`Access Token Secret`）仅保存在本机 macOS 钥匙串中，不写入 `config.json`。未配置密钥时仍可正常编写、预览与复制草稿，并会显示配置引导。
+
 ## 小提示
 
 - **列表不存在会自动建**，建在提醒事项的默认账户里（一般是 iCloud）。

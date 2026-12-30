@@ -48,6 +48,12 @@
       "title": "Done",
       "color": "#629C7F",
       "days": 3
+    },
+    {
+      "type": "thread",
+      "title": "Post to X",
+      "color": "#6FB6CC",
+      "enabled": false
     }
   ]
 }
