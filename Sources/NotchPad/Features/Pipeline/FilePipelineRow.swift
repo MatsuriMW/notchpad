@@ -41,13 +41,6 @@ struct FilePipelineRow<M: View>: View {
         item.childLineCount == 0 && OutlineMarkdownFormatter.isLongSingleBlock(displayTitle)
     }
 
-    private var isTitleExpanded: Bool {
-        if item.childLineCount > 0 {
-            return fold.isChildrenExpanded(expandedKey)
-        }
-        return isLongSingleText && fold.isLongTextExpanded(expandedKey)
-    }
-
     var body: some View {
         ItemFoldScope(itemFold: fold.itemFold) { itemFold in
             rowContainer(itemFold: itemFold)

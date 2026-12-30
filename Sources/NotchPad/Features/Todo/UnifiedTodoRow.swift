@@ -91,13 +91,6 @@ struct UnifiedTodoRow: View {
         childLineCount == 0 && OutlineMarkdownFormatter.isLongSingleBlock(entry.richTitle)
     }
 
-    private var isTitleExpanded: Bool {
-        if childLineCount > 0 {
-            return fold.isChildrenExpanded(entry.pinKey)
-        }
-        return isLongSingleText && fold.isLongTextExpanded(entry.pinKey)
-    }
-
     private var entitySourceText: String {
         guard let task = entry.obsidianTask, !task.childLines.isEmpty else {
             return entry.richTitle

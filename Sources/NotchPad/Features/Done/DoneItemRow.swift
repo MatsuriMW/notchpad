@@ -46,11 +46,6 @@ struct DoneItemRow: View {
         childLineCount == 0 && OutlineMarkdownFormatter.isLongSingleBlock(entry.richTitle)
     }
 
-    private var isTitleExpanded: Bool {
-        if childLineCount > 0 { return fold.isChildrenExpanded(entry.id) }
-        return isLongSingleText && fold.isLongTextExpanded(entry.id)
-    }
-
     private var statusColor: Color {
         if case .obsidian(let task) = entry {
             return Theme.taskKeywordColor(task.keyword, fallback: Theme.taskDone)

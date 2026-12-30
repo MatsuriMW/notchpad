@@ -274,4 +274,60 @@ final class OutlineBulletCodecTests: XCTestCase {
         XCTAssertEqual(all.nodes.count, 8)
         XCTAssertEqual(all.hiddenCount, 0)
     }
+
+    @MainActor
+    func testObsidianDiaryStoreThreadsCustomKeywordsThroughMutations() async throws {
+        let fm = FileManager.default
+        let vault = fm.temporaryDirectory.appendingPathComponent("notchpad-custom-kw-\(UUID().uuidString)", isDirectory: true)
+        let diaryDir = vault.appendingPathComponent("日记", isDirectory: true)
+        try fm.createDirectory(at: diaryDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: vault) }
+
+        let spec = ObsidianSpec(
+            vault: vault.path,
+            diaryFolder: "日记",
+            dateFormat: "YYYY_MM_DD",
+            days: 1,
+            openKeywords: ["CUSTOMOPEN"],
+            readLogseqTasksConfig: false
+        )
+        let source = DiarySourceConfig.obsidian(spec)
+        let today = try XCTUnwrap(ObsidianTaskParser.diaryPaths(
+            vaultPath: spec.resolvedVaultPath,
+            diaryFolder: spec.resolvedDiaryFolder,
+            dateFormat: spec.resolvedDateFormat,
+            days: 1
+        ).first)
+        try "- CUSTOMOPEN [#B] Custom keyword task\n".write(toFile: today.path, atomically: true, encoding: .utf8)
+
+        let store = ObsidianDiaryStore()
+        let loadResult = await store.loadTasks(source: source, days: 1)
+        guard case .success(let loaded) = loadResult, let task = loaded.tasks.first else {
+            return XCTFail("Expected custom keyword task to load")
+        }
+        XCTAssertEqual(task.keyword, "CUSTOMOPEN")
+        XCTAssertEqual(task.priority, .b)
+
+        guard case .success(let prioTask) = await store.setPriority(task: task, priority: .a, source: source) else {
+            return XCTFail("Expected setPriority on custom keyword to succeed")
+        }
+        XCTAssertEqual(prioTask.rawLine, "- CUSTOMOPEN [#A] Custom keyword task")
+
+        guard case .success(let renamedTask) = await store.updateTitle(task: prioTask, newTitle: "Renamed task", source: source) else {
+            return XCTFail("Expected updateTitle on custom keyword to succeed")
+        }
+        XCTAssertEqual(renamedTask.rawLine, "- CUSTOMOPEN [#A] Renamed task")
+
+        guard case .success(let doneTask) = await store.toggleDone(task: renamedTask, restoreKeyword: "CUSTOMOPEN", source: source) else {
+            return XCTFail("Expected toggleDone on custom keyword to succeed")
+        }
+        XCTAssertTrue(doneTask.isDone)
+        XCTAssertEqual(doneTask.rawLine, "- DONE [#A] Renamed task")
+
+        guard case .success(let restoredTask) = await store.toggleDone(task: doneTask, restoreKeyword: "CUSTOMOPEN", source: source) else {
+            return XCTFail("Expected toggleDone restore on custom keyword to succeed")
+        }
+        XCTAssertFalse(restoredTask.isDone)
+        XCTAssertEqual(restoredTask.rawLine, "- CUSTOMOPEN [#A] Renamed task")
+    }
 }

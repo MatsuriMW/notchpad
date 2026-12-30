@@ -101,7 +101,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
             return parsed
         }
 
-        func toggleDone(task: ObsidianTask, restoreKeyword: String) -> Result<ObsidianTask, ObsidianWriteError> {
+        func toggleDone(task: ObsidianTask, restoreKeyword: String, spec: ObsidianSpec?) -> Result<ObsidianTask, ObsidianWriteError> {
             let targetDone = !task.isDone
             let url = URL(fileURLWithPath: task.filePath)
             let text: String
@@ -116,7 +116,8 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
                 lineIndex: task.lineIndex,
                 expectedRawLine: task.rawLine,
                 toDone: targetDone,
-                restoreKeyword: restoreKeyword
+                restoreKeyword: restoreKeyword,
+                keywords: activeKeywords(spec: spec)
             ) {
             case .failure(let err):
                 return .failure(err)
@@ -144,11 +145,13 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
                 return .failure(.fileUnreadable(error.localizedDescription))
             }
 
+            let kwCfg = activeKeywords(spec: spec)
             switch ObsidianTaskParser.setKeyword(
                 in: text,
                 lineIndex: task.lineIndex,
                 expectedRawLine: task.rawLine,
-                to: keyword
+                to: keyword,
+                keywords: kwCfg
             ) {
             case .failure(let err):
                 return .failure(err)
@@ -158,7 +161,6 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
                 } catch {
                     return .failure(.writeFailed(error.localizedDescription))
                 }
-                let kwCfg = spec.map { resolveKeywords(spec: $0, fm: .default) } ?? keywordCache?.config ?? .default
                 let copy = ObsidianTask(
                     id: task.id,
                     filePath: task.filePath,
@@ -186,7 +188,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
             }
         }
 
-        func setPriority(task: ObsidianTask, priority: TaskPriority?) -> Result<ObsidianTask, ObsidianWriteError> {
+        func setPriority(task: ObsidianTask, priority: TaskPriority?, spec: ObsidianSpec?) -> Result<ObsidianTask, ObsidianWriteError> {
             let url = URL(fileURLWithPath: task.filePath)
             let text: String
             do {
@@ -199,7 +201,8 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
                 in: text,
                 lineIndex: task.lineIndex,
                 expectedRawLine: task.rawLine,
-                priority: priority
+                priority: priority,
+                keywords: activeKeywords(spec: spec)
             ) {
             case .failure(let err):
                 return .failure(err)
@@ -430,7 +433,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
             }
         }
 
-        func updateTitle(task: ObsidianTask, newTitle: String) -> Result<ObsidianTask, ObsidianWriteError> {
+        func updateTitle(task: ObsidianTask, newTitle: String, spec: ObsidianSpec?) -> Result<ObsidianTask, ObsidianWriteError> {
             let url = URL(fileURLWithPath: task.filePath)
             let text: String
             do {
@@ -443,7 +446,8 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
                 in: text,
                 lineIndex: task.lineIndex,
                 expectedRawLine: task.rawLine,
-                newTitle: newTitle
+                newTitle: newTitle,
+                keywords: activeKeywords(spec: spec)
             ) {
             case .failure(let err):
                 return .failure(err)
@@ -490,6 +494,10 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
             }
         }
 
+        private func activeKeywords(spec: ObsidianSpec?) -> ObsidianKeywordConfig {
+            spec.map { resolveKeywords(spec: $0, fm: .default) } ?? keywordCache?.config ?? .default
+        }
+
         private func resolveKeywords(spec: ObsidianSpec, fm: FileManager) -> ObsidianKeywordConfig {
             let vault = spec.resolvedVaultPath
             var cfg = ObsidianKeywordConfig.default
@@ -532,7 +540,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
     }
 
     func toggleDone(task: ObsidianTask, restoreKeyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
-        await cache.toggleDone(task: task, restoreKeyword: restoreKeyword)
+        await cache.toggleDone(task: task, restoreKeyword: restoreKeyword, spec: source.obsidianSpec)
     }
 
     func setKeyword(task: ObsidianTask, keyword: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
@@ -540,7 +548,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
     }
 
     func setPriority(task: ObsidianTask, priority: TaskPriority?, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
-        await cache.setPriority(task: task, priority: priority)
+        await cache.setPriority(task: task, priority: priority, spec: source.obsidianSpec)
     }
 
     func appendTask(source: DiarySourceConfig, title: String, priority: TaskPriority?, keyword: String) async -> Result<ObsidianTask, ObsidianWriteError> {
@@ -559,7 +567,7 @@ final class ObsidianDiaryStore: DiaryTaskBackend {
     }
 
     func updateTitle(task: ObsidianTask, newTitle: String, source: DiarySourceConfig) async -> Result<ObsidianTask, ObsidianWriteError> {
-        await cache.updateTitle(task: task, newTitle: newTitle)
+        await cache.updateTitle(task: task, newTitle: newTitle, spec: source.obsidianSpec)
     }
 
     func delete(task: ObsidianTask, includeChildren: Bool, source: DiarySourceConfig) async -> Result<Void, ObsidianWriteError> {
