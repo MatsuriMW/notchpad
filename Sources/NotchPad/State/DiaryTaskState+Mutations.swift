@@ -5,6 +5,9 @@ import NotchPadCore
 
 extension DiaryTaskState {
     private func applyTaskUpdate(_ updated: ObsidianTask, source: DiarySourceConfig) {
+        if editingTask?.id == updated.id {
+            editingTask = updated
+        }
         if let idx = tasks.firstIndex(where: { $0.id == updated.id }) {
             tasks[idx] = updated
         } else {

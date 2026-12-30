@@ -212,4 +212,40 @@ final class OutlineBulletCodecTests: XCTestCase {
         let persisted = try String(contentsOf: file, encoding: .utf8)
         XCTAssertEqual(persisted, "- TODO Parent\n\t- [#A] Verify config\n\t\t- Leaf detail\n")
     }
+
+    @MainActor
+    func testDemoDiaryBackendChildPriorityAndTitleMutationAvoidsSiblingCollision() async {
+        let backend = DemoDiaryBackend()
+        let source = DiarySourceConfig.obsidian(ObsidianSpec(vault: "/demo", diaryFolder: "."))
+        guard case .success(let loaded) = await backend.loadTasks(source: source, days: 3) else {
+            return XCTFail("Expected demo loadTasks to succeed")
+        }
+        guard let parent = loaded.tasks.first(where: { $0.lineIndex == 70 }),
+              let sibling = loaded.tasks.first(where: { $0.lineIndex == 80 })
+        else {
+            return XCTFail("Expected spaced-out parent (70) and sibling (80) demo tasks")
+        }
+        let childNode = OutlineTreeBuilder.buildTree(from: parent.childLines)[0]
+        let childTask = childNode.asChildObsidianTask(parent: parent)
+
+        guard case .success(let prioUpdated) = await backend.setPriority(task: childTask, priority: .a, source: source) else {
+            return XCTFail("Expected demo child setPriority(.a) to succeed")
+        }
+        XCTAssertEqual(prioUpdated.priority, .a)
+        XCTAssertTrue(prioUpdated.rawLine.contains("[#A]"))
+
+        guard case .success(let titleUpdated) = await backend.updateTitle(task: prioUpdated, newTitle: "Updated child title", source: source) else {
+            return XCTFail("Expected demo child updateTitle to succeed using updated rawLine")
+        }
+        XCTAssertEqual(titleUpdated.title, "Updated child title")
+        XCTAssertTrue(titleUpdated.rawLine.contains("[#A] Updated child title"))
+
+        guard case .success(let reloaded) = await backend.loadTasks(source: source, days: 3),
+              let reloadedSibling = reloaded.tasks.first(where: { $0.id == sibling.id })
+        else {
+            return XCTFail("Expected sibling task to remain intact")
+        }
+        XCTAssertEqual(reloadedSibling.priority, sibling.priority)
+        XCTAssertEqual(reloadedSibling.title, sibling.title)
+    }
 }
