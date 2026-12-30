@@ -144,7 +144,13 @@ final class DiaryTaskState: ObservableObject {
                     resolvedWindow = loaded.window
                     state = .ready
                 }
-                if let previousOldest, loaded.window.oldestLogicalDay < previousOldest {
+                let didExpand: Bool
+                if let previousOldest {
+                    didExpand = loaded.window.oldestLogicalDay < previousOldest
+                } else {
+                    didExpand = loaded.window.isBackfilled
+                }
+                if didExpand {
                     onEffectiveWindowExpanded()
                 }
             case .failure(let err):

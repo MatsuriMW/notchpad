@@ -14,8 +14,10 @@ extension AppModel {
         let hasDoneTab = tabs.contains { $0.type == .done }
         let maxDoneDays = max(obsidian.diaryDays, dayPresets.max() ?? 7)
         let nominalDoneSince = boundary.lookbackInterval(days: maxDoneDays).realStart
-        let resolvedDoneSince = obsidian.resolvedWindow.map {
-            boundary.interval(forLogicalDay: $0.oldestLogicalDay).start
+        let resolvedDoneSince = obsidian.resolvedWindow.flatMap { window in
+            window.requestedDays == max(1, obsidian.diaryDays)
+                ? boundary.interval(forLogicalDay: window.oldestLogicalDay).start
+                : nil
         }
         let doneTabSince = resolvedDoneSince.map { min(nominalDoneSince, $0) } ?? nominalDoneSince
         let pipelineSince = min(monthStart, cal.date(byAdding: .day, value: -30, to: today) ?? today, hasDoneTab ? doneTabSince : today)

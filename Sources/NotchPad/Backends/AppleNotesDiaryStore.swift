@@ -345,23 +345,6 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             notesByTitle["\(folder)|\(title)"]?.id
         }
 
-        static func dayTargets(spec: AppleNotesDiarySpec, days: Int, now: Date = Date(), calendar: Calendar = .current) -> [DayTarget] {
-            let count = max(1, days)
-            let folder = spec.resolvedFolder
-            let start = spec.resolvedDayBoundary.logicalDay(for: now, calendar: calendar)
-            return (0..<count).compactMap { offset in
-                guard let date = calendar.date(byAdding: .day, value: -offset, to: start) else { return nil }
-                let dayKey = ObsidianLineScanner.formatDayKey(date, calendar: calendar)
-                let title = AppleNotesOutlineCodec.formatNoteTitle(for: date, format: spec.resolvedDateFormat, calendar: calendar)
-                return DayTarget(
-                    date: date,
-                    dayKey: dayKey,
-                    title: title,
-                    virtualPath: AppleNotesOutlineCodec.noteVirtualPath(folder: folder, dayKey: dayKey)
-                )
-            }
-        }
-
         static func dayTarget(spec: AppleNotesDiarySpec, dayOffset: Int, now: Date = Date(), calendar: Calendar = .current) -> DayTarget? {
             let folder = spec.resolvedFolder
             let start = spec.resolvedDayBoundary.logicalDay(for: now, calendar: calendar)
