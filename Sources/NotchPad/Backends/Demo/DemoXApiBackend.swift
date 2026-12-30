@@ -13,7 +13,7 @@ final class DemoXApiBackend: XPostBackend {
         posts: [XThreadPostDraft],
         credentials: XOAuth1Credentials,
         username: String?
-    ) async -> Result<[XPostedTweet], BackendError> {
+    ) async -> Result<[XPostedTweet], XPostFailure> {
         let user = username ?? "Matsurimywaifu"
         let posted = posts.enumerated().map { idx, post in
             XPostedTweet(id: "1899999999999999\(idx)", text: post.text, username: user)

@@ -20,7 +20,7 @@ struct ThreadTabView: View {
         let autoSplit = spec.xAutoSplit ?? true
         let accounts = spec.xAccounts ?? []
         let activeAccount = composer.activeAccount(in: spec)
-        let hasCreds = composer.hasCompleteCredentials(for: activeAccount)
+        let hasCreds = composer.hasCachedCredentials(for: activeAccount)
         let activeCount = composer.nonEmptyPosts.count
         let canPost = hasCreds && composer.canSubmit(limit: limit)
 
@@ -159,6 +159,9 @@ struct ThreadTabView: View {
             }
         }
         .onAppear {
+            composer.syncSelectedAccount(with: spec)
+        }
+        .onChange(of: accounts.map(\.id)) { _, _ in
             composer.syncSelectedAccount(with: spec)
         }
     }

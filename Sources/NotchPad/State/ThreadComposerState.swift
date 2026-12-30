@@ -15,17 +15,23 @@ final class ThreadComposerState: ObservableObject {
     @Published var lastPostedURLs: [String] = []
     @Published var testingAccountID: String?
     @Published var accountTestNotice: [String: (text: String, isError: Bool)] = [:]
+    @Published private(set) var credentialsPresent: [String: Bool] = [:]
 
     let backend: XPostBackend
-    private let demo: Bool
+    let demo: Bool
     private let draftCache: DiskSnapshotCache<XThreadDraft>
-    private let mediaDir: URL
+    let mediaDir: URL
 
-    init(backend: XPostBackend, demo: Bool) {
+    init(
+        backend: XPostBackend,
+        demo: Bool,
+        draftFileURL: URL? = nil,
+        mediaDirectory: URL? = nil
+    ) {
         self.backend = backend
         self.demo = demo
-        self.draftCache = DiskSnapshotCache(fileURL: ConfigStore.dir.appendingPathComponent("thread-draft.json"))
-        self.mediaDir = ConfigStore.dir.appendingPathComponent("thread-media", isDirectory: true)
+        self.draftCache = DiskSnapshotCache(fileURL: draftFileURL ?? ConfigStore.dir.appendingPathComponent("thread-draft.json"))
+        self.mediaDir = mediaDirectory ?? ConfigStore.dir.appendingPathComponent("thread-media", isDirectory: true)
 
         if demo {
             self.posts = DemoXApiBackend.sampleDraft()
@@ -69,11 +75,35 @@ final class ThreadComposerState: ObservableObject {
         credentials(for: account).isComplete
     }
 
+    func hasCachedCredentials(for account: XAccountProfile?) -> Bool {
+        guard let account else { return false }
+        if demo { return true }
+        return credentialsPresent[account.id] ?? false
+    }
+
+    func refreshCredentialCache(for accounts: [XAccountProfile]) {
+        var next: [String: Bool] = [:]
+        for account in accounts {
+            next[account.id] = demo ? true : XKeychainStore.load(accountID: account.id).isComplete
+        }
+        if next != credentialsPresent {
+            credentialsPresent = next
+        }
+    }
+
+    func setCredentialPresent(_ present: Bool, for accountID: String) {
+        guard !accountID.isEmpty else { return }
+        if credentialsPresent[accountID] != present {
+            credentialsPresent[accountID] = present
+        }
+    }
+
     func syncSelectedAccount(with spec: TabSpec) {
         let accounts = spec.xAccounts ?? []
         if !accounts.contains(where: { $0.id == selectedAccountID }) {
             selectedAccountID = activeAccount(in: spec)?.id ?? ""
         }
+        refreshCredentialCache(for: accounts)
     }
 
     func updateText(at index: Int, _ newValue: String, limit: Int, autoSplit: Bool) {
@@ -121,11 +151,13 @@ final class ThreadComposerState: ObservableObject {
 
     func removePost(at index: Int) {
         guard posts.indices.contains(index) else { return }
+        let removedMedia = posts[index].attachmentPaths
         if posts.count == 1 {
             posts[0] = XThreadPostDraft()
         } else {
             posts.remove(at: index)
         }
+        cleanupManagedMedia(removedMedia)
         persistDraft()
     }
 
@@ -195,7 +227,8 @@ final class ThreadComposerState: ObservableObject {
         guard posts.indices.contains(postIndex),
               posts[postIndex].attachmentPaths.indices.contains(attachmentIndex)
         else { return }
-        posts[postIndex].attachmentPaths.remove(at: attachmentIndex)
+        let removed = posts[postIndex].attachmentPaths.remove(at: attachmentIndex)
+        cleanupManagedMedia([removed])
         persistDraft()
     }
 
@@ -211,96 +244,16 @@ final class ThreadComposerState: ObservableObject {
     }
 
     func clearDraft() {
+        let removedMedia = posts.flatMap(\.attachmentPaths)
         lastPostedURLs = []
         statusNotice = nil
         posts = [XThreadPostDraft()]
+        cleanupManagedMedia(removedMedia)
         persistDraft()
-    }
-
-    func canSubmit(limit: Int) -> Bool {
-        let active = nonEmptyPosts
-        guard !active.isEmpty, !sending else { return false }
-        return active.allSatisfy { post in
-            let len = XWeightedTextCounter.analyze(post.text, maxLength: limit).weightedLength
-            return len <= limit && (len > 0 || !post.attachmentPaths.isEmpty)
-        }
-    }
-
-    func sendThread(
-        spec: TabSpec,
-        onVerifiedHandle: @escaping (_ accountID: String, _ handle: String) -> Void,
-        onPostedToDiary: @escaping (_ firstPost: String, _ tweetURL: String) -> Void
-    ) {
-        let limit = (spec.xPremiumLongPosts ?? false) ? XWeightedTextCounter.maxPremiumLength : XWeightedTextCounter.maxStandardLength
-        guard canSubmit(limit: limit) else {
-            statusNotice = (L.s("有推文为空或超出字数上限", "One or more posts are empty or over the limit"), true)
-            return
-        }
-        let account = activeAccount(in: spec)
-        let creds = credentials(for: account)
-        guard creds.isComplete else {
-            statusNotice = (L.s("请先在设置里配置 X API 密钥", "Configure X API keys in Settings first"), true)
-            return
-        }
-        let payload = nonEmptyPosts
-        sending = true
-        statusNotice = nil
-        lastPostedURLs = []
-
-        Task {
-            let result = await backend.postThread(posts: payload, credentials: creds, username: account?.handle)
-            sending = false
-            switch result {
-            case .failure(let err):
-                statusNotice = (err.message, true)
-            case .success(let posted):
-                lastPostedURLs = posted.map(\.url)
-                if let account, let firstURL = posted.first?.url,
-                   let handle = Self.extractHandle(from: firstURL), !handle.isEmpty {
-                    onVerifiedHandle(account.id, handle)
-                }
-                if spec.xLogToDiary ?? true, let first = posted.first {
-                    onPostedToDiary(payload.first?.text ?? first.text, first.url)
-                }
-                statusNotice = (
-                    posted.count > 1
-                        ? L.s("已发布 \(posted.count) 条串推", "Posted \(posted.count)-post thread")
-                        : L.s("推文已发布", "Post published"),
-                    false
-                )
-                if !demo {
-                    posts = [XThreadPostDraft()]
-                    persistDraft()
-                }
-            }
-        }
-    }
-
-    func testAccount(_ account: XAccountProfile, credentials: XOAuth1Credentials, onVerified: @escaping (String) -> Void) {
-        testingAccountID = account.id
-        accountTestNotice[account.id] = nil
-        Task {
-            let result = await backend.verifyAccount(credentials: credentials)
-            testingAccountID = nil
-            switch result {
-            case .success(let user):
-                accountTestNotice[account.id] = (L.s("已连接 @\(user.username)", "Connected as @\(user.username)"), false)
-                onVerified(user.username)
-            case .failure(let err):
-                accountTestNotice[account.id] = (err.message, true)
-            }
-        }
     }
 
     func persistDraft() {
         guard !demo else { return }
         draftCache.saveAsync(XThreadDraft(posts: posts, selectedAccountID: selectedAccountID.isEmpty ? nil : selectedAccountID))
-    }
-
-    private static func extractHandle(from urlString: String) -> String? {
-        guard let url = URL(string: urlString) else { return nil }
-        let parts = url.pathComponents.filter { $0 != "/" }
-        guard parts.count >= 3, parts[1] == "status", parts[0] != "i" else { return nil }
-        return parts[0]
     }
 }

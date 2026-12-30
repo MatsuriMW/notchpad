@@ -130,6 +130,12 @@ struct SettingsThreadCard: View {
                     }
                 }
             }
+            .onAppear {
+                composer.refreshCredentialCache(for: tab.xAccounts ?? [])
+            }
+            .onChange(of: (tab.xAccounts ?? []).map(\.id)) { _, _ in
+                composer.refreshCredentialCache(for: tab.xAccounts ?? [])
+            }
         } else {
             SettingsCard(title: L.s("发送到X", "Post to X"), icon: "at") {
                 HStack {
@@ -155,7 +161,7 @@ struct SettingsThreadCard: View {
     }
 
     private func accountRow(_ account: XAccountProfile, isDefault: Bool) -> some View {
-        let hasKeys = model.demo || XKeychainStore.load(accountID: account.id).isComplete
+        let hasKeys = composer.hasCachedCredentials(for: account)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
                 Text(account.name)
@@ -328,7 +334,7 @@ struct SettingsThreadCard: View {
                     tab.xAutoSplit = outcome.autoSplit ? nil : false
                     tab.xPremiumLongPosts = outcome.premiumLongPosts ? true : nil
                 }
-                if let spec = model.threadTabSpec {
+                if let spec = model.threadTabSpec ?? model.threadRawTabIndex.map({ model.config.tabs[$0] }) {
                     composer.syncSelectedAccount(with: spec)
                 }
                 importNotice = (outcome.summaryMessage, outcome.cliUnavailable || outcome.missingKeyAccountCount > 0)

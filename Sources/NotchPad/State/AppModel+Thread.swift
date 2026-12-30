@@ -63,6 +63,7 @@ extension AppModel {
         if threadComposer.selectedAccountID.isEmpty {
             threadComposer.selectedAccountID = accountID
         }
+        threadComposer.setCredentialPresent(demo || credentials.isComplete, for: accountID)
         return profile
     }
 
@@ -78,8 +79,11 @@ extension AppModel {
                 tab.defaultXAccountID = accounts.first?.id
             }
         }
-        if let spec = threadTabSpec {
+        threadComposer.setCredentialPresent(false, for: id)
+        if let spec = threadTabSpec ?? threadRawTabIndex.map({ config.tabs[$0] }) {
             threadComposer.syncSelectedAccount(with: spec)
+        } else {
+            threadComposer.refreshCredentialCache(for: [])
         }
     }
 

@@ -65,6 +65,9 @@ enum XKeychainStore {
         if updateStatus == errSecSuccess {
             return true
         }
+        guard updateStatus == errSecItemNotFound else {
+            return false
+        }
         var addQuery = baseQuery
         addQuery.merge(attributes, uniquingKeysWith: { _, new in new })
         return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess

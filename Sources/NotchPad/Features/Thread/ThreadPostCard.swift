@@ -19,11 +19,12 @@ struct ThreadPostCard: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let post = composer.posts[postIndex]
-        let analysis = XWeightedTextCounter.analyze(post.text, maxLength: limit)
-        let isLast = postIndex == totalCount - 1
+        if composer.posts.indices.contains(postIndex) {
+            let post = composer.posts[postIndex]
+            let analysis = XWeightedTextCounter.analyze(post.text, maxLength: limit)
+            let isLast = postIndex == totalCount - 1
 
-        HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
             // Connected vertical thread rail
             VStack(spacing: 0) {
                 Circle()
@@ -127,6 +128,7 @@ struct ThreadPostCard: View {
                             .strokeBorder(focused ? accent.opacity(0.45) : Theme.hairline, lineWidth: 0.9)
                     )
             )
+            }
         }
     }
 

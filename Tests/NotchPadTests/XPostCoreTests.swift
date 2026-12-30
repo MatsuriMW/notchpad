@@ -3,7 +3,7 @@ import XCTest
 @testable import NotchPadCore
 
 final class XPostCoreTests: XCTestCase {
-    // Vectors ported directly from ~/claude/thread-studio/src/textAnalysis.test.ts
+    // Reference vectors for X weighted character counting and URL/grapheme splitting
     func testWeightedLengthMatchesOfficialExamples() {
         XCTAssertEqual(XWeightedTextCounter.analyze("Hello, world! 👋").weightedLength, 16)
         XCTAssertEqual(XWeightedTextCounter.analyze("界").weightedLength, 2)

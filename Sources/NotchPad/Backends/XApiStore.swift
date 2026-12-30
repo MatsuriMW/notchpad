@@ -4,10 +4,20 @@ import Foundation
 import NotchPadCore
 #endif
 
+struct XPostFailure: Error {
+    let message: String
+    let partialPosted: [XPostedTweet]
+
+    init(message: String, partialPosted: [XPostedTweet] = []) {
+        self.message = message
+        self.partialPosted = partialPosted
+    }
+}
+
 @MainActor
 protocol XPostBackend: AnyObject {
     func verifyAccount(credentials: XOAuth1Credentials) async -> Result<XVerifiedUser, BackendError>
-    func postThread(posts: [XThreadPostDraft], credentials: XOAuth1Credentials, username: String?) async -> Result<[XPostedTweet], BackendError>
+    func postThread(posts: [XThreadPostDraft], credentials: XOAuth1Credentials, username: String?) async -> Result<[XPostedTweet], XPostFailure>
 }
 
 /// Direct X API v2 client using OAuth 1.0a (`CryptoKit` HMAC-SHA1) and `URLSession`.
@@ -47,15 +57,15 @@ final class XApiStore: XPostBackend {
         posts: [XThreadPostDraft],
         credentials: XOAuth1Credentials,
         username: String?
-    ) async -> Result<[XPostedTweet], BackendError> {
+    ) async -> Result<[XPostedTweet], XPostFailure> {
         guard credentials.isComplete else {
-            return .failure(BackendError(message: L.s("请先在设置中配置 X API 密钥", "Configure X API keys in Settings first")))
+            return .failure(XPostFailure(message: L.s("请先在设置中配置 X API 密钥", "Configure X API keys in Settings first")))
         }
         let activePosts = posts.filter {
             !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.attachmentPaths.isEmpty
         }
         guard !activePosts.isEmpty else {
-            return .failure(BackendError(message: L.s("内容不能为空", "Post content cannot be empty")))
+            return .failure(XPostFailure(message: L.s("内容不能为空", "Post content cannot be empty")))
         }
 
         var posted: [XPostedTweet] = []
@@ -74,12 +84,15 @@ final class XApiStore: XPostBackend {
                 switch await uploadMedia(filePath: path, credentials: credentials) {
                 case .failure(let err):
                     if !posted.isEmpty {
-                        return .failure(BackendError(message: L.s(
-                            "已发出 \(posted.count) 条，第 \(posted.count + 1) 条上传图片失败：\(err.message)",
-                            "Posted \(posted.count), failed uploading media for #\(posted.count + 1): \(err.message)"
-                        )))
+                        return .failure(XPostFailure(
+                            message: L.s(
+                                "已发出 \(posted.count) 条，第 \(posted.count + 1) 条上传图片失败：\(err.message)",
+                                "Posted \(posted.count), failed uploading media for #\(posted.count + 1): \(err.message)"
+                            ),
+                            partialPosted: posted
+                        ))
                     }
-                    return .failure(err)
+                    return .failure(XPostFailure(message: err.message))
                 case .success(let mediaID):
                     mediaIDs.append(mediaID)
                 }
@@ -96,18 +109,24 @@ final class XApiStore: XPostBackend {
             switch await call(method: "POST", path: "/2/tweets", body: payload, credentials: credentials) {
             case .failure(let err):
                 if !posted.isEmpty {
-                    return .failure(BackendError(message: L.s(
-                        "已发出 \(posted.count) 条，第 \(posted.count + 1) 条失败：\(err.message)",
-                        "Posted \(posted.count), failed on #\(posted.count + 1): \(err.message)"
-                    )))
+                    return .failure(XPostFailure(
+                        message: L.s(
+                            "已发出 \(posted.count) 条，第 \(posted.count + 1) 条失败：\(err.message)",
+                            "Posted \(posted.count), failed on #\(posted.count + 1): \(err.message)"
+                        ),
+                        partialPosted: posted
+                    ))
                 }
-                return .failure(err)
+                return .failure(XPostFailure(message: err.message))
             case .success(let json):
                 guard let data = json["data"] as? [String: Any],
                       let id = data["id"] as? String,
                       let text = data["text"] as? String
                 else {
-                    return .failure(BackendError(message: L.s("/2/tweets 返回异常", "Unexpected reply from /2/tweets")))
+                    return .failure(XPostFailure(
+                        message: L.s("/2/tweets 返回异常", "Unexpected reply from /2/tweets"),
+                        partialPosted: posted
+                    ))
                 }
                 let item = XPostedTweet(id: id, text: text, username: resolvedUsername)
                 posted.append(item)
