@@ -67,8 +67,13 @@ final class CalendarStore: CalendarBackend {
         }
         guard !ekCalendars.isEmpty else { return [] }
 
+        let colorHexByCalID = Dictionary(
+            uniqueKeysWithValues: ekCalendars.map { ($0.calendarIdentifier, hexString(from: $0.cgColor)) }
+        )
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: ekCalendars)
-        return store.events(matching: predicate).map(mapEvent)
+        return store.events(matching: predicate).map { ev in
+            mapEvent(ev, colorHexOverride: colorHexByCalID[ev.calendar.calendarIdentifier])
+        }
     }
 
     func addEvent(_ draft: CalendarEventDraft, calendarID: String?) async -> Result<CalendarEvent, BackendError> {
@@ -110,7 +115,7 @@ final class CalendarStore: CalendarBackend {
         catch { return false }
     }
 
-    private func mapEvent(_ ev: EKEvent) -> CalendarEvent {
+    private func mapEvent(_ ev: EKEvent, colorHexOverride: String? = nil) -> CalendarEvent {
         let occStart = Int(ev.startDate.timeIntervalSince1970)
         let safeNotes = ev.notes?
             .split(whereSeparator: \.isNewline)
@@ -128,7 +133,7 @@ final class CalendarStore: CalendarBackend {
             isAllDay: ev.isAllDay,
             calendarID: ev.calendar.calendarIdentifier,
             calendarTitle: ev.calendar.title,
-            calendarColorHex: hexString(from: ev.calendar.cgColor),
+            calendarColorHex: colorHexOverride ?? hexString(from: ev.calendar.cgColor),
             location: ev.location?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             urlString: ev.url?.absoluteString,
             notesPreview: safeNotes

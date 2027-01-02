@@ -32,9 +32,16 @@ enum Fmt {
     private static let day = formatter(L.zh ? "M月d日 EEE" : "EEE, MMM d")
 
     static func dayLabel(_ d: Date, boundary: DayBoundary = .midnight, now: Date = Date()) -> String {
-        if boundary.isLogicalToday(d, relativeTo: now) { return L.s("今天", "Today") }
-        if boundary.isLogicalYesterday(d, relativeTo: now) { return L.s("昨天", "Yesterday") }
-        if !boundary.isCustom && Calendar.current.isDateInTomorrow(d) { return L.s("明天", "Tomorrow") }
+        let cal = Calendar.current
+        let logicalToday = boundary.logicalDay(for: now, calendar: cal)
+        let targetDay = cal.startOfDay(for: d)
+        if targetDay == logicalToday { return L.s("今天", "Today") }
+        if let yesterday = cal.date(byAdding: .day, value: -1, to: logicalToday), targetDay == yesterday {
+            return L.s("昨天", "Yesterday")
+        }
+        if !boundary.isCustom, let tomorrow = cal.date(byAdding: .day, value: 1, to: logicalToday), targetDay == tomorrow {
+            return L.s("明天", "Tomorrow")
+        }
         return day.string(from: d)
     }
 

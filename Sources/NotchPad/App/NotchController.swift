@@ -456,7 +456,7 @@ final class NotchController {
             } else if collapseTask == nil {
                 collapseTask = later(.milliseconds(220)) { $0.collapse(force: false, restoreFocus: false) }
             }
-        } else if !model.recordingCue.shieldEnabled && Date() >= hoverCooldownUntil && hoverGeometry.hotZone.contains(p) {
+        } else if hoverGeometry.hotZone.contains(p) && !model.recordingCue.shieldEnabled && Date() >= hoverCooldownUntil {
             if expandTask == nil { expandTask = later(.milliseconds(45)) { $0.expand() } }
         } else {
             expandTask?.cancel(); expandTask = nil

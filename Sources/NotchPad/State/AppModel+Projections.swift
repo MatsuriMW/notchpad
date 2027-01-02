@@ -117,17 +117,28 @@ extension AppModel {
         let cal = Calendar.current
         let boundary = diaryDayBoundary
         let kwConfig = obsidian.keywordConfig
+        var dayIntervalStarts: [Date: Date] = [:]
         return TodoWikiLinkGrouping.group(
             items,
             rawTitle: { $0.richTitle },
             sortKey: { entry in
-                let rank: Int
-                if useDoingStatusRank, case .obsidian(let task) = entry {
-                    rank = task.doingSortRank(using: kwConfig)
-                } else {
-                    rank = 0
+                let isPinned = pins.isPinned(entry.pinKey)
+                let pinnedAt = isPinned ? pins.pinnedDate(entry.pinKey) : nil
+                switch entry {
+                case .obsidian(let t):
+                    let logicalDay = cal.startOfDay(for: t.day)
+                    let start = dayIntervalStarts[logicalDay] ?? {
+                        let s = boundary.interval(forLogicalDay: logicalDay, calendar: cal).start
+                        dayIntervalStarts[logicalDay] = s
+                        return s
+                    }()
+                    let ts = boundary.timestamp(forLogicalDay: logicalDay, timePrefix: t.effectiveTimePrefix, intervalStart: start, calendar: cal)
+                    let rank = useDoingStatusRank ? t.doingSortRank(using: kwConfig) : 0
+                    return TodoSortKey(isPinned: isPinned, pinnedAt: pinnedAt, priority: t.priority, statusRank: rank, day: logicalDay, timestamp: ts, obsidianFilePath: t.filePath, obsidianLineIndex: t.lineIndex, stableID: entry.id)
+                case .reminder(let r):
+                    let logicalDay = boundary.logicalDay(for: r.created, calendar: cal)
+                    return TodoSortKey(isPinned: isPinned, pinnedAt: pinnedAt, priority: r.priority, statusRank: 0, day: logicalDay, timestamp: r.created, obsidianFilePath: nil, obsidianLineIndex: nil, stableID: entry.id)
                 }
-                return entry.sortKey(isPinned: pins.isPinned(entry.pinKey), pinnedAt: pins.pinnedDate(entry.pinKey), statusRank: rank, boundary: boundary, calendar: cal)
             }
         )
     }
@@ -291,57 +302,6 @@ extension AppModel {
         let url = URL(fileURLWithPath: path)
         if !NSWorkspace.shared.open(url) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
-        }
-    }
-
-    func resolvedPipelineMonth(for spec: TabSpec) -> PipelineMonthPeriod? {
-        guard spec.isMonthlyTemplate else { return nil }
-        return pipelineFiles.resolvedMonth(for: spec, boundary: diaryDayBoundary)
-    }
-
-    func resolvedPipelineFilePath(for spec: TabSpec) -> String? {
-        let month = resolvedPipelineMonth(for: spec)
-        return spec.resolvedPipelineFilePath(
-            obsidian: diarySource.obsidianSpec,
-            month: month,
-            boundary: diaryDayBoundary
-        )
-    }
-
-    func refreshPipelineFile(for spec: TabSpec, force: Bool = false) {
-        guard let filePath = resolvedPipelineFilePath(for: spec) else { return }
-        pipelineFiles.refresh(
-            filePath: filePath,
-            spec: spec,
-            month: resolvedPipelineMonth(for: spec),
-            boundary: diaryDayBoundary,
-            force: force
-        )
-    }
-
-    func syncPipelineWatchers() {
-        let targets = visibleTabs.compactMap { spec -> (filePath: String, spec: TabSpec)? in
-            guard spec.type == .pipeline,
-                  let filePath = resolvedPipelineFilePath(for: spec)
-            else { return nil }
-            return (filePath: filePath, spec: spec)
-        }
-        pipelineFiles.updateWatchers(targets: targets, demo: demo)
-    }
-
-    func activePipelineSpecForEditing() -> TabSpec? {
-        if let childPath = pipelineFiles.editingChild?.filePath {
-            if let matched = visibleTabs.first(where: { spec in
-                guard spec.type == .pipeline, let path = resolvedPipelineFilePath(for: spec) else { return false }
-                return path == childPath
-            }) {
-                return matched
-            }
-        }
-        guard let id = pipelineFiles.editingItemID else { return nil }
-        return visibleTabs.first { spec in
-            guard spec.type == .pipeline, let path = resolvedPipelineFilePath(for: spec) else { return false }
-            return id.hasPrefix(path + ":")
         }
     }
 }

@@ -30,12 +30,12 @@ struct RichEntityText: View {
 
     private var attributedContent: AttributedString {
         let key = RichEntityCacheKey(
-            text: text,
+            text: RichEntityUTF8Key(string: text),
             fontSize: Int(fontSize * 2),
-            weightHash: String(describing: weight),
-            colorHash: String(describing: color),
+            weight: weight,
+            color: color,
             strikethrough: strikethrough,
-            strikeColorHash: strikethrough ? String(describing: strikethroughColor) : "",
+            strikeColor: strikethrough ? strikethroughColor : nil,
             maxURLLength: maxURLLength,
             maxPathDirLength: maxPathDirLength
         )
@@ -204,31 +204,62 @@ struct PathDisplayLabel: View {
     }
 }
 
+private struct RichEntityUTF8Key: Hashable {
+    let string: String
+
+    init(string: String) {
+        var s = string
+        s.makeContiguousUTF8()
+        self.string = s
+    }
+
+    func hash(into hasher: inout Hasher) {
+        var s = string
+        s.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+    }
+
+    static func == (lhs: RichEntityUTF8Key, rhs: RichEntityUTF8Key) -> Bool {
+        var a = lhs.string
+        var b = rhs.string
+        return a.withUTF8 { bufA in
+            b.withUTF8 { bufB in
+                guard bufA.count == bufB.count else { return false }
+                guard bufA.count > 0, let pA = bufA.baseAddress, let pB = bufB.baseAddress else { return true }
+                return pA == pB || memcmp(pA, pB, bufA.count) == 0
+            }
+        }
+    }
+}
+
 private struct RichEntityCacheKey: Hashable {
-    let text: String
+    let text: RichEntityUTF8Key
     let fontSize: Int
-    let weightHash: String
-    let colorHash: String
+    let weight: Font.Weight
+    let color: Color
     let strikethrough: Bool
-    let strikeColorHash: String
+    let strikeColor: Color?
     let maxURLLength: Int
     let maxPathDirLength: Int
 }
 
 private final class RichEntityAttributedCache: @unchecked Sendable {
-    private let lock = NSLock()
+    private var lock = os_unfair_lock()
     private let maxEntries = 512
     private var storage: [RichEntityCacheKey: AttributedString] = [:]
 
+    init() {
+        storage.reserveCapacity(maxEntries)
+    }
+
     func get(_ key: RichEntityCacheKey) -> AttributedString? {
-        lock.lock()
-        defer { lock.unlock() }
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
         return storage[key]
     }
 
     func set(_ key: RichEntityCacheKey, value: AttributedString) {
-        lock.lock()
-        defer { lock.unlock() }
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
         if storage.count >= maxEntries {
             storage.removeAll(keepingCapacity: true)
         }

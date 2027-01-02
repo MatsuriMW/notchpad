@@ -32,47 +32,30 @@ struct GitHubTabView: View {
         _groupByRepo = State(initialValue: savedGroup ?? true)
     }
 
-    private var visibleBase: [GitHubItem] {
-        hideBots ? github.items.filter { !$0.isBot } : github.items
-    }
-
-    private var openBase: [GitHubItem] {
-        GitHubGraphQL.openItems(visibleBase)
-    }
-
-    private var handledTodayBase: [GitHubItem] {
-        GitHubGraphQL.handledPRsToday(visibleBase, dayBoundary: model.diaryDayBoundary)
-    }
-
-    private var scopedByFilter: [GitHubItem] {
-        switch filter {
-        case .all: return openBase
-        case .attention: return openBase.filter(\.needsAttention)
-        case .pr: return openBase.filter { $0.kind == .pr }
-        case .issue: return openBase.filter { $0.kind == .issue }
-        case .handledToday: return handledTodayBase
-        }
-    }
-
-    private var filtered: [GitHubItem] {
-        let query = search.activeQuery
-        let byRepo: [GitHubItem]
-        if let selectedRepo {
-            byRepo = scopedByFilter.filter { $0.repo.lowercased() == selectedRepo.lowercased() }
-        } else {
-            byRepo = scopedByFilter
-        }
-        guard !query.isEmpty else { return byRepo }
-        return byRepo.filter { SearchMatcher.matches(github: $0, query: query) }
-    }
-
     var body: some View {
         let accent = model.accent(index)
         let track = spec.resolvedGitHubConfig
         let isAccountMode = track.scope == .account
         let configuredRepos = track.activeExtraRepoRefs.map(\.fullName)
-        let openItems = openBase
-        let handledToday = handledTodayBase
+        let baseItems = hideBots ? github.items.filter { !$0.isBot } : github.items
+        let openItems = GitHubGraphQL.openItems(baseItems)
+        let handledToday = GitHubGraphQL.handledPRsToday(baseItems, dayBoundary: model.diaryDayBoundary)
+        let scoped: [GitHubItem] = {
+            switch filter {
+            case .all: return openItems
+            case .attention: return openItems.filter(\.needsAttention)
+            case .pr: return openItems.filter { $0.kind == .pr }
+            case .issue: return openItems.filter { $0.kind == .issue }
+            case .handledToday: return handledToday
+            }
+        }()
+        let byRepo: [GitHubItem] = {
+            guard let selectedRepo else { return scoped }
+            let targetRepo = selectedRepo.lowercased()
+            return scoped.filter { $0.repo.lowercased() == targetRepo }
+        }()
+        let query = search.activeQuery
+        let filteredItems = query.isEmpty ? byRepo : byRepo.filter { SearchMatcher.matches(github: $0, query: query) }
         let attentionCount = openItems.filter(\.needsAttention).count
         let prCount = openItems.filter { $0.kind == .pr }.count
         let issueCount = openItems.filter { $0.kind == .issue }.count
@@ -80,9 +63,9 @@ struct GitHubTabView: View {
         let allRepoGroups = (filter == .handledToday)
             ? GitHubGraphQL.groupByRepo(handledToday, configuredRepos: configuredRepos)
             : openRepoGroups
-        let displayGroups = (filter == .all && selectedRepo == nil && search.activeQuery.isEmpty)
+        let displayGroups = (filter == .all && selectedRepo == nil && query.isEmpty)
             ? openRepoGroups
-            : GitHubGraphQL.groupByRepo(filtered, configuredRepos: configuredRepos)
+            : GitHubGraphQL.groupByRepo(filteredItems, configuredRepos: configuredRepos)
         let trackedRepoCount = isAccountMode ? max(github.trackedRepoCount, openRepoGroups.count) : configuredRepos.count
         let emptyRepoCount = max(0, trackedRepoCount - openRepoGroups.count)
 
@@ -211,7 +194,7 @@ struct GitHubTabView: View {
                 Hint(text: isAccountMode
                     ? L.s("正在读取账号下的全部活跃仓库…", "Checking all active repositories in your account…")
                     : L.s("正在读取 \(configuredRepos.count) 个仓库…", "Checking \(configuredRepos.count) repositories…"))
-            } else if filtered.isEmpty {
+            } else if filteredItems.isEmpty {
                 if search.isActive {
                     SearchEmptyState(model: model, search: search, accent: accent)
                 } else {
@@ -234,7 +217,7 @@ struct GitHubTabView: View {
                                 }
                             }
                         } else {
-                            ForEach(filtered) { item in
+                            ForEach(filteredItems) { item in
                                 GitHubItemRow(item: item, accent: accent, showRepoPrefix: selectedRepo == nil, viewerLogin: github.viewerLogin) {
                                     github.open(item, collapse: model.collapse)
                                 }
