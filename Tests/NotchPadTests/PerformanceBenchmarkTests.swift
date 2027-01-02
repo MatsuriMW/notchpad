@@ -3,6 +3,7 @@ import XCTest
 @testable import NotchPadCore
 
 final class PerformanceBenchmarkTests: XCTestCase {
+    @discardableResult
     private static func measureMs(_ label: String, iterations: Int = 1, _ block: () -> Void) -> Double {
         // Warmup once for lazy statics.
         block()
@@ -162,6 +163,79 @@ final class PerformanceBenchmarkTests: XCTestCase {
             hits = c
         }
         XCTAssertGreaterThan(hits, 0)
+    }
+
+    func testExtendedHotPathBenchmarks() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let refDate = cal.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 12, minute: 0))!
+
+        // 7. ~50KB tag-mode pipeline parsing
+        var tagLines: [String] = ["## Backlog"]
+        var tagBytes = 0
+        var idx = 0
+        while tagBytes < 50_000 {
+            let line = (idx % 10 == 0)
+                ? "## Section \(idx / 10)"
+                : "- Idea \(idx) with [[Note \(idx % 5)]] #status/\(idx % 3 == 0 ? "draft" : (idx % 3 == 1 ? "review" : "done")) ^p-\(idx)"
+            tagLines.append(line)
+            tagBytes += line.utf8.count + 1
+            idx += 1
+        }
+        let tagDoc = tagLines.joined(separator: "\n")
+        let tagConfig = MarkdownPipelineConfig(
+            mode: .tags,
+            stages: [
+                MarkdownPipelineStage(title: "Draft", tag: "draft"),
+                MarkdownPipelineStage(title: "Review", tag: "review"),
+            ],
+            doneTitle: "Done"
+        )
+        var tagItems = 0
+        Self.measureMs("tag_pipeline_parse_50KB", iterations: 3) {
+            tagItems = TagPipelineParser.parseDocument(text: tagDoc, filePath: "/vault/ideas.md", config: tagConfig).items.count
+        }
+        XCTAssertGreaterThan(tagItems, 300)
+
+        // 8. 200-line nested outline tree building
+        let outlineLines = (0..<200).map { i -> String in
+            let depth = i % 4
+            return String(repeating: "\t", count: depth) + "- Block \(i) [[Ref \(i % 8)]] <!-- c:\(i) -->"
+        }
+        var rootCount = 0
+        Self.measureMs("outline_tree_build_200lines", iterations: 10) {
+            rootCount = OutlineTreeBuilder.buildTree(from: outlineLines).count
+        }
+        XCTAssertEqual(rootCount, 50)
+
+        // 9. 500 tasks WikiLink grouping
+        let groupTitles = (0..<500).map { i in
+            i % 5 == 0 ? "Plain task \(i)" : "Work on [[Project \(i % 12)|Alias \(i)]] item \(i)"
+        }
+        var groupCount = 0
+        Self.measureMs("wikilink_group_500", iterations: 5) {
+            let grouped = TodoWikiLinkGrouping.group(
+                Array(groupTitles.indices),
+                rawTitle: { groupTitles[$0] },
+                sortKey: { i in
+                    TodoSortKey(isPinned: i < 5, priority: i % 3 == 0 ? .a : nil, day: refDate, timestamp: refDate, stableID: "\(i)")
+                }
+            )
+            groupCount = grouped.count
+        }
+        XCTAssertEqual(groupCount, 13)
+
+        // 10. 365 days legacyFoldDayKey
+        let dates = (0..<365).map { cal.date(byAdding: .day, value: -$0, to: refDate)! }
+        var keyCount = 0
+        Self.measureMs("day_key_legacy_365d", iterations: 10) {
+            var count = 0
+            for d in dates {
+                if !DayKeyPolicy.legacyFoldDayKey(d, calendar: cal).isEmpty { count += 1 }
+            }
+            keyCount = count
+        }
+        XCTAssertEqual(keyCount, 365)
     }
 
     private static func makeSampleDiary(approxBytes: Int) -> String {

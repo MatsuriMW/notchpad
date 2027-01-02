@@ -120,4 +120,26 @@ final class DayBoundaryTests: XCTestCase {
         XCTAssertEqual(comps.hour, 3)
         XCTAssertEqual(comps.minute, 0)
     }
+
+    func testCachedWindowDoesNotCorruptDSTFallBackOrAdjacentDays() {
+        var nyCal = Calendar(identifier: .gregorian)
+        nyCal.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let boundary = DayBoundary(hour: 7, minute: 0)
+        let nov1 = makeDate(2026, 11, 1, 0, 0, calendar: nyCal)
+        let oct31 = makeDate(2026, 10, 31, 0, 0, calendar: nyCal)
+        let nov2 = makeDate(2026, 11, 2, 0, 0, calendar: nyCal)
+
+        // Warm cache across normal, transition-adjacent, and DST days
+        let stableTs = boundary.timestamp(forLogicalDay: nov2, timePrefix: "09:30", calendar: nyCal)
+        let stableComps = nyCal.dateComponents([.year, .month, .day, .hour, .minute], from: stableTs)
+        XCTAssertEqual([stableComps.year, stableComps.month, stableComps.day, stableComps.hour, stableComps.minute], [2026, 11, 2, 9, 30])
+
+        let adjTs = boundary.timestamp(forLogicalDay: oct31, timePrefix: "02:30", calendar: nyCal)
+        let adjComps = nyCal.dateComponents([.year, .month, .day, .hour, .minute], from: adjTs)
+        XCTAssertEqual([adjComps.year, adjComps.month, adjComps.day, adjComps.hour, adjComps.minute], [2026, 11, 1, 2, 30])
+
+        let dstTs = boundary.timestamp(forLogicalDay: nov1, timePrefix: "06:15", calendar: nyCal)
+        let dstComps = nyCal.dateComponents([.year, .month, .day, .hour, .minute], from: dstTs)
+        XCTAssertEqual([dstComps.year, dstComps.month, dstComps.day, dstComps.hour, dstComps.minute], [2026, 11, 2, 6, 15])
+    }
 }

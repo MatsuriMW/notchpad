@@ -39,23 +39,36 @@ extension InlineEntityParser {
 
     // MARK: - 5. Bare File Path
 
-    static func matchBareFilePath(in text: String, from start: String.Index) -> (path: ParsedFilePath, end: String.Index)? {
+    static func matchBareFilePath(in text: String, from start: String.Index, prevChar: Character?) -> (path: ParsedFilePath, end: String.Index)? {
         let ch = text[start]
-        let startsPrefixed = text[start...].hasPrefix("~/")
-            || text[start...].hasPrefix("./")
-            || text[start...].hasPrefix("../")
-            || (ch == "/" && !text[start...].hasPrefix("//"))
+        var startsPrefixed = false
+        if ch == "/" {
+            let next = nextIndex(in: text, after: start)
+            startsPrefixed = (next == nil || text[next!] != "/")
+        } else if ch == "~" {
+            if let next = nextIndex(in: text, after: start), text[next] == "/" {
+                startsPrefixed = true
+            }
+        } else if ch == "." {
+            if let n1 = nextIndex(in: text, after: start) {
+                if text[n1] == "/" {
+                    startsPrefixed = true
+                } else if text[n1] == ".", let n2 = nextIndex(in: text, after: n1), text[n2] == "/" {
+                    startsPrefixed = true
+                }
+            }
+        }
 
         if startsPrefixed {
-            guard isValidLeftBoundary(in: text, at: start, allowCJKBefore: true) else { return nil }
+            guard isValidLeftBoundary(prevChar: prevChar, allowCJKBefore: true) else { return nil }
             // Avoid matching inside URL paths or already-joined slashes like `foo/bar`
-            if let prevIdx = prevIndex(in: text, before: start) {
-                let prev = text[prevIdx]
-                if prev == ":" || prev == "/" || prev.isASCII && (prev.isLetter || prev.isNumber) {
+            if let prev = prevChar {
+                if prev == ":" || prev == "/" || (prev.isASCII && (prev.isLetter || prev.isNumber)) {
                     return nil
                 }
             }
-            let rawToken = scanBarePathToken(in: text, from: start)
+            let scanned = scanBarePathTokenEnd(in: text, from: start)
+            let rawToken = String(text[start..<scanned.end])
             guard let cleaned = trimTrailingPathPunctuation(rawToken), !cleaned.isEmpty else { return nil }
             let finalEnd = text.index(start, offsetBy: cleaned.count)
             guard isValidRightBoundary(in: text, at: finalEnd, isDirectory: cleaned.hasSuffix("/")) else { return nil }
@@ -68,17 +81,17 @@ extension InlineEntityParser {
         // Form B: unprefixed relative path (must start with valid path stem character)
         guard isPathStemStart(ch) else { return nil }
         let startsWithCJK = isCJKScalar(ch)
-        guard isValidLeftBoundary(in: text, at: start, allowCJKBefore: !startsWithCJK) else { return nil }
-        if let prevIdx = prevIndex(in: text, before: start) {
-            let prev = text[prevIdx]
+        guard isValidLeftBoundary(prevChar: prevChar, allowCJKBefore: !startsWithCJK) else { return nil }
+        if let prev = prevChar {
             if prev == "/" || prev == "@" || prev == "." || (prev.isASCII && (prev.isLetter || prev.isNumber || prev == "_")) {
                 return nil
             }
         }
 
-        let rawToken = scanBarePathToken(in: text, from: start)
-        guard rawToken.contains("/"),
-              let cleaned = trimTrailingPathPunctuation(rawToken),
+        let scanned = scanBarePathTokenEnd(in: text, from: start)
+        guard scanned.sawSlash else { return nil }
+        let rawToken = String(text[start..<scanned.end])
+        guard let cleaned = trimTrailingPathPunctuation(rawToken),
               cleaned.contains("/")
         else { return nil }
 
@@ -102,15 +115,17 @@ extension InlineEntityParser {
         return classifyUnprefixedRelativePath(candidate, raw: raw, alias: alias, fromBackticks: fromBackticks)
     }
 
-    private static func scanBarePathToken(in text: String, from start: String.Index) -> String {
+    private static func scanBarePathTokenEnd(in text: String, from start: String.Index) -> (end: String.Index, sawSlash: Bool) {
         var idx = start
         var segmentHasASCII = false
         var segmentHasDot = false
         var segmentStartedWithCJK = false
         var isSegmentStart = true
+        var sawSlash = false
         while idx < text.endIndex {
             let ch = text[idx]
             if ch == "/" {
+                sawSlash = true
                 segmentHasASCII = false
                 segmentHasDot = false
                 segmentStartedWithCJK = false
@@ -143,7 +158,7 @@ extension InlineEntityParser {
             }
             break
         }
-        return String(text[start..<idx])
+        return (idx, sawSlash)
     }
 
     private static func trimTrailingPathPunctuation(_ raw: String) -> String? {
@@ -250,13 +265,12 @@ extension InlineEntityParser {
 
     // MARK: - 6. Bare Filename
 
-    static func matchBareFileName(in text: String, from start: String.Index) -> (fileName: ParsedFileName, end: String.Index)? {
+    static func matchBareFileName(in text: String, from start: String.Index, prevChar: Character?) -> (fileName: ParsedFileName, end: String.Index)? {
         let ch = text[start]
         guard ch == "." || isPathStemStart(ch) else { return nil }
 
         let startsWithCJK = isCJKScalar(ch)
-        if let prevIdx = prevIndex(in: text, before: start) {
-            let prev = text[prevIdx]
+        if let prev = prevChar {
             if prev == "/" || prev == "@" || prev == "." || (prev.isASCII && (prev.isLetter || prev.isNumber || prev == "_")) {
                 return nil
             }
@@ -266,13 +280,15 @@ extension InlineEntityParser {
         }
 
         var idx = start
+        var sawDot = false
         while idx < text.endIndex {
             let c = text[idx]
             if startsWithCJK {
                 // CJK-stemmed bare filenames keep scanning CJK/digits/filename punctuation and the `.ext` tail.
                 if isCJKScalar(c) || (c.isASCII && (c.isNumber || "._-+:@".contains(c))) {
+                    if c == "." { sawDot = true }
                     idx = text.index(after: idx)
-                } else if c.isASCII && c.isLetter && text[start..<idx].contains(".") {
+                } else if sawDot && c.isASCII && c.isLetter {
                     idx = text.index(after: idx)
                 } else {
                     break
@@ -280,13 +296,14 @@ extension InlineEntityParser {
             } else {
                 // ASCII-stemmed bare filenames stop before CJK prose (e.g. `SPEC.md和config.json`).
                 if c.isASCII && (c.isLetter || c.isNumber || "._-+:@".contains(c)) {
+                    if c == "." { sawDot = true }
                     idx = text.index(after: idx)
                 } else {
                     break
                 }
             }
         }
-        guard idx > start else { return nil }
+        guard sawDot, idx > start else { return nil }
 
         var candidate = String(text[start..<idx])
         while let last = candidate.last, last == "." || last == ":" {
@@ -332,6 +349,9 @@ extension InlineEntityParser {
     }
 
     private static func splitLineColumnSuffix(_ raw: String) -> (base: String, line: Int?, column: Int?) {
+        guard raw.utf8.contains(0x3A /* : */) else {
+            return (raw, nil, nil)
+        }
         let parts = raw.split(separator: ":", omittingEmptySubsequences: false)
         if parts.count >= 3,
            let col = Int(parts[parts.count - 1]), col > 0,
@@ -347,13 +367,12 @@ extension InlineEntityParser {
         return (raw, nil, nil)
     }
 
-    static func isValidURLLeftBoundary(in text: String, at index: String.Index) -> Bool {
-        isValidLeftBoundary(in: text, at: index, allowCJKBefore: true)
+    static func isValidURLLeftBoundary(prevChar: Character?) -> Bool {
+        isValidLeftBoundary(prevChar: prevChar, allowCJKBefore: true)
     }
 
-    static func isValidLeftBoundary(in text: String, at index: String.Index, allowCJKBefore: Bool) -> Bool {
-        guard let prevIdx = prevIndex(in: text, before: index) else { return true }
-        let prev = text[prevIdx]
+    static func isValidLeftBoundary(prevChar: Character?, allowCJKBefore: Bool) -> Bool {
+        guard let prev = prevChar else { return true }
         if prev.isWhitespace || prev.isNewline { return true }
         if openingOrSeparatorPunct.contains(prev) { return true }
         if allowCJKBefore && isCJKScalar(prev) { return true }
