@@ -173,7 +173,7 @@ public enum MarkdownPipelineParser {
                     continue
                 }
                 let editable = MarkdownLinePrimitives.cleanEditableTitle(body)
-                let clean = MarkdownLinePrimitives.cleanDisplayTitle(body)
+                let clean = MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: editable)
                 if !clean.isEmpty {
                     let isDone = forceDone || checked
                     items.append(MarkdownPipelineItem(

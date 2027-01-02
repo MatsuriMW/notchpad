@@ -113,8 +113,6 @@ public struct OutlineBulletMutationResult: Equatable, Sendable {
 /// Pure-Foundation codec for parsing and mutating both task lines and plain Markdown list items
 /// while preserving indentation, bullet style, timestamps, priority tokens, agent prefixes, trailing metadata, and line endings.
 public enum OutlineBulletCodec {
-    private static let orderedPrefixRegex = try! NSRegularExpression(pattern: #"^(\d+[.)])[ \t]+"#)
-
     /// Matches `- `, `* `, `+ `, or `1. ` / `2) ` with leading indentation preserved verbatim.
     public static func matchAnyBullet(_ line: String) -> (indent: String, bulletToken: String, isOrdered: Bool, orderedMarker: String?, body: String)? {
         let utf8 = line.utf8
@@ -123,30 +121,36 @@ public enum OutlineBulletCodec {
             i = utf8.index(after: i)
         }
         guard i < utf8.endIndex else { return nil }
-        let indent = String(decoding: utf8[utf8.startIndex..<i], as: UTF8.self)
-        let afterIndent = String(decoding: utf8[i..<utf8.endIndex], as: UTF8.self)
-
         let first = utf8[i]
+
         if first == 0x2D /* - */ || first == 0x2A /* * */ || first == 0x2B /* + */ {
             var j = utf8.index(after: i)
             guard j < utf8.endIndex, utf8[j] == 0x20 || utf8[j] == 0x09 else { return nil }
             while j < utf8.endIndex && (utf8[j] == 0x20 || utf8[j] == 0x09) {
                 j = utf8.index(after: j)
             }
+            let indent = String(decoding: utf8[utf8.startIndex..<i], as: UTF8.self)
             let token = String(decoding: utf8[i..<j], as: UTF8.self)
             let body = String(decoding: utf8[j..<utf8.endIndex], as: UTF8.self)
             return (indent, token, false, nil, body)
         }
 
         if first >= 0x30 && first <= 0x39 {
-            let ns = afterIndent as NSString
-            guard let m = orderedPrefixRegex.firstMatch(in: afterIndent, range: NSRange(location: 0, length: ns.length)),
-                  let fullRange = Range(m.range, in: afterIndent),
-                  let markerRange = Range(m.range(at: 1), in: afterIndent)
-            else { return nil }
-            let token = String(afterIndent[fullRange])
-            let marker = String(afterIndent[markerRange])
-            let body = String(afterIndent[fullRange.upperBound...])
+            var d = utf8.index(after: i)
+            while d < utf8.endIndex && utf8[d] >= 0x30 && utf8[d] <= 0x39 {
+                d = utf8.index(after: d)
+            }
+            guard d < utf8.endIndex, utf8[d] == 0x2E /* . */ || utf8[d] == 0x29 /* ) */ else { return nil }
+            let markerEnd = utf8.index(after: d)
+            guard markerEnd < utf8.endIndex, utf8[markerEnd] == 0x20 || utf8[markerEnd] == 0x09 else { return nil }
+            var j = utf8.index(after: markerEnd)
+            while j < utf8.endIndex && (utf8[j] == 0x20 || utf8[j] == 0x09) {
+                j = utf8.index(after: j)
+            }
+            let indent = String(decoding: utf8[utf8.startIndex..<i], as: UTF8.self)
+            let token = String(decoding: utf8[i..<j], as: UTF8.self)
+            let marker = String(decoding: utf8[i..<markerEnd], as: UTF8.self)
+            let body = String(decoding: utf8[j..<utf8.endIndex], as: UTF8.self)
             return (indent, token, true, marker, body)
         }
 

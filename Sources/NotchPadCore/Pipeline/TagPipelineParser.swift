@@ -23,14 +23,13 @@ public enum TagPipelineParser {
             )
             return MarkdownPipelineDocument(items: items, sectionHeadings: [])
         case .tags:
-            let items = parse(
+            return parseWithHeadings(
                 text: text,
                 filePath: filePath,
                 stages: config.stages,
                 doneTitle: config.doneTitle,
                 options: config.tagOptions
             )
-            return MarkdownPipelineDocument(items: items, sectionHeadings: sectionHeadings(in: text))
         case .checklist:
             let items = ChecklistPipelineParser.parse(text: text, filePath: filePath)
             return MarkdownPipelineDocument(items: items, sectionHeadings: [])
@@ -46,7 +45,7 @@ public enum TagPipelineParser {
         var result: [String] = []
         for idx in (fmEnd + 1)..<split.lines.count where !codeLines[idx] {
             guard let heading = MarkdownLinePrimitives.matchHeading(split.lines[idx]), heading.level == 2 else { continue }
-            let trimmed = heading.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = MarkdownLinePrimitives.trimWhitespaceAndNewlines(heading.text)
             let key = trimmed.lowercased()
             if !trimmed.isEmpty, seen.insert(key).inserted {
                 result.append(trimmed)
@@ -62,11 +61,30 @@ public enum TagPipelineParser {
         doneTitle: String,
         options: TagPipelineOptions
     ) -> [MarkdownPipelineItem] {
+        parseWithHeadings(text: text, filePath: filePath, stages: stages, doneTitle: doneTitle, options: options).items
+    }
+
+    private static func parseWithHeadings(
+        text: String,
+        filePath: String,
+        stages: [MarkdownPipelineStage],
+        doneTitle: String,
+        options: TagPipelineOptions
+    ) -> MarkdownPipelineDocument {
         let split = MarkdownLinePrimitives.splitLines(text)
-        guard !split.lines.isEmpty else { return [] }
+        guard !split.lines.isEmpty else { return MarkdownPipelineDocument(items: [], sectionHeadings: []) }
         let fmEnd = MarkdownLinePrimitives.frontmatterEndIndex(in: split.lines)
         let codeLines = MarkdownLinePrimitives.fencedCodeLineMask(in: split.lines)
         let sections = analyzeSections(lines: split.lines, fmEnd: fmEnd, codeLines: codeLines)
+
+        var seenHeadings = Set<String>()
+        var headings: [String] = []
+        for section in sections {
+            guard let title = section.title, !title.isEmpty else { continue }
+            if seenHeadings.insert(title.lowercased()).inserted {
+                headings.append(title)
+            }
+        }
 
         let prefixLower = options.normalizedPrefix.lowercased()
         let doneKey = resolvedDoneTag(doneTitle: doneTitle, options: options).lowercased()
@@ -74,17 +92,37 @@ public enum TagPipelineParser {
             normalizeStageValue($0, prefixLower: prefixLower)
         }.filter { !$0.isEmpty })
 
+        var stageIndexByKey: [String: Int] = [:]
+        stageIndexByKey.reserveCapacity(stages.count * 3)
+        for (idx, stage) in stages.enumerated() {
+            let tagKey = MarkdownLinePrimitives.trimWhitespaceAndNewlines(stage.stageTagName).lowercased()
+            if !tagKey.isEmpty && stageIndexByKey[tagKey] == nil {
+                stageIndexByKey[tagKey] = idx
+            }
+            let titleKey = MarkdownLinePrimitives.trimWhitespaceAndNewlines(stage.title).lowercased()
+            if !titleKey.isEmpty && stageIndexByKey[titleKey] == nil {
+                stageIndexByKey[titleKey] = idx
+            }
+            for alias in stage.aliases {
+                let aliasKey = MarkdownLinePrimitives.trimWhitespaceAndNewlines(alias).lowercased()
+                if !aliasKey.isEmpty && stageIndexByKey[aliasKey] == nil {
+                    stageIndexByKey[aliasKey] = idx
+                }
+            }
+        }
+
         var items: [MarkdownPipelineItem] = []
+        items.reserveCapacity(max(8, split.lines.count / 4))
         for section in sections {
             var idx = max(section.bodyStart, fmEnd + 1)
             while idx < section.bodyEnd {
                 if codeLines[idx] { idx += 1; continue }
                 let rawLine = split.lines[idx]
                 guard MarkdownLinePrimitives.visualIndent(of: rawLine) == 0,
-                      let bullet = MarkdownLinePrimitives.matchBullet(rawLine)
+                      let bullet = MarkdownLinePrimitives.matchBulletBody(rawLine)
                 else { idx += 1; continue }
 
-                var body = bullet.body
+                var body = bullet
                 var checked = false
                 if let box = MarkdownLinePrimitives.matchCheckbox(body) {
                     checked = box.done
@@ -99,7 +137,7 @@ public enum TagPipelineParser {
                 }
 
                 let editable = MarkdownLinePrimitives.cleanEditableTitle(body)
-                let clean = MarkdownLinePrimitives.cleanDisplayTitle(body)
+                let clean = MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: editable)
                 guard !clean.isEmpty else {
                     idx += 1 + childCount
                     continue
@@ -109,7 +147,8 @@ public enum TagPipelineParser {
                 let classification = classifyTags(
                     tagMatches,
                     prefixLower: prefixLower,
-                    stages: stages,
+                    stageIndexByKey: stageIndexByKey,
+                    hasStages: !stages.isEmpty,
                     doneKey: doneKey,
                     excludedKeys: excludedKeys,
                     omitFirstStageTag: options.omitFirstStageTag,
@@ -142,7 +181,7 @@ public enum TagPipelineParser {
                 idx += 1 + childCount
             }
         }
-        return items
+        return MarkdownPipelineDocument(items: items, sectionHeadings: headings)
     }
 
     public static func moveItem(
@@ -375,7 +414,8 @@ public enum TagPipelineParser {
     private static func classifyTags(
         _ matches: [InlineTagScanner.Match],
         prefixLower: String,
-        stages: [MarkdownPipelineStage],
+        stageIndexByKey: [String: Int],
+        hasStages: Bool,
         doneKey: String,
         excludedKeys: Set<String>,
         omitFirstStageTag: Bool,
@@ -385,16 +425,12 @@ public enum TagPipelineParser {
             guard let value = stageTagValue(from: match.raw, prefixLower: prefixLower) else { continue }
             if excludedKeys.contains(value) { return (nil, false, true) }
             if !doneKey.isEmpty && value == doneKey { return (nil, true, false) }
-            if let stageIdx = stages.firstIndex(where: { stage in
-                stage.stageTagName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == value
-                    || stage.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == value
-                    || stage.aliases.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == value }
-            }) {
+            if let stageIdx = stageIndexByKey[value] {
                 return (stageIdx, false, false)
             }
         }
         if checkboxDone { return (nil, true, false) }
-        if omitFirstStageTag && !stages.isEmpty { return (0, false, false) }
+        if omitFirstStageTag && hasStages { return (0, false, false) }
         return (nil, false, false)
     }
 
@@ -442,14 +478,41 @@ public enum TagPipelineParser {
         sectionTitle: String?
     ) -> String {
         var stripped = editable
+        var removedAny = false
         for match in stageMatches.reversed() where stageTagValue(from: match.raw, prefixLower: prefixLower) != nil {
             InlineTagScanner.removeRange(match.range, from: &stripped)
+            removedAny = true
         }
-        let clean = MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: stripped)
-            .replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let section = sectionTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let base = removedAny ? MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: stripped) : MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: editable)
+        let clean = MarkdownLinePrimitives.trimWhitespaceAndNewlines(collapseHorizontalSpaces(base))
+        let section = sectionTitle.map { MarkdownLinePrimitives.trimWhitespaceAndNewlines($0) } ?? ""
         return "\(clean)|\(section)"
+    }
+
+    private static func collapseHorizontalSpaces(_ s: String) -> String {
+        var hasRun = false
+        var prevSpace = false
+        for b in s.utf8 {
+            let isSpace = (b == 0x20 || b == 0x09)
+            if isSpace && prevSpace { hasRun = true; break }
+            prevSpace = isSpace
+        }
+        guard hasRun else { return s }
+        var out: [UInt8] = []
+        out.reserveCapacity(s.utf8.count)
+        var inSpace = false
+        for b in s.utf8 {
+            if b == 0x20 || b == 0x09 {
+                if !inSpace {
+                    out.append(0x20)
+                    inSpace = true
+                }
+            } else {
+                out.append(b)
+                inSpace = false
+            }
+        }
+        return String(decoding: out, as: UTF8.self)
     }
 
     private static func leadingWhitespace(of line: String) -> String {

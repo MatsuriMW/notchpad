@@ -44,4 +44,14 @@ final class SearchQueryTests: XCTestCase {
         XCTAssertGreaterThan(prefix!, contains!)
         XCTAssertGreaterThan(contains!, secondaryOnly!)
     }
+
+    func testASCIIFastPathMatchesUnicodeFallbackParity() {
+        let q = SearchQuery("theme swift")
+        XCTAssertEqual(q.score(primary: "Theme Swift", secondary: []), 100 + 30 + 30)
+        XCTAssertEqual(q.score(primary: "Update theme/swift.md", secondary: []), 30 + 30)
+        XCTAssertEqual(q.score(primary: "主题 theme/swift.md", secondary: []), 30 + 30)
+        XCTAssertEqual(SearchQuery("café").score(primary: "cafe\u{0301} meeting", secondary: []), 40 + 30)
+        XCTAssertTrue(SearchQuery("ＡＢＣ").matches(fields: ["abc item"]))
+        XCTAssertEqual(SearchQuery("cjk").score(primary: "中文 CJK 测试", secondary: []), 30)
+    }
 }

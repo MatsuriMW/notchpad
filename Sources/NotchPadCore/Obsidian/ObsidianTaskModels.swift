@@ -3,18 +3,40 @@ import Foundation
 public struct ObsidianKeywordConfig: Equatable, Sendable {
     public static let defaultActiveKeywords = ["DOING", "NOW", "IN-PROGRESS"]
 
-    public var openKeywords: [String]
-    public var doneKeywords: [String]
-    public var activeKeywords: [String]
+    public var openKeywords: [String] {
+        didSet { openSet = Set(openKeywords) }
+    }
+    public var doneKeywords: [String] {
+        didSet { doneSet = Set(doneKeywords) }
+    }
+    public var activeKeywords: [String] {
+        didSet { activeSet = Set(activeKeywords) }
+    }
+
+    public private(set) var openSet: Set<String>
+    public private(set) var doneSet: Set<String>
+    public private(set) var activeSet: Set<String>
 
     public init(
         openKeywords: [String],
         doneKeywords: [String],
         activeKeywords: [String] = ObsidianKeywordConfig.defaultActiveKeywords
     ) {
-        self.openKeywords = Self.normalize(openKeywords)
-        self.doneKeywords = Self.normalize(doneKeywords)
-        self.activeKeywords = Self.normalize(activeKeywords)
+        let open = Self.normalize(openKeywords)
+        let done = Self.normalize(doneKeywords)
+        let active = Self.normalize(activeKeywords)
+        self.openKeywords = open
+        self.doneKeywords = done
+        self.activeKeywords = active
+        self.openSet = Set(open)
+        self.doneSet = Set(done)
+        self.activeSet = Set(active)
+    }
+
+    public static func == (lhs: ObsidianKeywordConfig, rhs: ObsidianKeywordConfig) -> Bool {
+        lhs.openKeywords == rhs.openKeywords
+            && lhs.doneKeywords == rhs.doneKeywords
+            && lhs.activeKeywords == rhs.activeKeywords
     }
 
     public static let `default` = ObsidianKeywordConfig(
@@ -29,10 +51,6 @@ public struct ObsidianKeywordConfig: Equatable, Sendable {
         ],
         activeKeywords: defaultActiveKeywords
     )
-
-    public var openSet: Set<String> { Set(openKeywords) }
-    public var doneSet: Set<String> { Set(doneKeywords) }
-    public var activeSet: Set<String> { Set(activeKeywords) }
 
     /// Merge custom keywords from `.obsidian/plugins/logseq-style-tasks/data.json`.
     /// Generic YES/NO completed keywords are excluded to avoid false positives in notes.

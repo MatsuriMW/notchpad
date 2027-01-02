@@ -24,7 +24,7 @@ public enum TodoWikiLinkGrouping {
     /// Extracts the primary WikiLink keyword from a task's raw title.
     /// Uses `link.target` when non-empty (normalizing aliases/headings to the same note), else `link.displayText`.
     public static func primaryGroupKey(from rawText: String) -> TodoWikiLinkGroupKey {
-        guard let first = WikiLinkParser.extractLinks(from: rawText).first else {
+        guard let first = WikiLinkParser.firstLink(in: rawText) else {
             return TodoWikiLinkGroupKey(id: TodoWikiLinkGroupKey.ungroupedID, title: "", isUngrouped: true)
         }
         let rawLabel = !first.target.isEmpty ? first.target : first.displayText
