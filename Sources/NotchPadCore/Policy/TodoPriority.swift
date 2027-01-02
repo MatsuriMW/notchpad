@@ -60,20 +60,27 @@ public enum TaskPriority: Int, Codable, Comparable, CaseIterable, Sendable {
 private struct RawUTF8PathKey: Hashable {
     let string: String
 
+    init(string: String) {
+        var s = string
+        s.makeContiguousUTF8()
+        self.string = s
+    }
+
     func hash(into hasher: inout Hasher) {
-        let ok: Void? = string.utf8.withContiguousStorageIfAvailable { buf in
-            hasher.combine(bytes: UnsafeRawBufferPointer(buf))
-        }
-        if ok == nil { hasher.combine(string) }
+        var s = string
+        s.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
     }
 
     static func == (lhs: RawUTF8PathKey, rhs: RawUTF8PathKey) -> Bool {
-        let eq: Bool? = lhs.string.utf8.withContiguousStorageIfAvailable { a in
-            rhs.string.utf8.withContiguousStorageIfAvailable { b in
-                a.count == b.count && (a.baseAddress == b.baseAddress || memcmp(a.baseAddress!, b.baseAddress!, a.count) == 0)
+        var a = lhs.string
+        var b = rhs.string
+        return a.withUTF8 { bufA in
+            b.withUTF8 { bufB in
+                guard bufA.count == bufB.count else { return false }
+                guard bufA.count > 0, let pA = bufA.baseAddress, let pB = bufB.baseAddress else { return true }
+                return pA == pB || memcmp(pA, pB, bufA.count) == 0
             }
-        } ?? nil
-        return eq ?? (lhs.string == rhs.string)
+        }
     }
 }
 
