@@ -68,6 +68,7 @@ public enum ObsidianTaskParser {
         let lines = MarkdownLinePrimitives.splitLines(text).lines
 
         var results: [ObsidianTask] = []
+        results.reserveCapacity(max(8, lines.count / 6))
         var inFrontmatter = false
         var inCodeFence = false
         var aiParentIndent: Int?
@@ -75,27 +76,27 @@ public enum ObsidianTaskParser {
         var lastManualTimePrefix: String?
 
         for (index, rawLine) in lines.enumerated() {
-            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
-
             // YAML frontmatter at top of file
-            if index == 0 && trimmed == "---" {
+            if index == 0 && MarkdownLinePrimitives.isTrimmedEqual(rawLine, "---") {
                 inFrontmatter = true
                 continue
             }
             if inFrontmatter {
-                if trimmed == "---" || trimmed == "..." { inFrontmatter = false }
+                if MarkdownLinePrimitives.isTrimmedEqual(rawLine, "---") || MarkdownLinePrimitives.isTrimmedEqual(rawLine, "...") {
+                    inFrontmatter = false
+                }
                 continue
             }
 
             // Fenced code blocks
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+            if MarkdownLinePrimitives.isCodeFenceLine(rawLine) {
                 inCodeFence.toggle()
                 continue
             }
             if inCodeFence { continue }
 
             // Blank line ends contiguous task child block; AI child block keeps existing behavior.
-            if trimmed.isEmpty {
+            if MarkdownLinePrimitives.isBlankLine(rawLine) {
                 taskParentIndent = nil
                 continue
             }
@@ -119,10 +120,9 @@ public enum ObsidianTaskParser {
             }
 
             // Always skip agent-deck turn logs
-            if rawLine.contains("<!-- ad-turn:") { continue }
+            if containsAgentDeckTurnMarker(rawLine) { continue }
 
-            guard let parsedBullet = MarkdownLinePrimitives.matchBullet(rawLine) else { continue }
-            var rest = parsedBullet.body
+            guard var rest = MarkdownLinePrimitives.matchBulletBody(rawLine) else { continue }
 
             // Optional leading **HH:MM** prefix
             var timePrefix: String?
@@ -134,11 +134,11 @@ public enum ObsidianTaskParser {
 
             // 1. Standard Markdown checkbox: - [ ] / - [x]
             if let box = MarkdownLinePrimitives.matchCheckbox(rest) {
-                var afterBox = box.remainder.trimmingCharacters(in: .whitespaces)
+                var afterBox = MarkdownLinePrimitives.trimHorizontalWhitespace(box.remainder)
                 var priority: TaskPriority?
                 if let pMatch = matchPriority(afterBox) {
                     priority = pMatch.priority
-                    afterBox = pMatch.remainder.trimmingCharacters(in: .whitespaces)
+                    afterBox = MarkdownLinePrimitives.trimHorizontalWhitespace(pMatch.remainder)
                 }
                 if afterBox.hasPrefix("🤖") {
                     aiParentIndent = indent
@@ -178,18 +178,18 @@ public enum ObsidianTaskParser {
 
             // 2. Logseq-style keyword: - TODO ..., - DOING 🤖 ..., - PAUSED 02:49-04:09 ...
             guard let kwMatch = matchKeyword(rest) else {
-                if rest.trimmingCharacters(in: .whitespaces).hasPrefix("🤖") {
+                if MarkdownLinePrimitives.trimHorizontalWhitespace(rest).hasPrefix("🤖") {
                     aiParentIndent = indent
                 } else if let validTimePrefix {
                     lastManualTimePrefix = validTimePrefix
                 }
                 continue
             }
-            let upper = kwMatch.keyword.uppercased()
+            let upper = uppercaseASCIIIfNeeded(kwMatch.keyword)
             let isOpen = openSet.contains(upper)
             let isDone = doneSet.contains(upper)
             guard isOpen || isDone else {
-                if rest.trimmingCharacters(in: .whitespaces).hasPrefix("🤖") {
+                if MarkdownLinePrimitives.trimHorizontalWhitespace(rest).hasPrefix("🤖") {
                     aiParentIndent = indent
                 } else if let validTimePrefix {
                     lastManualTimePrefix = validTimePrefix
@@ -197,11 +197,11 @@ public enum ObsidianTaskParser {
                 continue
             }
 
-            var afterKw = kwMatch.remainder.trimmingCharacters(in: .whitespaces)
+            var afterKw = MarkdownLinePrimitives.trimHorizontalWhitespace(kwMatch.remainder)
             var priority: TaskPriority?
             if let pMatch = matchPriority(afterKw) {
                 priority = pMatch.priority
-                afterKw = pMatch.remainder.trimmingCharacters(in: .whitespaces)
+                afterKw = MarkdownLinePrimitives.trimHorizontalWhitespace(pMatch.remainder)
             }
             var isAgentRecord = false
             if let agentPrefix = ObsidianLineScanner.stripLeadingAgentMarker(afterKw) {
@@ -214,7 +214,7 @@ public enum ObsidianTaskParser {
             if let rangeMatch = ObsidianLineScanner.matchInlineTimeRange(afterKw) {
                 timeRangeText = rangeMatch.rangeText
                 rangeLatestTime = rangeMatch.latestTime
-                afterKw = rangeMatch.remainder.trimmingCharacters(in: .whitespaces)
+                afterKw = MarkdownLinePrimitives.trimHorizontalWhitespace(rangeMatch.remainder)
             }
             if !isAgentRecord, let validTimePrefix {
                 lastManualTimePrefix = validTimePrefix
@@ -256,6 +256,42 @@ public enum ObsidianTaskParser {
             ))
         }
         return results
+    }
+
+    private static let agentDeckTurnMarker: [UInt8] = Array("<!-- ad-turn:".utf8)
+
+    private static func containsAgentDeckTurnMarker(_ line: String) -> Bool {
+        guard line.utf8.contains(0x3C /* < */) else { return false }
+        let m = agentDeckTurnMarker
+        let mCount = m.count
+        let fast = line.utf8.withContiguousStorageIfAvailable { buf -> Bool in
+            let n = buf.count
+            guard n >= mCount else { return false }
+            let limit = n - mCount
+            var i = 0
+            while i <= limit {
+                if buf[i] == 0x3C {
+                    var matched = true
+                    var j = 1
+                    while j < mCount {
+                        if buf[i + j] != m[j] { matched = false; break }
+                        j += 1
+                    }
+                    if matched { return true }
+                }
+                i += 1
+            }
+            return false
+        }
+        return fast ?? line.contains("<!-- ad-turn:")
+    }
+
+    private static func uppercaseASCIIIfNeeded(_ s: String) -> String {
+        for b in s.utf8 {
+            if b >= 0x61 && b <= 0x7A { return s.uppercased() }
+            if b >= 0x80 { return s.uppercased() }
+        }
+        return s
     }
 
     /// Safely toggle one task or bullet line between open and DONE, preserving line endings and refusing stale edits.

@@ -150,10 +150,40 @@ public enum OutlineTreeBuilder {
             stack.append(node)
         }
 
+        let lineCount = rawChildLines.count
+        var lineIndents = [Int](repeating: -1, count: lineCount)
+        for i in 0..<lineCount {
+            if !MarkdownLinePrimitives.isBlankLine(rawChildLines[i]) {
+                lineIndents[i] = MarkdownLinePrimitives.visualIndent(of: rawChildLines[i])
+            }
+        }
+        // Single O(N) backward monotonic-stack pass: subtreeEnd[i] is exclusive end of contiguous deeper lines after i.
+        var subtreeEnd = [Int](repeating: lineCount, count: lineCount)
+        var blockEnd = lineCount
+        var indentStack: [(idx: Int, indent: Int)] = []
+        var pos = lineCount - 1
+        while pos >= 0 {
+            let ind = lineIndents[pos]
+            if ind < 0 {
+                blockEnd = pos
+                indentStack.removeAll(keepingCapacity: true)
+                subtreeEnd[pos] = pos
+            } else {
+                while let top = indentStack.last, top.indent > ind {
+                    indentStack.removeLast()
+                }
+                subtreeEnd[pos] = indentStack.last?.idx ?? blockEnd
+                indentStack.append((pos, ind))
+            }
+            pos -= 1
+        }
+
         func freeze(_ nodes: [MutableNode], prefix: String) -> [OutlineBlockNode] {
             nodes.enumerated().map { idx, item in
                 let id = prefix.isEmpty ? "\(idx)" : "\(prefix).\(idx)"
-                let childSlice = MarkdownLinePrimitives.extractChildLines(in: rawChildLines, parentIndex: item.entry.lineOffset)
+                let start = item.entry.lineOffset + 1
+                let end = subtreeEnd[item.entry.lineOffset]
+                let childSlice: [String] = start < end ? Array(rawChildLines[start..<end]) : []
                 return OutlineBlockNode(
                     id: id,
                     lineOffset: item.entry.lineOffset,

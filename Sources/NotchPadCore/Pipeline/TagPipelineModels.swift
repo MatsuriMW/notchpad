@@ -118,12 +118,10 @@ public enum InlineTagScanner {
         }
     }
 
-    private static let ignoredRegexes: [NSRegularExpression] = [
-        #"`[^`]*`"#,
-        #"\[\[[^\]]+\]\]"#,
-        #"<!--(?:[^-]|-(?!->))*-->"#,
-        #"https?://[^\s<>()]+"#,
-    ].compactMap { try? NSRegularExpression(pattern: $0) }
+    private static let codeSpanRegex = try! NSRegularExpression(pattern: #"`[^`]*`"#)
+    private static let wikiLinkRegex = try! NSRegularExpression(pattern: #"\[\[[^\]]+\]\]"#)
+    private static let htmlCommentRegex = try! NSRegularExpression(pattern: #"<!--(?:[^-]|-(?!->))*-->"#)
+    private static let urlRegex = try! NSRegularExpression(pattern: #"https?://[^\s<>()]+"#)
 
     private static let forbiddenBodyChars: Set<Character> = [
         "#", ",", ";", ")", "]", "}", ">", "\"", "'", "`",
@@ -131,7 +129,7 @@ public enum InlineTagScanner {
     ]
 
     public static func scan(in text: String) -> [Match] {
-        guard text.contains("#") else { return [] }
+        guard text.utf8.contains(0x23 /* # */) else { return [] }
         let ignored = ignoredSpans(in: text)
         var matches: [Match] = []
         var idx = text.startIndex
@@ -214,14 +212,41 @@ public enum InlineTagScanner {
     }
 
     private static func ignoredSpans(in text: String) -> [Range<String.Index>] {
+        var hasBacktick = false
+        var hasBracket = false
+        var hasLT = false
+        var hasColon = false
+        for b in text.utf8 {
+            switch b {
+            case 0x60: hasBacktick = true
+            case 0x5B: hasBracket = true
+            case 0x3C: hasLT = true
+            case 0x3A: hasColon = true
+            default: break
+            }
+        }
+        guard hasBacktick || hasBracket || hasLT || hasColon else { return [] }
         var spans: [Range<String.Index>] = []
         let ns = text as NSString
         let full = NSRange(location: 0, length: ns.length)
-        for regex in ignoredRegexes {
-            for m in regex.matches(in: text, range: full) {
-                if let range = Range(m.range, in: text) {
-                    spans.append(range)
-                }
+        if hasBacktick {
+            for m in codeSpanRegex.matches(in: text, range: full) {
+                if let range = Range(m.range, in: text) { spans.append(range) }
+            }
+        }
+        if hasBracket {
+            for m in wikiLinkRegex.matches(in: text, range: full) {
+                if let range = Range(m.range, in: text) { spans.append(range) }
+            }
+        }
+        if hasLT {
+            for m in htmlCommentRegex.matches(in: text, range: full) {
+                if let range = Range(m.range, in: text) { spans.append(range) }
+            }
+        }
+        if hasColon {
+            for m in urlRegex.matches(in: text, range: full) {
+                if let range = Range(m.range, in: text) { spans.append(range) }
             }
         }
         return spans

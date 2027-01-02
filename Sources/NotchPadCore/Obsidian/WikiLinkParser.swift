@@ -97,6 +97,78 @@ public enum WikiLinkParser {
         return segments
     }
 
+    public static func firstLink(in text: String) -> WikiLink? {
+        guard !text.isEmpty else { return nil }
+        var handled = false
+        var found: WikiLink?
+        text.utf8.withContiguousStorageIfAvailable { buf in
+            handled = true
+            let n = buf.count
+            var i = 0
+            while i + 3 < n {
+                if buf[i] == 0x5B && buf[i + 1] == 0x5B {
+                    let innerStart = i + 2
+                    var j = innerStart
+                    var foundClose = false
+                    var hitNested = false
+                    var hasNewline = false
+                    var hasNonSpace = false
+                    while j + 1 < n {
+                        let b = buf[j]
+                        if b == 0x5B && buf[j + 1] == 0x5B {
+                            i = j
+                            hitNested = true
+                            break
+                        }
+                        if b == 0x5D && buf[j + 1] == 0x5D {
+                            foundClose = true
+                            break
+                        }
+                        if b == 0x0A || b == 0x0D { hasNewline = true }
+                        else if b != 0x20 && b != 0x09 { hasNonSpace = true }
+                        j += 1
+                    }
+                    if hitNested { continue }
+                    guard foundClose else { return }
+                    if !hasNewline && hasNonSpace {
+                        let inner = String(decoding: buf[innerStart..<j], as: UTF8.self)
+                        let raw = String(decoding: buf[i..<(j + 2)], as: UTF8.self)
+                        if let link = parseLink(inner: inner, raw: raw) {
+                            found = link
+                            return
+                        }
+                    }
+                    i = j + 2
+                    continue
+                }
+                i += 1
+            }
+        }
+        if handled { return found }
+        guard text.utf8.contains(0x5B /* [ */) else { return nil }
+        var cursor = text.startIndex
+        while cursor < text.endIndex {
+            guard let openRange = text[cursor...].range(of: "[[") else { return nil }
+            let afterOpen = openRange.upperBound
+            guard let closeRange = text[afterOpen...].range(of: "]]") else { return nil }
+            if let nestedOpen = text[afterOpen..<closeRange.lowerBound].range(of: "[[") {
+                cursor = nestedOpen.lowerBound
+                continue
+            }
+            let inner = String(text[afterOpen..<closeRange.lowerBound])
+            let containsNewline = inner.unicodeScalars.contains(where: { $0 == "\n" || $0 == "\r" })
+            let trimmedInner = inner.trimmingCharacters(in: .whitespaces)
+            guard !containsNewline, !trimmedInner.isEmpty,
+                  let link = parseLink(inner: inner, raw: String(text[openRange.lowerBound..<closeRange.upperBound]))
+            else {
+                cursor = closeRange.upperBound
+                continue
+            }
+            return link
+        }
+        return nil
+    }
+
     public static func extractLinks(from text: String) -> [WikiLink] {
         var seen = Set<String>()
         var result: [WikiLink] = []

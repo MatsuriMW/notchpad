@@ -721,4 +721,17 @@ final class ObsidianTaskParserTests: XCTestCase {
             XCTAssertEqual(edited.updatedLine, "- DOING 🤖 10:15-10:42 [[notchpad]] -> 新标题 ^agy-1")
         }
     }
+
+    func testTrailingMetadataAndDisplayTitleFastPathEdgeCases() {
+        XCTAssertEqual(MarkdownLinePrimitives.extractTrailingMetadata(from: "foo <!-- a <!-- b -->"), " <!-- a <!-- b -->")
+        XCTAssertEqual(MarkdownLinePrimitives.extractTrailingMetadata(from: "task <!-- c1 --> <!-- c2 --> ^blk-9  "), " <!-- c1 --> <!-- c2 --> ^blk-9  ")
+        XCTAssertEqual(MarkdownLinePrimitives.extractTrailingMetadata(from: "task^no-leading-space"), "")
+        XCTAssertEqual(MarkdownLinePrimitives.extractTrailingMetadata(from: "plain task"), "")
+
+        XCTAssertEqual(MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: "[[a|b]]"), "b")
+        XCTAssertEqual(MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: "[[a|]]"), "a|")
+        XCTAssertEqual(MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: "[[plain]]"), "plain")
+        XCTAssertEqual(MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: "hi <!-- x --> and <!-- y --> [[z|Z]]"), "hi  and  Z")
+        XCTAssertEqual(MarkdownLinePrimitives.cleanDisplayTitle(fromEditable: "unclosed <!-- comment [[link"), "unclosed <!-- comment [[link")
+    }
 }
