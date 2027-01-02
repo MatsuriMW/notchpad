@@ -422,7 +422,11 @@ struct SettingsPipelineCard: View {
 
         guard response == .OK, let url = panel.url else { return }
         if !FileManager.default.fileExists(atPath: url.path) {
-            let template = MarkdownPipelineConfig.initialMarkdownTemplate(
+            let customTemplate = tab.resolvedNewFileContent(
+                for: model.resolvedPipelineMonth(for: tab),
+                boundary: model.diaryDayBoundary
+            ).flatMap { $0.isEmpty ? nil : $0 }
+            let template = customTemplate ?? MarkdownPipelineConfig.initialMarkdownTemplate(
                 mode: tab.resolvedPipelineMode,
                 stages: (tab.stages ?? []).map(\.title),
                 doneTitle: tab.resolvedDoneTitle,

@@ -75,7 +75,9 @@ struct FilePipelineView: View {
         let filteredOpen = allVisible.filter { item in
             guard PipelineFilterBar.matches(tag: selectedTag, item: item) else { return false }
             guard !query.isEmpty else { return true }
-            let title = item.stageIndex.flatMap { stages.indices.contains($0) ? stages[$0].title : nil } ?? ""
+            let title = isChecklistMode
+                ? ""
+                : (item.stageIndex.flatMap { stages.indices.contains($0) ? stages[$0].title : nil } ?? "")
             return SearchMatcher.matches(pipelineFileItem: item, stageTitle: title, query: query)
         }
         let grouped = model.ideasSortMode == .wikiLinkGroup
