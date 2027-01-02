@@ -12,7 +12,7 @@ extension GitHubGraphQL {
                 return !parsed.warnings.isEmpty ? .failure(.apiErrors(parsed.warnings)) : .failure(.invalidJSON("缺少 data 字段"))
             }
             return .success(GitHubFetchResult(
-                items: sortItemsForScanner(parsed.items),
+                items: sortItems(parsed.items),
                 viewerLogin: parsed.viewerLogin,
                 partialWarnings: parsed.warnings,
                 trackedRepoCount: repos.count,
@@ -56,11 +56,11 @@ extension GitHubGraphQL {
     private typealias RawRepoEntry = (isAccountRepo: Bool, aliasIndex: Int, repoName: String?, isFork: Bool, pendingItems: [ParsedItemDraft])
 
     @inline(__always)
-    private static func forEachField(_ r: inout UTF8JSONReader, _ body: (inout UTF8JSONReader, Range<Int>) -> Bool) -> Bool {
+    private static func forEachField(_ r: inout UTF8JSONReader, _ body: (inout UTF8JSONReader, UTF8JSONReader.JSONStringToken) -> Bool) -> Bool {
         guard r.consumeObjectStart() else { return false }
         if r.consumeObjectEndIfPresent() { return true }
         while true {
-            guard let k = r.readRawStringSlice(), r.consumeColon(), body(&r, k) else { return false }
+            guard let k = r.readStringToken(), r.consumeColon(), body(&r, k) else { return false }
             if r.consumeComma() { continue }
             return r.consumeObjectEnd()
         }
@@ -85,18 +85,6 @@ extension GitHubGraphQL {
                 return r.consumeNull() || forEachElement(&r, nodeBody)
             }
             return r.skipValue()
-        }
-    }
-
-    private static func sortItemsForScanner(_ items: [GitHubItem]) -> [GitHubItem] {
-        items.sorted { l, r in
-            if l.isOpen != r.isOpen { return l.isOpen }
-            if l.isExternalHumanPR != r.isExternalHumanPR { return l.isExternalHumanPR }
-            if l.needsAttention != r.needsAttention { return l.needsAttention }
-            if l.activityDate != r.activityDate { return l.activityDate > r.activityDate }
-            let lr = l.repo.lowercased(), rr = r.repo.lowercased()
-            if lr != rr { return lr < rr }
-            return l.number != r.number ? l.number > r.number : l.id < r.id
         }
     }
 
@@ -239,11 +227,11 @@ extension GitHubGraphQL {
             if r.eq(k, "mergedAt") { d.mergedAt = r.readNullableDate(); return true }
             if r.eq(k, "closedAt") { d.closedAt = r.readNullableDate(); return true }
             if r.eq(k, "state") {
-                if let s = r.readNullableRawSlice() { d.isMergedState = r.eqIgnoreCase(s, "MERGED") }
+                if let s = r.readNullableStringToken() { d.isMergedState = r.eqIgnoreCase(s, "MERGED") }
                 return true
             }
             if r.eq(k, "reviewDecision") {
-                if let s = r.readNullableRawSlice() {
+                if let s = r.readNullableStringToken() {
                     if r.eqIgnoreCase(s, "APPROVED") { d.reviewDecision = .approved }
                     else if r.eqIgnoreCase(s, "CHANGES_REQUESTED") { d.reviewDecision = .changesRequested }
                     else if r.eqIgnoreCase(s, "REVIEW_REQUIRED") { d.reviewDecision = .reviewRequired }
@@ -251,7 +239,7 @@ extension GitHubGraphQL {
                 return true
             }
             if r.eq(k, "mergeable") {
-                if let s = r.readNullableRawSlice() {
+                if let s = r.readNullableStringToken() {
                     if r.eqIgnoreCase(s, "MERGEABLE") { d.mergeable = .mergeable }
                     else if r.eqIgnoreCase(s, "CONFLICTING") { d.mergeable = .conflicting }
                 }
@@ -260,7 +248,7 @@ extension GitHubGraphQL {
             if r.eq(k, "author") {
                 return r.consumeNull() || forEachField(&r) { r, ak in
                     if r.eq(ak, "login") { d.author = r.readNullableString() ?? "ghost"; return true }
-                    if r.eq(ak, "__typename") { if let t = r.readNullableRawSlice() { d.authorIsBotType = r.eq(t, "Bot") }; return true }
+                    if r.eq(ak, "__typename") { if let t = r.readNullableStringToken() { d.authorIsBotType = r.eq(t, "Bot") }; return true }
                     return r.skipValue()
                 }
             }
@@ -309,10 +297,12 @@ extension GitHubGraphQL {
                             return r.consumeNull() || forEachField(&r) { r, sk in
                                 if r.eq(sk, "statusCheckRollup") {
                                     return r.consumeNull() || forEachField(&r) { r, rsk in
-                                        if r.eq(rsk, "state"), let raw = r.readNullableRawSlice() {
-                                            if r.eqIgnoreCase(raw, "SUCCESS") { commitState = .success }
-                                            else if r.eqIgnoreCase(raw, "FAILURE") || r.eqIgnoreCase(raw, "ERROR") { commitState = .failure }
-                                            else if r.eqIgnoreCase(raw, "PENDING") || r.eqIgnoreCase(raw, "EXPECTED") { commitState = .pending }
+                                        if r.eq(rsk, "state") {
+                                            if let raw = r.readNullableStringToken() {
+                                                if r.eqIgnoreCase(raw, "SUCCESS") { commitState = .success }
+                                                else if r.eqIgnoreCase(raw, "FAILURE") || r.eqIgnoreCase(raw, "ERROR") { commitState = .failure }
+                                                else if r.eqIgnoreCase(raw, "PENDING") || r.eqIgnoreCase(raw, "EXPECTED") { commitState = .pending }
+                                            }
                                             return true
                                         }
                                         return r.skipValue()
@@ -401,82 +391,89 @@ private struct UTF8JSONReader {
         pos += 4; return true
     }
 
-    @inline(__always) func eq(_ slice: Range<Int>, _ lit: StaticString) -> Bool {
-        let len = slice.count
-        guard len == lit.utf8CodeUnitCount else { return false }
-        return lit.withUTF8Buffer { l in
-            for i in 0..<len where buf[slice.lowerBound + i] != l[i] { return false }
-            return true
-        }
-    }
+    enum JSONStringToken { case slice(Range<Int>), decoded(String) }
 
-    @inline(__always) func eqIgnoreCase(_ slice: Range<Int>, _ upperLit: StaticString) -> Bool {
-        let len = slice.count
-        guard len == upperLit.utf8CodeUnitCount else { return false }
-        return upperLit.withUTF8Buffer { l in
-            for i in 0..<len {
-                let b = buf[slice.lowerBound + i]
-                if ((b >= 0x61 && b <= 0x7A) ? (b &- 32) : b) != l[i] { return false }
+    @inline(__always) func eq(_ tok: JSONStringToken, _ lit: StaticString) -> Bool {
+        lit.withUTF8Buffer { l in
+            switch tok {
+            case .slice(let s):
+                guard s.count == l.count else { return false }
+                for i in 0..<s.count where buf[s.lowerBound + i] != l[i] { return false }
+                return true
+            case .decoded(let s): return s.utf8.elementsEqual(l)
             }
-            return true
         }
     }
 
-    func parseRepoAliasIndex(_ slice: Range<Int>) -> Int? {
-        guard slice.count >= 2, buf[slice.lowerBound] == 0x72 else { return nil }
+    @inline(__always) func eqIgnoreCase(_ tok: JSONStringToken, _ upperLit: StaticString) -> Bool {
+        upperLit.withUTF8Buffer { l in
+            let match: (UInt8, UInt8) -> Bool = { b, t in ((b >= 0x61 && b <= 0x7A) ? (b &- 32) : b) == t }
+            switch tok {
+            case .slice(let s):
+                guard s.count == l.count else { return false }
+                for i in 0..<s.count where !match(buf[s.lowerBound + i], l[i]) { return false }
+                return true
+            case .decoded(let s):
+                var i = 0
+                for b in s.utf8 { guard i < l.count, match(b, l[i]) else { return false }; i += 1 }
+                return i == l.count
+            }
+        }
+    }
+
+    func parseRepoAliasIndex(_ tok: JSONStringToken) -> Int? {
+        switch tok {
+        case .slice(let s): return parseAliasDigits(buf[s])
+        case .decoded(let s): return parseAliasDigits(s.utf8)
+        }
+    }
+
+    private func parseAliasDigits<C: Collection>(_ bytes: C) -> Int? where C.Element == UInt8 {
+        guard bytes.count >= 2, bytes.first == 0x72 else { return nil }
+        let digits = bytes.dropFirst()
+        if digits.count > 1, digits.first == 0x30 { return nil }
         var val = 0
-        for i in (slice.lowerBound + 1)..<slice.upperBound {
-            let b = buf[i]
+        for b in digits {
             guard b >= 0x30 && b <= 0x39 else { return nil }
-            val = val * 10 + Int(b - 0x30)
+            let (m, ov1) = val.multipliedReportingOverflow(by: 10)
+            let (next, ov2) = m.addingReportingOverflow(Int(b - 0x30))
+            if ov1 || ov2 { return nil }
+            val = next
         }
         return val
     }
 
-    @inline(__always) mutating func readRawStringSlice() -> Range<Int>? {
+    @inline(__always) mutating func readStringToken() -> JSONStringToken? {
         skipWS()
         guard pos < buf.count, buf[pos] == 0x22 else { return nil }
         pos += 1
         let start = pos, n = buf.count
         while pos < n {
             let b = buf[pos]
-            if b == 0x22 { let r = start..<pos; pos += 1; return r }
-            if b == 0x5C { return nil }
+            if b == 0x22 { let r = start..<pos; pos += 1; return .slice(r) }
+            if b == 0x5C { return readEscapedString(prefix: buf[start..<pos]).map(JSONStringToken.decoded) }
             pos += 1
         }
         return nil
     }
 
-    @inline(__always) mutating func readNullableRawSlice() -> Range<Int>? {
-        consumeNull() ? nil : readRawStringSlice()
-    }
+    @inline(__always) mutating func readNullableStringToken() -> JSONStringToken? { consumeNull() ? nil : readStringToken() }
 
     mutating func readNullableDate() -> Date? {
-        if consumeNull() { return nil }
-        let saved = pos
-        if let slice = readRawStringSlice() {
-            return GitHubDateParser.parseUTF8(UnsafeBufferPointer(rebasing: buf[slice]))
-        }
-        pos = saved
-        return GitHubDateParser.parse(readString())
+        guard !consumeNull(), let tok = readStringToken() else { return nil }
+        if case .slice(let s) = tok { return GitHubDateParser.parseUTF8(UnsafeBufferPointer(rebasing: buf[s])) }
+        if case .decoded(let s) = tok { return GitHubDateParser.parse(s) }
+        return nil
     }
 
-    @inline(__always) mutating func readNullableString() -> String? {
-        consumeNull() ? nil : readString()
-    }
+    @inline(__always) mutating func readNullableString() -> String? { consumeNull() ? nil : readString() }
 
     @inline(__always) mutating func readString() -> String? {
-        skipWS()
-        guard pos < buf.count, buf[pos] == 0x22 else { return nil }
-        pos += 1
-        let start = pos, n = buf.count
-        while pos < n {
-            let b = buf[pos]
-            if b == 0x22 { let s = String(decoding: buf[start..<pos], as: UTF8.self); pos += 1; return s }
-            if b == 0x5C { return readEscapedString(prefix: buf[start..<pos]) }
-            pos += 1
+        guard let tok = readStringToken() else { return nil }
+        switch tok {
+        case .slice(let s): return String(decoding: buf[s], as: UTF8.self)
+        case .decoded(let s): return s
         }
-        return nil
     }
 
     private mutating func readEscapedString(prefix: UnsafeBufferPointer<UInt8>.SubSequence) -> String? {
@@ -531,6 +528,13 @@ private struct UTF8JSONReader {
         return val
     }
 
+    private mutating func skipNumberTail() {
+        while pos < buf.count {
+            let b = buf[pos]
+            if (b >= 0x30 && b <= 0x39) || b == 0x2E || b == 0x65 || b == 0x45 || b == 0x2B || b == 0x2D { pos += 1 } else { break }
+        }
+    }
+
     mutating func readNullableInt() -> Int? {
         if consumeNull() { return nil }
         skipWS()
@@ -538,11 +542,18 @@ private struct UTF8JSONReader {
         let neg = buf[pos] == 0x2D
         if neg { pos += 1 }
         guard pos < buf.count, buf[pos] >= 0x30, buf[pos] <= 0x39 else { return nil }
-        var val = 0
+        var val = 0, overflow = false
         while pos < buf.count, buf[pos] >= 0x30, buf[pos] <= 0x39 {
-            val = val * 10 + Int(buf[pos] - 0x30); pos += 1
+            let d = Int(buf[pos] - 0x30)
+            if !overflow {
+                let (m, ov1) = val.multipliedReportingOverflow(by: 10)
+                let (next, ov2) = neg ? m.subtractingReportingOverflow(d) : m.addingReportingOverflow(d)
+                if ov1 || ov2 { overflow = true } else { val = next }
+            }
+            pos += 1
         }
-        return neg ? -val : val
+        if pos < buf.count, (buf[pos] == 0x2E || buf[pos] == 0x65 || buf[pos] == 0x45) { skipNumberTail(); return nil }
+        return overflow ? nil : val
     }
 
     mutating func readNullableBool() -> Bool? {
@@ -578,12 +589,7 @@ private struct UTF8JSONReader {
         case 0x66: guard pos + 5 <= buf.count, buf[pos + 1] == 0x61, buf[pos + 2] == 0x6C, buf[pos + 3] == 0x73, buf[pos + 4] == 0x65 else { return false }; pos += 5; return true
         case 0x6E: return consumeNull()
         default:
-            let start = pos
-            while pos < buf.count {
-                let b = buf[pos]
-                if (b >= 0x30 && b <= 0x39) || b == 0x2D || b == 0x2B || b == 0x2E || b == 0x65 || b == 0x45 { pos += 1 } else { break }
-            }
-            return pos > start
+            let start = pos; skipNumberTail(); return pos > start
         }
     }
 }

@@ -256,7 +256,7 @@ public enum GitHubGraphQL {
         )
     }
 
-    private static func sortItems(_ items: [GitHubItem]) -> [GitHubItem] {
+    static func sortItems(_ items: [GitHubItem]) -> [GitHubItem] {
         // Open items first (external human PRs, then attention), then handled PRs by activityDate descending
         items.sorted { lhs, rhs in
             if lhs.isOpen != rhs.isOpen { return lhs.isOpen }

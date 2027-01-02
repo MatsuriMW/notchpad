@@ -745,4 +745,60 @@ final class GitHubModelsTests: XCTestCase {
         XCTAssertEqual(res.items[0].mergeable, .conflicting)
         XCTAssertEqual(res.items[0].ciState, .failure)
     }
+
+    func testDecodeHandlesNullRollupStateEscapesSurrogatesOverflowAndLeadingZeroAlias() {
+        let payload = #"""
+        {
+          "\u0064ata": {
+            "viewer": { "login": "me" },
+            "r00": {
+              "nameWithOwner": "org/wrong",
+              "pullRequests": { "nodes": [] }
+            },
+            "r0": {
+              "nameWithOwner": "org/demo",
+              "foo\u0020bar": true,
+              "pullRequests": {
+                "nodes": [
+                  {
+                    "number": 99999999999999999999999999,
+                    "title": "Overflow number skipped safely",
+                    "url": "https://github.com/org/demo/pull/999",
+                    "createdAt": "2026-12-20T10:00:00Z",
+                    "updatedAt": "2026-12-21T10:00:00Z"
+                  },
+                  {
+                    "number": 8,
+                    "title": "Launch \uD83D\uDE80",
+                    "url": "https://github.com/org/demo/pull/8",
+                    "isDraft": false,
+                    "reviewDecision": "APPRO\u0056ED",
+                    "mergeable": "CONFLIC\u0054ING",
+                    "createdAt": "2026-12-20T10:00:00Z",
+                    "updatedAt": "2026-12-21T10:00:00Z",
+                    "author": { "login": "alice", "__typename": "B\u006ft" },
+                    "comments": { "totalCount": 1.5 },
+                    "labels": { "nodes": [] },
+                    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": null } } }] }
+                  }
+                ]
+              }
+            }
+          }
+        }
+        """#.data(using: .utf8)!
+        guard case .success(let res) = GitHubGraphQL.decodeResponse(payload, repos: [GitHubRepoRef(fullName: "org/demo")!]) else {
+            return XCTFail("Expected decode success with null rollup state, escapes, surrogates, and overflow int")
+        }
+        XCTAssertEqual(res.items.count, 1)
+        let item = res.items[0]
+        XCTAssertEqual(item.repo, "org/demo")
+        XCTAssertEqual(item.number, 8)
+        XCTAssertEqual(item.title, "Launch 🚀")
+        XCTAssertEqual(item.reviewDecision, .approved)
+        XCTAssertEqual(item.mergeable, .conflicting)
+        XCTAssertTrue(item.isBot)
+        XCTAssertEqual(item.commentCount, 0)
+        XCTAssertEqual(item.ciState, .neutral)
+    }
 }
