@@ -206,37 +206,7 @@ public enum GitHubGraphQL {
     }
 
     public static func decodeResponse(_ data: Data, repos: [GitHubRepoRef]) -> Result<GitHubFetchResult, GitHubGraphQLError> {
-        guard !data.isEmpty else { return .failure(.emptyResponse) }
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return .failure(.invalidJSON("非 JSON 响应"))
-        }
-
-        let warnings: [String] = (root["errors"] as? [[String: Any]] ?? []).compactMap { err in
-            err["message"] as? String
-        }
-
-        guard let payload = root["data"] as? [String: Any] else {
-            if !warnings.isEmpty { return .failure(.apiErrors(warnings)) }
-            return .failure(.invalidJSON("缺少 data 字段"))
-        }
-
-        let viewerLogin = (payload["viewer"] as? [String: Any])?["login"] as? String ?? ""
-        let viewerLower = viewerLogin.lowercased()
-
-        var items: [GitHubItem] = []
-        for (i, repo) in repos.enumerated() {
-            guard let repoObj = payload["r\(i)"] as? [String: Any] else { continue }
-            let fullName = repoObj["nameWithOwner"] as? String ?? repo.fullName
-            items.append(contentsOf: parseRepoItems(repoObj, repo: fullName, viewerLower: viewerLower))
-        }
-
-        return .success(GitHubFetchResult(
-            items: sortItems(items),
-            viewerLogin: viewerLogin,
-            partialWarnings: warnings,
-            trackedRepoCount: repos.count,
-            scope: .repos
-        ))
+        decodeResponseFast(data, repos: repos)
     }
 
     public static func decodeAccountPage(
@@ -245,59 +215,7 @@ public enum GitHubGraphQL {
         includeForks: Bool = true,
         excludeRepos: Set<String> = []
     ) -> Result<GitHubAccountPage, GitHubGraphQLError> {
-        guard !data.isEmpty else { return .failure(.emptyResponse) }
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return .failure(.invalidJSON("非 JSON 响应"))
-        }
-
-        let warnings: [String] = (root["errors"] as? [[String: Any]] ?? []).compactMap { err in
-            err["message"] as? String
-        }
-
-        guard let payload = root["data"] as? [String: Any] else {
-            if !warnings.isEmpty { return .failure(.apiErrors(warnings)) }
-            return .failure(.invalidJSON("缺少 data 字段"))
-        }
-
-        let viewerObj = payload["viewer"] as? [String: Any]
-        let viewerLogin = viewerObj?["login"] as? String ?? ""
-        let viewerLower = viewerLogin.lowercased()
-        let reposObj = viewerObj?["repositories"] as? [String: Any]
-        let pageInfo = reposObj?["pageInfo"] as? [String: Any]
-        let hasNextPage = pageInfo?["hasNextPage"] as? Bool ?? false
-        let rawCursor = pageInfo?["endCursor"] as? String
-        let endCursor = (rawCursor?.isEmpty == false) ? rawCursor : nil
-
-        var trackedRepoNames: [String] = []
-        var items: [GitHubItem] = []
-
-        if let repoNodes = reposObj?["nodes"] as? [[String: Any]] {
-            for repoObj in repoNodes {
-                guard let fullName = repoObj["nameWithOwner"] as? String else { continue }
-                let isFork = repoObj["isFork"] as? Bool ?? false
-                if !includeForks && isFork { continue }
-                if excludeRepos.contains(fullName.lowercased()) { continue }
-                trackedRepoNames.append(fullName)
-                items.append(contentsOf: parseRepoItems(repoObj, repo: fullName, viewerLower: viewerLower))
-            }
-        }
-
-        for (i, repo) in extraRepos.enumerated() {
-            guard let repoObj = payload["r\(i)"] as? [String: Any] else { continue }
-            let fullName = repoObj["nameWithOwner"] as? String ?? repo.fullName
-            if excludeRepos.contains(fullName.lowercased()) { continue }
-            trackedRepoNames.append(fullName)
-            items.append(contentsOf: parseRepoItems(repoObj, repo: fullName, viewerLower: viewerLower))
-        }
-
-        return .success(GitHubAccountPage(
-            viewerLogin: viewerLogin,
-            items: items,
-            trackedRepoNames: trackedRepoNames,
-            hasNextPage: hasNextPage,
-            endCursor: endCursor,
-            partialWarnings: warnings
-        ))
+        decodeAccountPageFast(data, extraRepos: extraRepos, includeForks: includeForks, excludeRepos: excludeRepos)
     }
 
     public static func mergeAccountPages(_ pages: [GitHubAccountPage], truncated: Bool = false) -> GitHubFetchResult {
@@ -338,29 +256,6 @@ public enum GitHubGraphQL {
         )
     }
 
-    private static func parseRepoItems(_ repoObj: [String: Any], repo fullName: String, viewerLower: String) -> [GitHubItem] {
-        var items: [GitHubItem] = []
-        if let prs = (repoObj["pullRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
-            for node in prs {
-                guard let item = parseNode(node, repo: fullName, kind: .pr, viewerLower: viewerLower, isClosedPRQuery: false) else { continue }
-                items.append(item)
-            }
-        }
-        if let closedPRs = (repoObj["closedPullRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
-            for node in closedPRs {
-                guard let item = parseNode(node, repo: fullName, kind: .pr, viewerLower: viewerLower, isClosedPRQuery: true) else { continue }
-                items.append(item)
-            }
-        }
-        if let issues = (repoObj["issues"] as? [String: Any])?["nodes"] as? [[String: Any]] {
-            for node in issues {
-                guard let item = parseNode(node, repo: fullName, kind: .issue, viewerLower: viewerLower, isClosedPRQuery: false) else { continue }
-                items.append(item)
-            }
-        }
-        return items
-    }
-
     private static func sortItems(_ items: [GitHubItem]) -> [GitHubItem] {
         // Open items first (external human PRs, then attention), then handled PRs by activityDate descending
         items.sorted { lhs, rhs in
@@ -376,121 +271,8 @@ public enum GitHubGraphQL {
         }
     }
 
-    private static func parseNode(
-        _ node: [String: Any],
-        repo: String,
-        kind: GitHubItemKind,
-        viewerLower: String,
-        isClosedPRQuery: Bool
-    ) -> GitHubItem? {
-        guard let number = node["number"] as? Int,
-              let title = node["title"] as? String,
-              let url = node["url"] as? String
-        else { return nil }
-
-        let authorObj = node["author"] as? [String: Any]
-        let author = authorObj?["login"] as? String ?? "ghost"
-        let typename = authorObj?["__typename"] as? String ?? ""
-        let authorLower = author.lowercased()
-        let isBot = typename == "Bot" || authorLower == "dependabot" || authorLower == "renovate" || authorLower.hasSuffix("[bot]")
-        let isExternal = !viewerLower.isEmpty && authorLower != viewerLower
-
-        let isDraft = node["isDraft"] as? Bool ?? false
-        let commentCount = (node["comments"] as? [String: Any])?["totalCount"] as? Int ?? 0
-        let createdAt = parseDate(node["createdAt"] as? String) ?? .distantPast
-        let updatedAt = parseDate(node["updatedAt"] as? String) ?? createdAt
-        let labels = ((node["labels"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? [])
-            .compactMap { $0["name"] as? String }
-
-        var ciState: GitHubCIState = .neutral
-        var reviewDecision: GitHubReviewDecision = .none
-        var mergeable: GitHubMergeableState = .unknown
-        var reviewRequestedForViewer = false
-        var itemState: GitHubItemState = .open
-        var handledAt: Date?
-        var mergedBy: String?
-
-        if kind == .pr {
-            if isClosedPRQuery {
-                let stateStr = (node["state"] as? String)?.uppercased() ?? "CLOSED"
-                itemState = (stateStr == "MERGED") ? .merged : .closed
-                let mergedDate = parseDate(node["mergedAt"] as? String)
-                let closedDate = parseDate(node["closedAt"] as? String)
-                handledAt = (itemState == .merged ? mergedDate : nil) ?? closedDate ?? updatedAt
-                mergedBy = (node["mergedBy"] as? [String: Any])?["login"] as? String
-            } else {
-                if let commits = (node["commits"] as? [String: Any])?["nodes"] as? [[String: Any]],
-                   let commitObj = commits.last?["commit"] as? [String: Any],
-                   let rollup = commitObj["statusCheckRollup"] as? [String: Any],
-                   let stateStr = (rollup["state"] as? String)?.uppercased() {
-                    switch stateStr {
-                    case "SUCCESS": ciState = .success
-                    case "FAILURE", "ERROR": ciState = .failure
-                    case "PENDING", "EXPECTED": ciState = .pending
-                    default: ciState = .neutral
-                    }
-                }
-
-                if let decisionStr = (node["reviewDecision"] as? String)?.uppercased() {
-                    switch decisionStr {
-                    case "APPROVED": reviewDecision = .approved
-                    case "CHANGES_REQUESTED": reviewDecision = .changesRequested
-                    case "REVIEW_REQUIRED": reviewDecision = .reviewRequired
-                    default: reviewDecision = .none
-                    }
-                }
-
-                if let mergeStr = (node["mergeable"] as? String)?.uppercased() {
-                    switch mergeStr {
-                    case "MERGEABLE": mergeable = .mergeable
-                    case "CONFLICTING": mergeable = .conflicting
-                    default: mergeable = .unknown
-                    }
-                }
-
-                if !viewerLower.isEmpty,
-                   let reqNodes = (node["reviewRequests"] as? [String: Any])?["nodes"] as? [[String: Any]] {
-                    reviewRequestedForViewer = reqNodes.contains { req in
-                        guard let reviewer = req["requestedReviewer"] as? [String: Any],
-                              let login = reviewer["login"] as? String
-                        else { return false }
-                        return login.lowercased() == viewerLower
-                    }
-                }
-            }
-        }
-
-        return GitHubItem(
-            id: "\(repo)#\(kind.rawValue)-\(number)",
-            repo: repo,
-            kind: kind,
-            number: number,
-            title: title,
-            url: url,
-            author: author,
-            isExternal: isExternal,
-            isBot: isBot,
-            isDraft: isDraft,
-            ciState: ciState,
-            commentCount: commentCount,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            labels: labels,
-            reviewDecision: reviewDecision,
-            mergeable: mergeable,
-            reviewRequestedForViewer: reviewRequestedForViewer,
-            state: itemState,
-            handledAt: handledAt,
-            mergedBy: mergedBy
-        )
-    }
-
     private static func escapeGQL(_ s: String) -> String {
         s.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
-    }
-
-    private static func parseDate(_ string: String?) -> Date? {
-        GitHubDateParser.parse(string)
     }
 }

@@ -697,4 +697,52 @@ final class GitHubModelsTests: XCTestCase {
         XCTAssertNil(GitHubDateParser.parse("not-a-date"))
         XCTAssertNil(GitHubDateParser.parse(nil))
     }
+
+    func testDecodeHandlesNullNodesErrorsOnlyAndLowercaseEnums() {
+        let errorsOnly = #"{"errors":[{"message":"Rate limit"}]}"#.data(using: .utf8)!
+        if case .failure(.apiErrors(let msgs)) = GitHubGraphQL.decodeResponse(errorsOnly, repos: []) {
+            XCTAssertEqual(msgs, ["Rate limit"])
+        } else {
+            XCTFail("Expected apiErrors failure")
+        }
+
+        let nullAndLower = """
+        {
+          "data": {
+            "viewer": { "login": "me" },
+            "r0": {
+              "nameWithOwner": "org/demo",
+              "pullRequests": {
+                "nodes": [
+                  null,
+                  {
+                    "number": 7,
+                    "title": "Lower enums",
+                    "url": "https://github.com/org/demo/pull/7",
+                    "isDraft": false,
+                    "reviewDecision": "approved",
+                    "mergeable": "conflicting",
+                    "createdAt": "2026-12-20T10:00:00Z",
+                    "updatedAt": "2026-12-21T10:00:00Z",
+                    "author": null,
+                    "comments": { "totalCount": 0 },
+                    "labels": { "nodes": [null, { "name": "perf" }] },
+                    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "failure" } } }] }
+                  }
+                ]
+              }
+            }
+          }
+        }
+        """.data(using: .utf8)!
+        guard case .success(let res) = GitHubGraphQL.decodeResponse(nullAndLower, repos: [GitHubRepoRef(fullName: "org/demo")!]) else {
+            return XCTFail("Expected decode success with null nodes and lowercase enums")
+        }
+        XCTAssertEqual(res.items.count, 1)
+        XCTAssertEqual(res.items[0].author, "ghost")
+        XCTAssertEqual(res.items[0].labels, ["perf"])
+        XCTAssertEqual(res.items[0].reviewDecision, .approved)
+        XCTAssertEqual(res.items[0].mergeable, .conflicting)
+        XCTAssertEqual(res.items[0].ciState, .failure)
+    }
 }

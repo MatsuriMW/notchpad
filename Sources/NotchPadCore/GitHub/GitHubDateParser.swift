@@ -27,6 +27,20 @@ public enum GitHubDateParser {
         }
     }
 
+    static func parseUTF8(_ bytes: UnsafeBufferPointer<UInt8>) -> Date? {
+        guard !bytes.isEmpty else { return nil }
+        switch parseISO8601Bytes(bytes) {
+        case .parsed(let date):
+            return date
+        case .invalidDate:
+            return nil
+        case .unrecognized:
+            let s = String(decoding: bytes, as: UTF8.self)
+            if let d = fallbackISOFrac.date(from: s) { return d }
+            return fallbackISOPlain.date(from: s)
+        }
+    }
+
     private enum FastParseResult {
         case parsed(Date)
         case invalidDate
@@ -34,7 +48,14 @@ public enum GitHubDateParser {
     }
 
     private static func parseISO8601Fast(_ string: String) -> FastParseResult {
+        if let fast = string.utf8.withContiguousStorageIfAvailable({ parseISO8601Bytes($0) }) {
+            return fast
+        }
         let bytes = Array(string.utf8)
+        return bytes.withUnsafeBufferPointer { parseISO8601Bytes($0) }
+    }
+
+    private static func parseISO8601Bytes(_ bytes: UnsafeBufferPointer<UInt8>) -> FastParseResult {
         guard bytes.count >= 20,
               bytes[4] == 0x2D, bytes[7] == 0x2D,
               (bytes[10] == 0x54 || bytes[10] == 0x74),
@@ -108,7 +129,7 @@ public enum GitHubDateParser {
         return .parsed(Date(timeIntervalSince1970: epochSeconds))
     }
 
-    @inline(__always) private static func parseDigits(_ bytes: [UInt8], start: Int, count: Int) -> Int? {
+    @inline(__always) private static func parseDigits(_ bytes: UnsafeBufferPointer<UInt8>, start: Int, count: Int) -> Int? {
         var value = 0
         for i in start..<(start + count) {
             let b = bytes[i]
