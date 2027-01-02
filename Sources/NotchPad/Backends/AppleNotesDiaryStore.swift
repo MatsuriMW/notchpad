@@ -359,11 +359,15 @@ final class AppleNotesDiaryStore: DiaryTaskBackend {
             )
         }
 
-        static func title(forDayKey dayKey: String, day: Date, spec: AppleNotesDiarySpec) -> String {
+        private static let dayKeyFormatter: DateFormatter = {
             let df = DateFormatter()
             df.locale = Locale(identifier: "en_US_POSIX")
             df.dateFormat = "yyyy-MM-dd"
-            let resolvedDate = df.date(from: dayKey) ?? day
+            return df
+        }()
+
+        static func title(forDayKey dayKey: String, day: Date, spec: AppleNotesDiarySpec) -> String {
+            let resolvedDate = dayKeyFormatter.date(from: dayKey) ?? day
             return AppleNotesOutlineCodec.formatNoteTitle(for: resolvedDate, format: spec.resolvedDateFormat)
         }
     }

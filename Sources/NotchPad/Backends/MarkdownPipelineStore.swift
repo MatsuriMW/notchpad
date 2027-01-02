@@ -293,8 +293,14 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             } catch {
                 return .failure(.writeFailed(error.localizedDescription))
             }
-            cache.removeValue(forKey: url.path)
             let doc = TagPipelineParser.parseDocument(text: text, filePath: url.path, config: config)
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) {
+                let mtime = attrs[.modificationDate] as? Date ?? .distantPast
+                let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+                cache[url.path] = CacheEntry(mtime: mtime, size: size, key: config.cacheKey, document: doc)
+            } else {
+                cache.removeValue(forKey: url.path)
+            }
             return .success(doc)
         }
     }

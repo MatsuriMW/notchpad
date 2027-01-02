@@ -6,9 +6,18 @@ import NotchPadCore
 /// 统一日记任务状态：Obsidian 日记与 macOS 备忘录（未配置 Obsidian 时自动绑定）共用同一套状态切片。
 @MainActor
 final class DiaryTaskState: ObservableObject {
-    @Published var tasks: [ObsidianTask] = []
+    @Published var tasks: [ObsidianTask] = [] {
+        didSet { rebuildLanes() }
+    }
     @Published private(set) var resolvedWindow: DiaryLookbackWindow?
-    @Published private(set) var keywordConfig: ObsidianKeywordConfig = .default
+    @Published private(set) var keywordConfig: ObsidianKeywordConfig = .default {
+        didSet {
+            if keywordConfig != oldValue { rebuildLanes() }
+        }
+    }
+    private(set) var todoTasks: [ObsidianTask] = []
+    private(set) var doingTasks: [ObsidianTask] = []
+    private(set) var doneTasks: [ObsidianTask] = []
     @Published var state: SourceState = .idle
     @Published var writeNotice: String?
     @Published var editingTaskID: String?
@@ -45,16 +54,23 @@ final class DiaryTaskState: ObservableObject {
     private var suppressDaysChangedCallback = false
     private var activeSource: DiarySourceConfig?
 
-    var todoTasks: [ObsidianTask] {
-        tasks.filter { $0.isInTodoLane(using: keywordConfig) }
-    }
-
-    var doingTasks: [ObsidianTask] {
-        tasks.filter { $0.isInDoingLane(using: keywordConfig) }
-    }
-
-    var doneTasks: [ObsidianTask] {
-        tasks.filter(\.isInDoneLane)
+    private func rebuildLanes() {
+        var todo: [ObsidianTask] = []
+        var doing: [ObsidianTask] = []
+        var done: [ObsidianTask] = []
+        let kw = keywordConfig
+        for task in tasks {
+            if task.isDone {
+                if !task.isAgentRecord { done.append(task) }
+            } else if task.isInDoingLane(using: kw) {
+                doing.append(task)
+            } else if !task.isAgentRecord {
+                todo.append(task)
+            }
+        }
+        todoTasks = todo
+        doingTasks = doing
+        doneTasks = done
     }
 
     var effectiveLookbackDays: Int {
