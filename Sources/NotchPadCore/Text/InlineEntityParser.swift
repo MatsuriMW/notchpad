@@ -55,6 +55,7 @@ public enum InlineEntityParser {
         var segments: [InlineRichSegment] = []
         var cursor = text.startIndex
         var plainStart = text.startIndex
+        var prevChar: Character?
 
         func flushPlain(upTo end: String.Index) {
             guard plainStart < end else { return }
@@ -77,6 +78,7 @@ public enum InlineEntityParser {
                     segments.append(.wikiLink(match.link))
                     cursor = match.end
                     plainStart = cursor
+                    prevChar = "]"
                     continue
                 }
             }
@@ -88,6 +90,7 @@ public enum InlineEntityParser {
                     segments.append(match.segment)
                     cursor = match.end
                     plainStart = cursor
+                    prevChar = "`"
                     continue
                 }
             }
@@ -99,40 +102,45 @@ public enum InlineEntityParser {
                     segments.append(match.segment)
                     cursor = match.end
                     plainStart = cursor
+                    prevChar = ")"
                     continue
                 }
             }
 
             // 4. Bare URL / custom URI
             if mayHaveURL, (ch == "h" || ch == "H" || ch == "w" || ch == "W" || ch == "o" || ch == "O" || ch == "f" || ch == "F" || ch == "m" || ch == "M") {
-                if isValidURLLeftBoundary(in: text, at: cursor),
+                if isValidURLLeftBoundary(prevChar: prevChar),
                    let match = matchBareURL(in: text, from: cursor) {
                     flushPlain(upTo: cursor)
                     segments.append(.webLink(match.link))
                     cursor = match.end
                     plainStart = cursor
+                    prevChar = cursor > text.startIndex ? text[text.index(before: cursor)] : nil
                     continue
                 }
             }
 
             // 5. Bare file path (prefixed ~/ ./ ../ / or unprefixed multi-segment dir/file.ext or dir/)
-            if hasSlash, let match = matchBareFilePath(in: text, from: cursor) {
+            if hasSlash, let match = matchBareFilePath(in: text, from: cursor, prevChar: prevChar) {
                 flushPlain(upTo: cursor)
                 segments.append(.filePath(match.path))
                 cursor = match.end
                 plainStart = cursor
+                prevChar = cursor > text.startIndex ? text[text.index(before: cursor)] : nil
                 continue
             }
 
             // 6. Bare filename (known dotfile or stem.ext with optional :line[:col])
-            if hasDot, let match = matchBareFileName(in: text, from: cursor) {
+            if hasDot, let match = matchBareFileName(in: text, from: cursor, prevChar: prevChar) {
                 flushPlain(upTo: cursor)
                 segments.append(.fileName(match.fileName))
                 cursor = match.end
                 plainStart = cursor
+                prevChar = cursor > text.startIndex ? text[text.index(before: cursor)] : nil
                 continue
             }
 
+            prevChar = ch
             cursor = text.index(after: cursor)
         }
 
@@ -319,9 +327,17 @@ public enum InlineEntityParser {
 
     // MARK: - 4. Bare URL / Custom URI
 
+    private static let urlPrefixes: [[UInt8]] = [
+        Array("https://".utf8),
+        Array("http://".utf8),
+        Array("obsidian://".utf8),
+        Array("file://".utf8),
+        Array("mailto:".utf8),
+        Array("www.".utf8),
+    ]
+
     private static func matchBareURL(in text: String, from start: String.Index) -> (link: ParsedWebLink, end: String.Index)? {
-        let lowerPrefixes = ["https://", "http://", "obsidian://", "file://", "mailto:", "www."]
-        guard lowerPrefixes.contains(where: { hasPrefixCaseInsensitive(text, at: start, prefix: $0) }) else {
+        guard urlPrefixes.contains(where: { hasPrefixCaseInsensitive(text, at: start, prefixBytes: $0) }) else {
             return nil
         }
 
@@ -433,29 +449,63 @@ public enum InlineEntityParser {
         return true
     }
 
-    private static func hasPrefixCaseInsensitive(_ text: String, at start: String.Index, prefix: String) -> Bool {
-        guard let end = text.index(start, offsetBy: prefix.count, limitedBy: text.endIndex) else { return false }
-        return text[start..<end].lowercased() == prefix
+    private static func hasPrefixCaseInsensitive(_ text: String, at start: String.Index, prefixBytes: [UInt8]) -> Bool {
+        let utf8 = text.utf8
+        guard var idx = start.samePosition(in: utf8) else { return false }
+        for target in prefixBytes {
+            guard idx < utf8.endIndex else { return false }
+            let b = utf8[idx]
+            let lower = (b >= 0x41 && b <= 0x5A) ? (b &+ 32) : b
+            if lower != target { return false }
+            idx = utf8.index(after: idx)
+        }
+        return true
+    }
+}
+
+private struct RawUTF8StringKey: Hashable {
+    let string: String
+
+    func hash(into hasher: inout Hasher) {
+        let ok: Void? = string.utf8.withContiguousStorageIfAvailable { buf in
+            hasher.combine(bytes: UnsafeRawBufferPointer(buf))
+        }
+        if ok == nil { hasher.combine(string) }
+    }
+
+    static func == (lhs: RawUTF8StringKey, rhs: RawUTF8StringKey) -> Bool {
+        let eq: Bool? = lhs.string.utf8.withContiguousStorageIfAvailable { a in
+            rhs.string.utf8.withContiguousStorageIfAvailable { b in
+                a.count == b.count && (a.baseAddress == b.baseAddress || memcmp(a.baseAddress!, b.baseAddress!, a.count) == 0)
+            }
+        } ?? nil
+        return eq ?? (lhs.string == rhs.string)
     }
 }
 
 private final class InlineEntityParseCache: @unchecked Sendable {
-    private let lock = NSLock()
-    private let maxEntries = 512
-    private var storage: [String: [InlineRichSegment]] = [:]
+    private var lock = os_unfair_lock()
+    private let maxEntries = 1024
+    private var storage: [RawUTF8StringKey: [InlineRichSegment]] = [:]
+
+    init() {
+        storage.reserveCapacity(maxEntries)
+    }
 
     func get(_ key: String) -> [InlineRichSegment]? {
-        lock.lock()
-        defer { lock.unlock() }
-        return storage[key]
+        let k = RawUTF8StringKey(string: key)
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        return storage[k]
     }
 
     func set(_ key: String, value: [InlineRichSegment]) {
-        lock.lock()
-        defer { lock.unlock() }
+        let k = RawUTF8StringKey(string: key)
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
         if storage.count >= maxEntries {
             storage.removeAll(keepingCapacity: true)
         }
-        storage[key] = value
+        storage[k] = value
     }
 }

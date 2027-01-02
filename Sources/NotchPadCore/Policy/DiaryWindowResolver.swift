@@ -103,15 +103,62 @@ public enum DiaryWindowResolver {
         targets.reserveCapacity(count)
 
         if !existingNames.isEmpty {
-            for offset in 0..<probeLimit {
-                guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
-                let formatted = ObsidianLineScanner.formatDiaryDate(date, format: dateFormat, calendar: calendar)
-                let candidateKey = fileExtension.isEmpty ? formatted : "\(formatted).\(fileExtension)"
-                if existingNames.contains(candidateKey) {
-                    let dayKey = ObsidianLineScanner.formatDayKey(date, calendar: calendar)
-                    targets.append(DiaryWindowTarget(date: date, dayKey: dayKey, formattedName: formatted))
-                    if targets.count >= count {
-                        break
+            let standardSeparator: UInt8? = {
+                switch dateFormat {
+                case "YYYY_MM_DD", "yyyy_MM_dd": return 0x5F /* _ */
+                case "YYYY-MM-DD", "yyyy-MM-dd": return 0x2D /* - */
+                default: return nil
+                }
+            }()
+            let useFastGregorian = (standardSeparator != nil) && calendar.identifier == .gregorian
+            let oldestProbe = calendar.date(byAdding: .day, value: -(probeLimit - 1), to: today) ?? today
+            let nextDST = calendar.timeZone.nextDaylightSavingTimeTransition(after: oldestProbe)
+            let hasNoDST = useFastGregorian
+                && (nextDST == nil || nextDST! > today.addingTimeInterval(86_400))
+                && abs((today.timeIntervalSince1970 - oldestProbe.timeIntervalSince1970) - Double(probeLimit - 1) * 86_400) < 1.0
+
+            if let sep = standardSeparator, useFastGregorian, hasNoDST {
+                let todayEpoch = today.timeIntervalSince1970
+                let c = calendar.dateComponents([.year, .month, .day], from: today)
+                var y = c.year ?? 2000
+                var m = c.month ?? 1
+                var d = c.day ?? 1
+                for offset in 0..<probeLimit {
+                    let formatted = DayKeyPolicy.formatDateKey(year: y, month: m, day: d, separator: sep)
+                    let candidateKey = fileExtension.isEmpty ? formatted : "\(formatted).\(fileExtension)"
+                    if existingNames.contains(candidateKey) {
+                        let date = Date(timeIntervalSince1970: todayEpoch - Double(offset) * 86_400)
+                        let dayKey = (sep == 0x2D) ? formatted : DayKeyPolicy.formatCanonicalDayKey(year: y, month: m, day: d)
+                        targets.append(DiaryWindowTarget(date: date, dayKey: dayKey, formattedName: formatted))
+                        if targets.count >= count {
+                            break
+                        }
+                    }
+                    DayKeyPolicy.retreatCivilDate(year: &y, month: &m, day: &d)
+                }
+            } else {
+                for offset in 0..<probeLimit {
+                    guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+                    let formatted: String
+                    let dayKey: String?
+                    if let sep = standardSeparator {
+                        let c = calendar.dateComponents([.year, .month, .day], from: date)
+                        let y = c.year ?? 0
+                        let m = c.month ?? 1
+                        let d = c.day ?? 1
+                        formatted = DayKeyPolicy.formatDateKey(year: y, month: m, day: d, separator: sep)
+                        dayKey = (sep == 0x2D) ? formatted : DayKeyPolicy.formatCanonicalDayKey(year: y, month: m, day: d)
+                    } else {
+                        formatted = ObsidianLineScanner.formatDiaryDate(date, format: dateFormat, calendar: calendar)
+                        dayKey = nil
+                    }
+                    let candidateKey = fileExtension.isEmpty ? formatted : "\(formatted).\(fileExtension)"
+                    if existingNames.contains(candidateKey) {
+                        let resolvedKey = dayKey ?? ObsidianLineScanner.formatDayKey(date, calendar: calendar)
+                        targets.append(DiaryWindowTarget(date: date, dayKey: resolvedKey, formattedName: formatted))
+                        if targets.count >= count {
+                            break
+                        }
                     }
                 }
             }

@@ -57,16 +57,116 @@ public enum TaskPriority: Int, Codable, Comparable, CaseIterable, Sendable {
     }
 }
 
+private struct RawUTF8PathKey: Hashable {
+    let string: String
+
+    func hash(into hasher: inout Hasher) {
+        let ok: Void? = string.utf8.withContiguousStorageIfAvailable { buf in
+            hasher.combine(bytes: UnsafeRawBufferPointer(buf))
+        }
+        if ok == nil { hasher.combine(string) }
+    }
+
+    static func == (lhs: RawUTF8PathKey, rhs: RawUTF8PathKey) -> Bool {
+        let eq: Bool? = lhs.string.utf8.withContiguousStorageIfAvailable { a in
+            rhs.string.utf8.withContiguousStorageIfAvailable { b in
+                a.count == b.count && (a.baseAddress == b.baseAddress || memcmp(a.baseAddress!, b.baseAddress!, a.count) == 0)
+            }
+        } ?? nil
+        return eq ?? (lhs.string == rhs.string)
+    }
+}
+
+private final class SortPathInterner: @unchecked Sendable {
+    static let shared = SortPathInterner()
+    static let nilID: UInt32 = 0
+    static let emptyID: UInt32 = 1
+    static let overflowID: UInt32 = UInt32.max
+    private static let maxEntries = 4096
+
+    private var lock = os_unfair_lock()
+    private var idByPath: [RawUTF8PathKey: UInt32] = [:]
+    private var paths: [String] = ["", ""]
+
+    private init() {
+        idByPath.reserveCapacity(128)
+        paths.reserveCapacity(128)
+    }
+
+    func intern(_ path: String?) -> UInt32 {
+        guard let path else { return Self.nilID }
+        if path.isEmpty { return Self.emptyID }
+        let key = RawUTF8PathKey(string: path)
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        if let existing = idByPath[key] { return existing }
+        guard paths.count < Self.maxEntries else { return Self.overflowID }
+        let id = UInt32(paths.count)
+        paths.append(path)
+        idByPath[key] = id
+        return id
+    }
+
+    func resolve(_ id: UInt32) -> String? {
+        if id == Self.nilID { return nil }
+        if id == Self.emptyID { return "" }
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        let idx = Int(id)
+        return idx < paths.count ? paths[idx] : nil
+    }
+}
+
+private final class SortKeyOverflowBox: @unchecked Sendable {
+    let path: String?
+    let lineIndex: Int?
+    let statusRank: Int?
+
+    init(path: String?, lineIndex: Int?, statusRank: Int?) {
+        self.path = path
+        self.lineIndex = lineIndex
+        self.statusRank = statusRank
+    }
+}
+
 public struct TodoSortKey: Equatable, Sendable {
-    public let isPinned: Bool
-    public let pinnedAt: Date?
-    public let priority: TaskPriority?
-    public let statusRank: Int
-    public let day: Date
-    public let timestamp: Date
-    public let obsidianFilePath: String?
-    public let obsidianLineIndex: Int?
+    fileprivate static let flagPinned: UInt8 = 1 << 0
+    fileprivate static let flagHasLine: UInt8 = 1 << 1
+    fileprivate static let flagHasPinnedAt: UInt8 = 1 << 2
+    fileprivate static let flagOverflowStatus: UInt8 = 1 << 3
+    fileprivate static let flagOverflowLine: UInt8 = 1 << 4
+
+    public var isPinned: Bool { (flags & Self.flagPinned) != 0 }
+    public var pinnedAt: Date? {
+        (flags & Self.flagHasPinnedAt) != 0 ? Date(timeIntervalSinceReferenceDate: pinnedAtSec) : nil
+    }
+    public var priority: TaskPriority? {
+        TaskPriority(rawValue: Int(priorityRank))
+    }
+    public var statusRank: Int {
+        (flags & Self.flagOverflowStatus) != 0 ? (overflow?.statusRank ?? Int(statusRankStorage)) : Int(statusRankStorage)
+    }
+    public var day: Date { Date(timeIntervalSinceReferenceDate: daySec) }
+    public var timestamp: Date { Date(timeIntervalSinceReferenceDate: tsSec) }
+    public var obsidianFilePath: String? {
+        pathID == SortPathInterner.overflowID ? overflow?.path : SortPathInterner.shared.resolve(pathID)
+    }
+    public var obsidianLineIndex: Int? {
+        guard (flags & Self.flagHasLine) != 0 else { return nil }
+        return (flags & Self.flagOverflowLine) != 0 ? overflow?.lineIndex : Int(lineIndexStorage)
+    }
     public let stableID: String
+
+    // Compact 64-byte layout avoids Swift Array.sorted spilling over a single cache line.
+    fileprivate let flags: UInt8
+    fileprivate let priorityRank: UInt8
+    fileprivate let statusRankStorage: Int16
+    fileprivate let pathID: UInt32
+    fileprivate let lineIndexStorage: Int32
+    fileprivate let pinnedAtSec: Double
+    fileprivate let daySec: Double
+    fileprivate let tsSec: Double
+    fileprivate let overflow: SortKeyOverflowBox?
 
     public init(
         isPinned: Bool,
@@ -79,96 +179,140 @@ public struct TodoSortKey: Equatable, Sendable {
         obsidianLineIndex: Int? = nil,
         stableID: String
     ) {
-        self.isPinned = isPinned
-        self.pinnedAt = pinnedAt
-        self.priority = priority
-        self.statusRank = statusRank
-        self.day = day
-        self.timestamp = timestamp
-        self.obsidianFilePath = obsidianFilePath
-        self.obsidianLineIndex = obsidianLineIndex
+        var f: UInt8 = isPinned ? Self.flagPinned : 0
+        if pinnedAt != nil { f |= Self.flagHasPinnedAt }
+        let clampedStatus: Int16
+        let overflowStatus: Int?
+        if let s = Int16(exactly: statusRank) {
+            clampedStatus = s
+            overflowStatus = nil
+        } else {
+            f |= Self.flagOverflowStatus
+            clampedStatus = 0
+            overflowStatus = statusRank
+        }
+        let clampedLine: Int32
+        let overflowLine: Int?
+        if let line = obsidianLineIndex {
+            f |= Self.flagHasLine
+            if let l = Int32(exactly: line) {
+                clampedLine = l
+                overflowLine = nil
+            } else {
+                f |= Self.flagOverflowLine
+                clampedLine = 0
+                overflowLine = line
+            }
+        } else {
+            clampedLine = 0
+            overflowLine = nil
+        }
+        let id = SortPathInterner.shared.intern(obsidianFilePath)
+        let overflowPath = (id == SortPathInterner.overflowID) ? obsidianFilePath : nil
+
+        self.flags = f
+        self.priorityRank = UInt8(priority?.rawValue ?? 99)
+        self.statusRankStorage = clampedStatus
+        self.pathID = id
+        self.lineIndexStorage = clampedLine
+        self.pinnedAtSec = pinnedAt?.timeIntervalSinceReferenceDate ?? Date.distantPast.timeIntervalSinceReferenceDate
+        self.daySec = day.timeIntervalSinceReferenceDate
+        self.tsSec = timestamp.timeIntervalSinceReferenceDate
         self.stableID = stableID
+        if overflowPath != nil || overflowLine != nil || overflowStatus != nil {
+            self.overflow = SortKeyOverflowBox(path: overflowPath, lineIndex: overflowLine, statusRank: overflowStatus)
+        } else {
+            self.overflow = nil
+        }
+    }
+
+    public static func == (lhs: TodoSortKey, rhs: TodoSortKey) -> Bool {
+        let samePath = (lhs.pathID == rhs.pathID && lhs.pathID != SortPathInterner.overflowID)
+            ? true
+            : (lhs.obsidianFilePath == rhs.obsidianFilePath)
+        return lhs.isPinned == rhs.isPinned
+            && lhs.pinnedAt == rhs.pinnedAt
+            && lhs.priorityRank == rhs.priorityRank
+            && lhs.statusRank == rhs.statusRank
+            && lhs.daySec == rhs.daySec
+            && lhs.tsSec == rhs.tsSec
+            && samePath
+            && lhs.obsidianLineIndex == rhs.obsidianLineIndex
+            && lhs.stableID == rhs.stableID
     }
 }
 
 public enum TodoOrdering {
     /// Strict weak ordering: pinned > priority (A > B > C > none) > statusRank asc > pinnedAt desc > day desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
     public static func isBefore(_ lhs: TodoSortKey, _ rhs: TodoSortKey) -> Bool {
-        if lhs.isPinned != rhs.isPinned {
-            return lhs.isPinned
+        let lp = (lhs.flags & TodoSortKey.flagPinned) != 0
+        let rp = (rhs.flags & TodoSortKey.flagPinned) != 0
+        if lp != rp { return lp }
+        if lhs.priorityRank != rhs.priorityRank { return lhs.priorityRank < rhs.priorityRank }
+        if lhs.statusRankStorage != rhs.statusRankStorage || ((lhs.flags | rhs.flags) & TodoSortKey.flagOverflowStatus) != 0 {
+            let ls = lhs.statusRank, rs = rhs.statusRank
+            if ls != rs { return ls < rs }
         }
-
-        let lhsRank = lhs.priority?.rawValue ?? 99
-        let rhsRank = rhs.priority?.rawValue ?? 99
-        if lhsRank != rhsRank {
-            return lhsRank < rhsRank
-        }
-
-        if lhs.statusRank != rhs.statusRank {
-            return lhs.statusRank < rhs.statusRank
-        }
-
-        if lhs.isPinned {
-            let lp = lhs.pinnedAt ?? .distantPast
-            let rp = rhs.pinnedAt ?? .distantPast
-            if lp != rp { return lp > rp }
-        }
-
-        if lhs.day != rhs.day {
-            return lhs.day > rhs.day
-        }
-
-        if lhs.timestamp != rhs.timestamp {
-            return lhs.timestamp > rhs.timestamp
-        }
-
-        let lPath = lhs.obsidianFilePath ?? ""
-        let rPath = rhs.obsidianFilePath ?? ""
-        if lPath != rPath {
-            return lPath < rPath
-        }
-
-        if !lPath.isEmpty {
-            let li = lhs.obsidianLineIndex ?? Int.min
-            let ri = rhs.obsidianLineIndex ?? Int.min
-            if li != ri { return li > ri }
-        }
-
-        return lhs.stableID < rhs.stableID
+        if lp && lhs.pinnedAtSec != rhs.pinnedAtSec { return lhs.pinnedAtSec > rhs.pinnedAtSec }
+        if lhs.daySec != rhs.daySec { return lhs.daySec > rhs.daySec }
+        if lhs.tsSec != rhs.tsSec { return lhs.tsSec > rhs.tsSec }
+        return comparePathLineAndID(lhs, rhs)
     }
 
     /// Strict chronological ordering (ignoring pin/priority): day desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
     public static func isBeforeLatest(_ lhs: TodoSortKey, _ rhs: TodoSortKey) -> Bool {
-        if lhs.day != rhs.day {
-            return lhs.day > rhs.day
-        }
+        if lhs.daySec != rhs.daySec { return lhs.daySec > rhs.daySec }
+        if lhs.tsSec != rhs.tsSec { return lhs.tsSec > rhs.tsSec }
+        return comparePathLineAndID(lhs, rhs)
+    }
 
-        if lhs.timestamp != rhs.timestamp {
-            return lhs.timestamp > rhs.timestamp
+    @inline(__always)
+    private static func comparePathLineAndID(_ lhs: TodoSortKey, _ rhs: TodoSortKey) -> Bool {
+        if lhs.pathID != rhs.pathID || lhs.pathID == SortPathInterner.overflowID {
+            let lPath = (lhs.pathID == SortPathInterner.overflowID ? lhs.overflow?.path : SortPathInterner.shared.resolve(lhs.pathID)) ?? ""
+            let rPath = (rhs.pathID == SortPathInterner.overflowID ? rhs.overflow?.path : SortPathInterner.shared.resolve(rhs.pathID)) ?? ""
+            if lPath != rPath { return lPath < rPath }
+            if !lPath.isEmpty {
+                let li = lhs.obsidianLineIndex ?? Int.min
+                let ri = rhs.obsidianLineIndex ?? Int.min
+                if li != ri { return li > ri }
+            }
+        } else if lhs.pathID > SortPathInterner.emptyID {
+            let lFast = (lhs.flags & (TodoSortKey.flagHasLine | TodoSortKey.flagOverflowLine))
+            let rFast = (rhs.flags & (TodoSortKey.flagHasLine | TodoSortKey.flagOverflowLine))
+            if lFast == TodoSortKey.flagHasLine && rFast == TodoSortKey.flagHasLine {
+                if lhs.lineIndexStorage != rhs.lineIndexStorage { return lhs.lineIndexStorage > rhs.lineIndexStorage }
+            } else {
+                let li = lhs.obsidianLineIndex ?? Int.min
+                let ri = rhs.obsidianLineIndex ?? Int.min
+                if li != ri { return li > ri }
+            }
         }
-
-        let lPath = lhs.obsidianFilePath ?? ""
-        let rPath = rhs.obsidianFilePath ?? ""
-        if lPath != rPath {
-            return lPath < rPath
-        }
-
-        if !lPath.isEmpty {
-            let li = lhs.obsidianLineIndex ?? Int.min
-            let ri = rhs.obsidianLineIndex ?? Int.min
-            if li != ri { return li > ri }
-        }
-
         return lhs.stableID < rhs.stableID
     }
 }
 
 public struct DoneSortKey: Equatable, Sendable {
-    public let logicalDay: Date
-    public let timestamp: Date
-    public let obsidianFilePath: String?
-    public let obsidianLineIndex: Int?
+    fileprivate static let flagHasLine: UInt8 = 1 << 0
+    fileprivate static let flagOverflowLine: UInt8 = 1 << 1
+
+    public var logicalDay: Date { Date(timeIntervalSinceReferenceDate: daySec) }
+    public var timestamp: Date { Date(timeIntervalSinceReferenceDate: tsSec) }
+    public var obsidianFilePath: String? {
+        pathID == SortPathInterner.overflowID ? overflow?.path : SortPathInterner.shared.resolve(pathID)
+    }
+    public var obsidianLineIndex: Int? {
+        guard (flags & Self.flagHasLine) != 0 else { return nil }
+        return (flags & Self.flagOverflowLine) != 0 ? overflow?.lineIndex : Int(lineIndexStorage)
+    }
     public let stableID: String
+
+    fileprivate let flags: UInt8
+    fileprivate let pathID: UInt32
+    fileprivate let lineIndexStorage: Int32
+    fileprivate let daySec: Double
+    fileprivate let tsSec: Double
+    fileprivate let overflow: SortKeyOverflowBox?
 
     public init(
         logicalDay: Date,
@@ -177,37 +321,73 @@ public struct DoneSortKey: Equatable, Sendable {
         obsidianLineIndex: Int? = nil,
         stableID: String
     ) {
-        self.logicalDay = logicalDay
-        self.timestamp = timestamp
-        self.obsidianFilePath = obsidianFilePath
-        self.obsidianLineIndex = obsidianLineIndex
+        var f: UInt8 = 0
+        let clampedLine: Int32
+        let overflowLine: Int?
+        if let line = obsidianLineIndex {
+            f |= Self.flagHasLine
+            if let l = Int32(exactly: line) {
+                clampedLine = l
+                overflowLine = nil
+            } else {
+                f |= Self.flagOverflowLine
+                clampedLine = 0
+                overflowLine = line
+            }
+        } else {
+            clampedLine = 0
+            overflowLine = nil
+        }
+        let id = SortPathInterner.shared.intern(obsidianFilePath)
+        let overflowPath = (id == SortPathInterner.overflowID) ? obsidianFilePath : nil
+        self.flags = f
+        self.pathID = id
+        self.lineIndexStorage = clampedLine
+        self.daySec = logicalDay.timeIntervalSinceReferenceDate
+        self.tsSec = timestamp.timeIntervalSinceReferenceDate
         self.stableID = stableID
+        self.overflow = (overflowPath != nil || overflowLine != nil)
+            ? SortKeyOverflowBox(path: overflowPath, lineIndex: overflowLine, statusRank: nil)
+            : nil
+    }
+
+    public static func == (lhs: DoneSortKey, rhs: DoneSortKey) -> Bool {
+        let samePath = (lhs.pathID == rhs.pathID && lhs.pathID != SortPathInterner.overflowID)
+            ? true
+            : (lhs.obsidianFilePath == rhs.obsidianFilePath)
+        return lhs.daySec == rhs.daySec
+            && lhs.tsSec == rhs.tsSec
+            && samePath
+            && lhs.obsidianLineIndex == rhs.obsidianLineIndex
+            && lhs.stableID == rhs.stableID
     }
 }
 
 public enum DoneOrdering {
     /// Strict weak ordering: logicalDay desc > timestamp desc > obsidianFilePath asc > same-file Obsidian line desc > stableID asc.
     public static func isBefore(_ lhs: DoneSortKey, _ rhs: DoneSortKey) -> Bool {
-        if lhs.logicalDay != rhs.logicalDay {
-            return lhs.logicalDay > rhs.logicalDay
+        if lhs.daySec != rhs.daySec { return lhs.daySec > rhs.daySec }
+        if lhs.tsSec != rhs.tsSec { return lhs.tsSec > rhs.tsSec }
+        if lhs.pathID != rhs.pathID || lhs.pathID == SortPathInterner.overflowID {
+            let lPath = (lhs.pathID == SortPathInterner.overflowID ? lhs.overflow?.path : SortPathInterner.shared.resolve(lhs.pathID)) ?? ""
+            let rPath = (rhs.pathID == SortPathInterner.overflowID ? rhs.overflow?.path : SortPathInterner.shared.resolve(rhs.pathID)) ?? ""
+            if lPath != rPath { return lPath < rPath }
+            if !lPath.isEmpty {
+                let li = lhs.obsidianLineIndex ?? Int.min
+                let ri = rhs.obsidianLineIndex ?? Int.min
+                if li != ri { return li > ri }
+            }
+        } else if lhs.pathID > SortPathInterner.emptyID {
+            let lFast = (lhs.flags & (DoneSortKey.flagHasLine | DoneSortKey.flagOverflowLine))
+            let rFast = (rhs.flags & (DoneSortKey.flagHasLine | DoneSortKey.flagOverflowLine))
+            if lFast == DoneSortKey.flagHasLine && rFast == DoneSortKey.flagHasLine {
+                if lhs.lineIndexStorage != rhs.lineIndexStorage { return lhs.lineIndexStorage > rhs.lineIndexStorage }
+            } else {
+                let li = lhs.obsidianLineIndex ?? Int.min
+                let ri = rhs.obsidianLineIndex ?? Int.min
+                if li != ri { return li > ri }
+            }
         }
-
-        if lhs.timestamp != rhs.timestamp {
-            return lhs.timestamp > rhs.timestamp
-        }
-
-        let lPath = lhs.obsidianFilePath ?? ""
-        let rPath = rhs.obsidianFilePath ?? ""
-        if lPath != rPath {
-            return lPath < rPath
-        }
-
-        if !lPath.isEmpty {
-            let li = lhs.obsidianLineIndex ?? Int.min
-            let ri = rhs.obsidianLineIndex ?? Int.min
-            if li != ri { return li > ri }
-        }
-
         return lhs.stableID < rhs.stableID
     }
 }

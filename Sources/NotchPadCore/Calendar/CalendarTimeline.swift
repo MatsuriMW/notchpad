@@ -195,22 +195,41 @@ public enum CalendarTimelineBuilder {
         let hasNoDSTInWindow = (nextDST == nil) || (nextDST! > windowEndApprox)
 
         // Pre-compute day starts & keys without per-day DateFormatter or unnecessary ICU calls.
+        let useFastCivilStep = hasNoDSTInWindow && calendar.identifier == .gregorian
         var dayStarts: [Date] = []
         dayStarts.reserveCapacity(count)
+        var dayKeys: [String] = []
+        dayKeys.reserveCapacity(count)
         let todayEpoch = todayStart.timeIntervalSince1970
-        for offset in 0..<count {
-            let dayStart: Date
-            if hasNoDSTInWindow {
-                dayStart = Date(timeIntervalSince1970: todayEpoch + Double(offset) * 86_400)
-            } else {
-                dayStart = calendar.date(byAdding: .day, value: offset, to: todayStart) ?? todayStart.addingTimeInterval(Double(offset) * 86_400)
+        if useFastCivilStep {
+            let startComps = calendar.dateComponents([.year, .month, .day], from: todayStart)
+            var y = startComps.year ?? 2000
+            var m = startComps.month ?? 1
+            var d = startComps.day ?? 1
+            for offset in 0..<count {
+                dayStarts.append(Date(timeIntervalSince1970: todayEpoch + Double(offset) * 86_400))
+                dayKeys.append(DayKeyPolicy.formatCanonicalDayKey(year: y, month: m, day: d))
+                DayKeyPolicy.advanceCivilDate(year: &y, month: &m, day: &d)
             }
-            dayStarts.append(dayStart)
+        } else {
+            for offset in 0..<count {
+                let dayStart: Date
+                if hasNoDSTInWindow {
+                    dayStart = Date(timeIntervalSince1970: todayEpoch + Double(offset) * 86_400)
+                } else {
+                    dayStart = calendar.date(byAdding: .day, value: offset, to: todayStart) ?? todayStart.addingTimeInterval(Double(offset) * 86_400)
+                }
+                dayStarts.append(dayStart)
+                dayKeys.append(DayKeyPolicy.canonicalDayKey(dayStart, calendar: calendar))
+            }
         }
 
-        // Pre-bucket events in O(E) so 30–365 day views stay instantaneous.
-        var buckets: [[CalendarEvent]] = Array(repeating: [], count: count)
-        for event in events {
+        // Flat two-pass bucketing: 2 heap allocations instead of `count` per-day arrays.
+        var bucketCounts = [Int](repeating: 0, count: count)
+        var eventSpans: [(idx: Int, lo: Int, hi: Int)] = []
+        eventSpans.reserveCapacity(events.count)
+        for evIdx in events.indices {
+            let event = events[evIdx]
             let effectiveEnd = event.endDate > event.startDate
                 ? event.endDate.addingTimeInterval(-0.001)
                 : event.startDate
@@ -226,101 +245,224 @@ public enum CalendarTimelineBuilder {
             let lo = max(0, startOffset)
             let hi = min(count - 1, endOffset)
             guard lo <= hi else { continue }
+            eventSpans.append((evIdx, lo, hi))
             for offset in lo...hi {
-                buckets[offset].append(event)
+                bucketCounts[offset] += 1
             }
         }
 
-        return (0..<count).map { offset in
-            let dayStart = dayStarts[offset]
+        var bucketOffsets = [Int](repeating: 0, count: count + 1)
+        for offset in 0..<count {
+            bucketOffsets[offset + 1] = bucketOffsets[offset] + bucketCounts[offset]
+        }
+        let totalBucketed = bucketOffsets[count]
+        var flatEventIndices = [Int](repeating: 0, count: totalBucketed)
+        var writeCursor = bucketOffsets
+        for span in eventSpans {
+            for offset in span.lo...span.hi {
+                flatEventIndices[writeCursor[offset]] = span.idx
+                writeCursor[offset] += 1
+            }
+        }
 
+        var timelines: [CalendarDayTimeline] = []
+        timelines.reserveCapacity(count)
+        for offset in 0..<count {
+            let dayStart = dayStarts[offset]
+            let dayKey = dayKeys[offset]
             let isToday = offset == 0
-            let dayEvents = buckets[offset]
-            let allDay = dayEvents
-                .filter(\.isAllDay)
-                .sorted { lhs, rhs in
+            let bStart = bucketOffsets[offset]
+            let bEnd = bucketOffsets[offset + 1]
+            let bCount = bEnd - bStart
+
+            if bCount == 0 {
+                var entries: [CalendarTimelineEntry] = []
+                if isToday, dayCutoff.isCustom,
+                   let cutoff = DayAmbientTimelineBuilder.cutoff(on: dayStart, boundary: dayCutoff, calendar: calendar) {
+                    entries.append(.dayCutoff(cutoff))
+                }
+                timelines.append(CalendarDayTimeline(
+                    day: dayStart,
+                    dayKey: dayKey,
+                    isToday: isToday,
+                    allDayEvents: [],
+                    entries: entries,
+                    timedEventCount: 0,
+                    totalEventCount: 0
+                ))
+                continue
+            }
+
+            if bCount == 1 {
+                let single = events[flatEventIndices[bStart]]
+                if single.isAllDay {
+                    var entries: [CalendarTimelineEntry] = []
+                    if isToday, dayCutoff.isCustom,
+                       let cutoff = DayAmbientTimelineBuilder.cutoff(on: dayStart, boundary: dayCutoff, calendar: calendar) {
+                        entries.append(.dayCutoff(cutoff))
+                    }
+                    timelines.append(CalendarDayTimeline(
+                        day: dayStart,
+                        dayKey: dayKey,
+                        isToday: isToday,
+                        allDayEvents: [single],
+                        entries: entries,
+                        timedEventCount: 0,
+                        totalEventCount: 1
+                    ))
+                    continue
+                }
+                let st = status(of: single, now: now)
+                let showNow: Bool
+                if isToday {
+                    if case .ongoing = st { showNow = false } else { showNow = true }
+                } else {
+                    showNow = false
+                }
+                var entries: [CalendarTimelineEntry] = []
+                entries.reserveCapacity(showNow ? 2 : 1)
+                if showNow && single.startDate > now {
+                    entries.append(.nowMarker(now: now, nextEventInMinutes: minutesUntil(single.startDate, from: now)))
+                }
+                entries.append(.event(event: single, status: st, isOverlappingPrevious: false))
+                if showNow && single.startDate <= now {
+                    entries.append(.nowMarker(now: now, nextEventInMinutes: nil))
+                }
+                if isToday, dayCutoff.isCustom,
+                   let cutoff = DayAmbientTimelineBuilder.cutoff(on: dayStart, boundary: dayCutoff, calendar: calendar) {
+                    let index = entries.firstIndex { entry in
+                        switch entry {
+                        case .event(let event, _, _): return event.startDate >= cutoff
+                        case .nowMarker(let time, _): return time >= cutoff
+                        case .gap(let start, _, _): return start >= cutoff
+                        case .dayCutoff: return false
+                        }
+                    } ?? entries.endIndex
+                    entries.insert(.dayCutoff(cutoff), at: index)
+                }
+                timelines.append(CalendarDayTimeline(
+                    day: dayStart,
+                    dayKey: dayKey,
+                    isToday: isToday,
+                    allDayEvents: [],
+                    entries: entries,
+                    timedEventCount: 1,
+                    totalEventCount: 1
+                ))
+                continue
+            }
+
+            var allDay: [CalendarEvent] = []
+            var timed: [CalendarEvent] = []
+            timed.reserveCapacity(bCount)
+            for p in bStart..<bEnd {
+                let ev = events[flatEventIndices[p]]
+                if ev.isAllDay {
+                    allDay.append(ev)
+                } else {
+                    timed.append(ev)
+                }
+            }
+            if allDay.count > 1 {
+                allDay.sort { lhs, rhs in
                     if lhs.title != rhs.title { return lhs.title < rhs.title }
                     return lhs.id < rhs.id
                 }
-            let timed = dayEvents
-                .filter { !$0.isAllDay }
-                .sorted { lhs, rhs in
+            }
+            if timed.count > 1 {
+                timed.sort { lhs, rhs in
                     if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
                     if lhs.endDate != rhs.endDate { return lhs.endDate < rhs.endDate }
                     if lhs.title != rhs.title { return lhs.title < rhs.title }
                     return lhs.id < rhs.id
                 }
-
-            var hasOngoing = false
-            var statuses: [CalendarEventStatus] = []
-            statuses.reserveCapacity(timed.count)
-            for event in timed {
-                let s = status(of: event, now: now)
-                if case .ongoing = s { hasOngoing = true }
-                statuses.append(s)
             }
-
-            let showNowMarker = isToday && !hasOngoing && !timed.isEmpty
-            let nowSlotIndex: Int? = showNowMarker
-                ? (timed.firstIndex(where: { $0.startDate > now }) ?? timed.count)
-                : nil
-            let nextEventInMinutes: Int? = showNowMarker
-                ? timed.first(where: { $0.startDate > now }).map { minutesUntil($0.startDate, from: now) }
-                : nil
 
             var entries: [CalendarTimelineEntry] = []
+            entries.reserveCapacity(timed.count + 2)
             var runningMaxEnd: Date?
 
-            for idx in timed.indices {
-                let event = timed[idx]
-                let eventStatus = statuses[idx]
+            if isToday {
+                var hasOngoing = false
+                var statuses: [CalendarEventStatus] = []
+                statuses.reserveCapacity(timed.count)
+                for event in timed {
+                    let s = status(of: event, now: now)
+                    if case .ongoing = s { hasOngoing = true }
+                    statuses.append(s)
+                }
+                let showNowMarker = !hasOngoing && !timed.isEmpty
+                let nowSlotIndex: Int? = showNowMarker
+                    ? (timed.firstIndex(where: { $0.startDate > now }) ?? timed.count)
+                    : nil
+                let nextEventInMinutes: Int? = showNowMarker
+                    ? timed.first(where: { $0.startDate > now }).map { minutesUntil($0.startDate, from: now) }
+                    : nil
 
-                if let nowSlotIndex, idx == nowSlotIndex {
-                    entries.append(.nowMarker(now: now, nextEventInMinutes: nextEventInMinutes))
-                } else if idx > 0, let maxEnd = runningMaxEnd, event.startDate >= maxEnd {
-                    let gapMinutes = Int(event.startDate.timeIntervalSince(maxEnd) / 60)
-                    let nowInsideGap = isToday && !hasOngoing && now >= maxEnd && now <= event.startDate
-                    if gapMinutes >= gapThresholdMinutes && !nowInsideGap {
-                        entries.append(.gap(start: maxEnd, end: event.startDate, minutes: gapMinutes))
+                for idx in timed.indices {
+                    let event = timed[idx]
+                    if let nowSlotIndex, idx == nowSlotIndex {
+                        entries.append(.nowMarker(now: now, nextEventInMinutes: nextEventInMinutes))
+                    } else if idx > 0, let maxEnd = runningMaxEnd, event.startDate >= maxEnd {
+                        let gapMinutes = Int(event.startDate.timeIntervalSince(maxEnd) / 60)
+                        let nowInsideGap = !hasOngoing && now >= maxEnd && now <= event.startDate
+                        if gapMinutes >= gapThresholdMinutes && !nowInsideGap {
+                            entries.append(.gap(start: maxEnd, end: event.startDate, minutes: gapMinutes))
+                        }
+                    }
+                    let overlapping = runningMaxEnd.map { event.startDate < $0 } ?? false
+                    entries.append(.event(event: event, status: statuses[idx], isOverlappingPrevious: overlapping))
+                    if let maxEnd = runningMaxEnd {
+                        if event.endDate > maxEnd { runningMaxEnd = event.endDate }
+                    } else {
+                        runningMaxEnd = event.endDate
                     }
                 }
-
-                let overlapping = runningMaxEnd.map { event.startDate < $0 } ?? false
-                entries.append(.event(event: event, status: eventStatus, isOverlappingPrevious: overlapping))
-
-                if let maxEnd = runningMaxEnd {
-                    if event.endDate > maxEnd { runningMaxEnd = event.endDate }
-                } else {
-                    runningMaxEnd = event.endDate
+                if let nowSlotIndex, nowSlotIndex == timed.count {
+                    entries.append(.nowMarker(now: now, nextEventInMinutes: nil))
+                }
+                if dayCutoff.isCustom,
+                   let cutoff = DayAmbientTimelineBuilder.cutoff(on: dayStart, boundary: dayCutoff, calendar: calendar) {
+                    let index = entries.firstIndex { entry in
+                        switch entry {
+                        case .event(let event, _, _): return event.startDate >= cutoff
+                        case .nowMarker(let time, _): return time >= cutoff
+                        case .gap(let start, _, _): return start >= cutoff
+                        case .dayCutoff: return false
+                        }
+                    } ?? entries.endIndex
+                    entries.insert(.dayCutoff(cutoff), at: index)
+                }
+            } else {
+                for idx in timed.indices {
+                    let event = timed[idx]
+                    if idx > 0, let maxEnd = runningMaxEnd, event.startDate >= maxEnd {
+                        let gapMinutes = Int(event.startDate.timeIntervalSince(maxEnd) / 60)
+                        if gapMinutes >= gapThresholdMinutes {
+                            entries.append(.gap(start: maxEnd, end: event.startDate, minutes: gapMinutes))
+                        }
+                    }
+                    let overlapping = runningMaxEnd.map { event.startDate < $0 } ?? false
+                    entries.append(.event(event: event, status: status(of: event, now: now), isOverlappingPrevious: overlapping))
+                    if let maxEnd = runningMaxEnd {
+                        if event.endDate > maxEnd { runningMaxEnd = event.endDate }
+                    } else {
+                        runningMaxEnd = event.endDate
+                    }
                 }
             }
 
-            if let nowSlotIndex, nowSlotIndex == timed.count {
-                entries.append(.nowMarker(now: now, nextEventInMinutes: nil))
-            }
-
-            if isToday, let cutoff = DayAmbientTimelineBuilder.cutoff(on: dayStart, boundary: dayCutoff, calendar: calendar) {
-                let index = entries.firstIndex { entry in
-                    switch entry {
-                    case .event(let event, _, _): return event.startDate >= cutoff
-                    case .nowMarker(let time, _): return time >= cutoff
-                    case .gap(let start, _, _): return start >= cutoff
-                    case .dayCutoff: return false
-                    }
-                } ?? entries.endIndex
-                entries.insert(.dayCutoff(cutoff), at: index)
-            }
-
-            return CalendarDayTimeline(
+            timelines.append(CalendarDayTimeline(
                 day: dayStart,
-                dayKey: DayKeyPolicy.canonicalDayKey(dayStart, calendar: calendar),
+                dayKey: dayKey,
                 isToday: isToday,
                 allDayEvents: allDay,
                 entries: entries,
                 timedEventCount: timed.count,
                 totalEventCount: allDay.count + timed.count
-            )
+            ))
         }
+        return timelines
     }
 
     public static func summary(
