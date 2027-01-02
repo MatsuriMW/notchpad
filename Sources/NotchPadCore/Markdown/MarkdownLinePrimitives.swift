@@ -402,7 +402,6 @@ public enum MarkdownLinePrimitives {
                     }
                     k -= 1
                 }
-                // Check k == 4 explicitly only if needed; loop already covers k >= 4.
                 if let openIdx = candidateOpen {
                     tokenStart = openIdx
                 }

@@ -121,7 +121,6 @@ public struct SearchQuery: Equatable, Hashable, Sendable {
                         }
                     } else if Self.secondaryContainsToken(
                         secondary,
-                        tokenIndex: tIdx,
                         token: tokens[tIdx],
                         needle: needle,
                         lazyFolded: &lazyFoldedSecondary
@@ -185,7 +184,6 @@ public struct SearchQuery: Equatable, Hashable, Sendable {
 
     private static func secondaryContainsToken(
         _ secondary: [String?],
-        tokenIndex: Int,
         token: String,
         needle: [UInt8],
         lazyFolded: inout [String]?
