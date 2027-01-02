@@ -3,6 +3,7 @@ import Foundation
 public enum PipelineMode: String, Codable, Equatable, Sendable {
     case headings
     case tags
+    case checklist
 }
 
 public struct TagPipelineOptions: Equatable, Sendable {
@@ -46,19 +47,22 @@ public struct MarkdownPipelineConfig: Equatable, Sendable {
     public let doneTitle: String
     public let tagOptions: TagPipelineOptions
     public let defaultCaptureTags: [String]
+    public let initialFileContent: String?
 
     public init(
         mode: PipelineMode = .headings,
         stages: [MarkdownPipelineStage],
         doneTitle: String,
         tagOptions: TagPipelineOptions = TagPipelineOptions(),
-        defaultCaptureTags: [String] = []
+        defaultCaptureTags: [String] = [],
+        initialFileContent: String? = nil
     ) {
         self.mode = mode
         self.stages = stages
         self.doneTitle = doneTitle
         self.tagOptions = tagOptions
         self.defaultCaptureTags = defaultCaptureTags
+        self.initialFileContent = initialFileContent
     }
 
     public var cacheKey: String {
@@ -86,6 +90,8 @@ public struct MarkdownPipelineConfig: Equatable, Sendable {
         case .tags:
             let section = defaultSectionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             return "## \(section.isEmpty ? "General" : section)\n"
+        case .checklist:
+            return ""
         }
     }
 }

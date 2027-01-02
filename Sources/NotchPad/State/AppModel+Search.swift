@@ -127,10 +127,13 @@ extension AppModel {
             return (byRepo.filter { SearchMatcher.matches(github: $0, query: query) }.count, byRepo.count)
         case .pipeline:
             let showDone = spec.showDone ?? true
-            if let path = spec.resolvedPipelineFilePath(obsidian: config.obsidian) {
+            if let path = resolvedPipelineFilePath(for: spec) {
+                let isChecklist = spec.resolvedPipelineMode == .checklist
                 let visible = pipelineFiles.items(for: path).filter { !$0.isDone || showDone }
                 let matched = visible.filter { item in
-                    let stageTitle = item.isDone ? spec.resolvedDoneTitle : item.stageIndex.flatMap { spec.stages?.indices.contains($0) == true ? spec.stages?[$0].title : nil }
+                    let stageTitle: String? = item.isDone
+                        ? spec.resolvedDoneTitle
+                        : (isChecklist ? nil : item.stageIndex.flatMap { spec.stages?.indices.contains($0) == true ? spec.stages?[$0].title : nil })
                     return SearchMatcher.matches(pipelineFileItem: item, stageTitle: stageTitle, query: query)
                 }.count
                 return (matched, visible.count)

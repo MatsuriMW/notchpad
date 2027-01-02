@@ -123,8 +123,9 @@ Stages you move items through, top to bottom; after the last stage comes "done".
 
 | Field | Meaning |
 |---|---|
-| `file` | Optional custom Markdown file path (supports `/`, `~`, or relative to the Obsidian Vault / config directory). Leave empty to use Apple Reminders. Manage via **Pipeline File Binding** in Settings |
-| `pipelineMode` | Optional. `"headings"` (default, moves items between `## Stage` sections) or `"tags"` (keeps existing `## Section` headings intact and rewrites inline `#<stageTagPrefix>/<stage>` tags in place; display and global search automatically hide tags and place active stages ahead of the initial pool) |
+| `file` | Optional custom Markdown file path (supports `/`, `~`, or relative to the Obsidian Vault / config directory; supports `{{YYYY}}`, `{{MM}}`, `{{M}}` monthly template tokens following `obsidian.dayStart` with a toolbar month switcher). Leave empty to use Apple Reminders. Manage via **Pipeline File Binding** in Settings |
+| `newFileTemplate` | Optional initial content template written when a missing bound file is created (supports `{{YYYY}}`, `{{MM}}`, `{{M}}`, useful for monthly journal YAML frontmatter) |
+| `pipelineMode` | Optional. `"headings"` (default, moves items between `## Stage` sections), `"tags"` (keeps existing `## Section` headings intact and rewrites inline `#<stageTagPrefix>/<stage>` tags in place; display and global search automatically hide tags and place active stages ahead of the initial pool), or `"checklist"` (flat checklist mode: parses top-level bullets across the file and toggles `- [ ]` / `- [x]` in place with a collapsible Done section) |
 | `stageTagPrefix` | Optional (`tags` mode). Prefix for inline stage tags; defaults to `"status"` (`#status/<stage>`) |
 | `omitFirstStageTag` | Optional (`tags` mode). Boolean, defaults to `true`. Untagged items belong to stage 0, and moving back to stage 0 removes the stage tag |
 | `excludedStageTags` | Optional (`tags` mode). Terminal stage tags hidden from main and done views (e.g. `["archived"]`) |

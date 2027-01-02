@@ -33,13 +33,21 @@ struct FilePipelineView: View {
     private var doneTitle: String { spec.resolvedDoneTitle }
     private var showDone: Bool { spec.showDone ?? true }
     private var isTagMode: Bool { spec.resolvedPipelineMode == .tags }
-    private var isSinglePool: Bool { stages.count <= 1 && !showDone }
+    private var isChecklistMode: Bool { spec.resolvedPipelineMode == .checklist }
+    private var isSinglePool: Bool { !isChecklistMode && stages.count <= 1 && !showDone }
+    private var activeMonth: PipelineMonthPeriod? { model.resolvedPipelineMonth(for: spec) }
     private var orderedStageIndices: [Int] {
         PipelineStageStyle.displayOrder(stageCount: stages.count, isTagMode: isTagMode)
     }
     private var fileName: String { (filePath as NSString).lastPathComponent }
     private var missingFileSourceKind: MissingFileSourceKind {
-        .pipeline(mode: spec.resolvedPipelineMode, stages: stages.map(\.title), doneTitle: doneTitle, showDone: showDone)
+        .pipeline(
+            mode: spec.resolvedPipelineMode,
+            stages: stages.map(\.title),
+            doneTitle: doneTitle,
+            showDone: showDone,
+            initialContent: spec.resolvedNewFileContent(for: activeMonth, boundary: model.diaryDayBoundary)
+        )
     }
 
     private static func sectionStorageKey(_ filePath: String) -> String {
@@ -67,7 +75,9 @@ struct FilePipelineView: View {
         let filteredOpen = allVisible.filter { item in
             guard PipelineFilterBar.matches(tag: selectedTag, item: item) else { return false }
             guard !query.isEmpty else { return true }
-            let title = item.stageIndex.flatMap { stages.indices.contains($0) ? stages[$0].title : nil } ?? ""
+            let title = isChecklistMode
+                ? ""
+                : (item.stageIndex.flatMap { stages.indices.contains($0) ? stages[$0].title : nil } ?? "")
             return SearchMatcher.matches(pipelineFileItem: item, stageTitle: title, query: query)
         }
         let grouped = model.ideasSortMode == .wikiLinkGroup
@@ -91,7 +101,7 @@ struct FilePipelineView: View {
                 if showDone { ids.append("file:\(filePath):done") }
                 return ids
             }
-            if model.ideasSortMode == .latest || isSinglePool { return [] }
+            if model.ideasSortMode == .latest || isSinglePool || isChecklistMode { return [] }
             var ids = orderedStageIndices.map { "file:\(filePath):stage:\($0)" }
             if showDone { ids.append("file:\(filePath):done") }
             return ids
@@ -113,11 +123,13 @@ struct FilePipelineView: View {
         VStack(spacing: 8) {
             QuickCaptureBar(
                 model: model,
-                placeholder: spec.placeholder ?? L.s("记一条灵感…（⌘⏎ 写入 \(fileName)）", "Capture an idea… (⌘⏎ Save to \(fileName))"),
+                placeholder: spec.placeholder ?? (isChecklistMode
+                    ? L.s("记一条事项…（⌘⏎ 写入 \(fileName)）", "Add an item… (⌘⏎ Save to \(fileName))")
+                    : L.s("记一条灵感…（⌘⏎ 写入 \(fileName)）", "Capture an idea… (⌘⏎ Save to \(fileName))")),
                 dotColor: accent,
                 showPriority: false,
                 outlineMode: true,
-                primaryPillLabel: L.s("⌘⏎ 记入灵感", "⌘⏎ Save"),
+                primaryPillLabel: isChecklistMode ? L.s("⌘⏎ 记入", "⌘⏎ Add") : L.s("⌘⏎ 记入灵感", "⌘⏎ Save"),
                 primaryPillColor: accent,
                 primaryMenuLabel: L.s("记入 \(fileName)", "Save to \(fileName)"),
                 footerLeadingView: sectionPicker,
@@ -127,7 +139,9 @@ struct FilePipelineView: View {
                         filePath: filePath,
                         spec: spec,
                         stageIndex: 0,
-                        targetSection: effectiveTargetSection
+                        targetSection: effectiveTargetSection,
+                        month: activeMonth,
+                        boundary: model.diaryDayBoundary
                     ) { result in
                         switch result {
                         case .success(let count):
@@ -145,13 +159,27 @@ struct FilePipelineView: View {
                 }
             )
 
-            fileToolbar(
+            FilePipelineToolbar(
+                model: model,
+                store: store,
+                fold: fold,
+                spec: spec,
+                filePath: filePath,
                 accent: accent,
                 count: filteredOpen.count,
                 total: allVisible.count,
                 isFiltering: !query.isEmpty || selectedTag != nil,
                 foldDomain: activeFoldDomain,
-                groupIDs: activeGroupIDs
+                groupIDs: activeGroupIDs,
+                smartTitle: (isSinglePool || isChecklistMode)
+                    ? L.s("默认（置顶 / 文件顺序）", "Default (Pinned / File Order)")
+                    : L.s("默认（按阶段）", "Default (By Stage)"),
+                onOpenFile: {
+                    model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName)
+                },
+                onRefresh: {
+                    store.refresh(filePath: filePath, spec: spec, month: activeMonth, boundary: model.diaryDayBoundary, force: true)
+                }
             )
 
             PipelineFilterBar(
@@ -174,6 +202,8 @@ struct FilePipelineView: View {
                 groupedContent(grouped: grouped, accent: accent, query: query)
             } else if model.ideasSortMode == .latest {
                 latestContent(items: filteredOpen, accent: accent, query: query)
+            } else if isChecklistMode {
+                checklistContent(items: filteredOpen, accent: accent, query: query)
             } else if usingSectionGroups {
                 sectionGroupedContent(items: filteredOpen, sectionNames: sectionNames, accent: accent, query: query)
             } else if isSinglePool {
@@ -183,75 +213,11 @@ struct FilePipelineView: View {
             }
         }
         .onAppear {
-            store.refresh(filePath: filePath, spec: spec)
+            store.refresh(filePath: filePath, spec: spec, month: activeMonth, boundary: model.diaryDayBoundary)
         }
-    }
-
-    private func fileToolbar(
-        accent: Color,
-        count: Int,
-        total: Int,
-        isFiltering: Bool,
-        foldDomain: FoldDomain,
-        groupIDs: [String]
-    ) -> some View {
-        HStack(spacing: 7) {
-            ListSummaryLabel(
-                text: isFiltering
-                    ? L.s("命中 \(count) / 共 \(total)", "\(count) / \(total) matched")
-                    : L.s("共 \(count) 条", "\(count) ideas"),
-                color: isFiltering ? Theme.dim : Theme.faint
-            )
-
-            Button { model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName) } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: isTagMode ? "tag" : "doc.text")
-                        .font(.system(size: 9, weight: .semibold))
-                    Text(fileName)
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .foregroundStyle(accent.opacity(0.9))
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(accent.opacity(0.12)))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .help(filePath)
-
-            Spacer(minLength: 4)
-
-            SortModeMenu(
-                mode: $model.ideasSortMode,
-                modes: TodoSortMode.allCases,
-                smartTitle: isSinglePool
-                    ? L.s("默认（置顶 / 文件顺序）", "Default (Pinned / File Order)")
-                    : L.s("默认（按阶段）", "Default (By Stage)")
-            )
-
-            if groupIDs.count > 1 {
-                let allCollapsed = fold.areAllCollapsed(groupIDs, in: foldDomain)
-                FoldAllToggleButton(allCollapsed: allCollapsed) {
-                    if allCollapsed {
-                        fold.expandAll(in: foldDomain, ids: groupIDs)
-                    } else {
-                        fold.collapseAll(groupIDs, in: foldDomain)
-                    }
-                }
-            }
-
-            ToolbarIconButton(systemName: "slider.horizontal.3", helpText: L.s("在设置中更换或解绑文件", "Change or unbind file in Settings")) {
-                model.endEdit(save: true)
-                model.showingSettings = true
-            }
-
-            ToolbarIconButton(systemName: "arrow.clockwise", helpText: L.s("刷新文件", "Refresh file")) {
-                store.refresh(filePath: filePath, spec: spec, force: true)
-            }
+        .onChange(of: filePath) { _, nextPath in
+            store.refresh(filePath: nextPath, spec: spec, month: activeMonth, boundary: model.diaryDayBoundary)
         }
-        .padding(.horizontal, 6)
     }
 
     private func orderedSectionNames(from items: [MarkdownPipelineItem]) -> [String] {
@@ -309,6 +275,38 @@ struct FilePipelineView: View {
                         }
                     }
                     if showDone && (!isFiltering || matchedDoneCount > 0) {
+                        doneRows(accent, query: query)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    @ViewBuilder
+    private func checklistContent(items: [MarkdownPipelineItem], accent: Color, query: SearchQuery) -> some View {
+        let isFiltering = !query.isEmpty || selectedTag != nil
+        let sorted = items.sorted { lhs, rhs in
+            let lp = model.pins.isPinned("pipe:\(lhs.filePath)|\(lhs.stableKey)")
+            let rp = model.pins.isPinned("pipe:\(rhs.filePath)|\(rhs.stableKey)")
+            if lp != rp { return lp }
+            return lhs.lineIndex > rhs.lineIndex
+        }
+        let matchedDoneCount = showDone ? filteredDoneItems(limit: isFiltering ? nil : 10, query: query).count : 0
+
+        if sorted.isEmpty && matchedDoneCount == 0 {
+            if !query.isEmpty {
+                SearchEmptyState(model: model, search: search, accent: accent)
+            } else {
+                EmptyLine(text: L.s("暂无事项，在上方记一条（支持 ⏎ 换行、⇥ 缩进）", "No items yet — add one above (⏎ newline, ⇥ indent)"))
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(sorted) { item in
+                        pipelineRow(item, stageIndex: 0, accent: accent, showDoneToggle: true)
+                    }
+                    if showDone && matchedDoneCount > 0 {
                         doneRows(accent, query: query)
                     }
                 }
@@ -418,12 +416,12 @@ struct FilePipelineView: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     let visibleIndices = orderedStageIndices.filter { !isFiltering || matchedStageCounts[$0] > 0 }
                     ForEach(Array(visibleIndices.enumerated()), id: \.element) { pos, i in
-                        DropSection(accent: accent, drop: { store.drop(onStage: i, filePath: filePath, spec: spec) }) {
+                        DropSection(accent: accent, drop: { store.drop(onStage: i, filePath: filePath, spec: spec, month: activeMonth, boundary: model.diaryDayBoundary) }) {
                             stageRows(i, stages[i], accent, query: query, isFirst: pos == 0)
                         }
                     }
                     if showDone && (!isFiltering || matchedDoneCount > 0) {
-                        DropSection(accent: accent, drop: { store.dropDone(filePath: filePath, spec: spec) }) {
+                        DropSection(accent: accent, drop: { store.dropDone(filePath: filePath, spec: spec, month: activeMonth, boundary: model.diaryDayBoundary) }) {
                             doneRows(accent, query: query)
                         }
                     }
@@ -508,31 +506,42 @@ struct FilePipelineView: View {
     ) -> some View {
         let last = stageIndex.map { $0 + 1 == stages.count } ?? false
         let nextTitle = last ? doneTitle : (stageIndex.flatMap { stages.indices.contains($0 + 1) ? stages[$0 + 1].title : nil } ?? doneTitle)
-        let hint = item.isDone
-            ? L.s("点一下退回「\(stages.last?.title ?? "")」", "Click to move back to “\(stages.last?.title ?? "")”")
-            : (last ? L.s("点一下标记「\(nextTitle)」", "Click to mark as “\(nextTitle)”") : L.s("点一下移到「\(nextTitle)」", "Click to move to “\(nextTitle)”"))
+        let hint: String = {
+            if isChecklistMode {
+                return item.isDone
+                    ? L.s("点一下标为未完成", "Click to mark as undone")
+                    : L.s("点一下标记已完成", "Click to mark as done")
+            }
+            return item.isDone
+                ? L.s("点一下退回「\(stages.last?.title ?? "")」", "Click to move back to “\(stages.last?.title ?? "")”")
+                : (last ? L.s("点一下标记「\(nextTitle)」", "Click to mark as “\(nextTitle)”") : L.s("点一下移到「\(nextTitle)」", "Click to move to “\(nextTitle)”"))
+        }()
         let resolvedColor = isTagMode ? PipelineStageStyle.color(stageIndex: stageIndex, stageCount: stages.count, isDone: item.isDone, fallback: accent) : accent
         let badge = (showStageBadge && isTagMode && !item.isDone) ? stageIndex.flatMap { $0 > 0 && stages.indices.contains($0) ? stages[$0].title : nil } : nil
         return FilePipelineRow(
             model: model, store: store, pins: model.pins, fold: fold, item: item,
             accent: accent, spec: spec, showDoneToggle: showDoneToggle,
-            toggle: { store.advance(item, spec: spec) }, hint: hint,
+            toggle: { store.advance(item, spec: spec, month: activeMonth, boundary: model.diaryDayBoundary) }, hint: hint,
             stageBadge: badge, stageColor: resolvedColor,
             onOpenSource: { model.openLocalOrObsidianFile(filePath, sourceKind: missingFileSourceKind, displayLabel: fileName) }
         ) {
-            if !isSinglePool {
+            if isChecklistMode {
+                Button(item.isDone ? L.s("标为未完成", "Mark as Undone") : L.s("标记「\(doneTitle)」", "Mark as “\(doneTitle)”")) {
+                    store.place(item, toStageIndex: item.isDone ? 0 : nil, toDone: !item.isDone, spec: spec, month: activeMonth, boundary: model.diaryDayBoundary)
+                }
+            } else if !isSinglePool {
                 ForEach(Array(stages.enumerated()), id: \.offset) { j, s in
                     if item.isDone || j != stageIndex {
                         Button(item.isDone
                                ? L.s("退回「\(s.title)」", "Move back to “\(s.title)”")
                                : L.s("移到「\(s.title)」", "Move to “\(s.title)”")) {
-                            store.place(item, toStageIndex: j, toDone: false, spec: spec)
+                            store.place(item, toStageIndex: j, toDone: false, spec: spec, month: activeMonth, boundary: model.diaryDayBoundary)
                         }
                     }
                 }
                 if !item.isDone && showDone {
                     Button(L.s("标记「\(doneTitle)」", "Mark as “\(doneTitle)”")) {
-                        store.place(item, toStageIndex: nil, toDone: true, spec: spec)
+                        store.place(item, toStageIndex: nil, toDone: true, spec: spec, month: activeMonth, boundary: model.diaryDayBoundary)
                     }
                 }
             }

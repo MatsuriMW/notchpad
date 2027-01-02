@@ -53,7 +53,7 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
         ) -> Result<MarkdownPipelineDocument, MarkdownPipelineError> {
             let url = URL(fileURLWithPath: filePath)
             let existing: String
-            switch readOrPrepare(url: url) {
+            switch readOrPrepare(url: url, initialContent: config.initialFileContent) {
             case .failure(let err): return .failure(err)
             case .success(let text): existing = text
             }
@@ -78,6 +78,11 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
                     doneTitle: config.doneTitle,
                     options: config.tagOptions
                 )
+            case .checklist:
+                result = ChecklistPipelineParser.appendItem(
+                    to: existing,
+                    title: title
+                )
             }
             return result.flatMap { writeAndReparse($0, url: url, config: config) }
         }
@@ -91,7 +96,7 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
         ) -> Result<(document: MarkdownPipelineDocument, addedCount: Int), MarkdownPipelineError> {
             let url = URL(fileURLWithPath: filePath)
             let existing: String
-            switch readOrPrepare(url: url) {
+            switch readOrPrepare(url: url, initialContent: config.initialFileContent) {
             case .failure(let err): return .failure(err)
             case .success(let text): existing = text
             }
@@ -115,6 +120,11 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
                     stages: config.stages,
                     doneTitle: config.doneTitle,
                     options: config.tagOptions
+                )
+            case .checklist:
+                result = ChecklistPipelineParser.appendOutline(
+                    to: existing,
+                    rawText: rawText
                 )
             }
             return result.flatMap { payload in
@@ -179,6 +189,13 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
                     stages: config.stages,
                     doneTitle: config.doneTitle,
                     options: config.tagOptions
+                )
+            case .checklist:
+                result = ChecklistPipelineParser.toggleDone(
+                    in: text,
+                    lineIndex: item.lineIndex,
+                    expectedRawLine: item.rawLine,
+                    toDone: toDone
                 )
             }
             return result.flatMap { writeAndReparse($0, url: url, config: config) }
@@ -249,7 +266,7 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             }
         }
 
-        private func readOrPrepare(url: URL) -> Result<String, MarkdownPipelineError> {
+        private func readOrPrepare(url: URL, initialContent: String? = nil) -> Result<String, MarkdownPipelineError> {
             let fm = FileManager.default
             if fm.fileExists(atPath: url.path) {
                 do {
@@ -263,7 +280,7 @@ final class MarkdownPipelineStore: MarkdownPipelineBackend {
             } catch {
                 return .failure(.writeFailed(error.localizedDescription))
             }
-            return .success("")
+            return .success(initialContent ?? "")
         }
 
         private func writeAndReparse(

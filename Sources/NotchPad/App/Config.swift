@@ -184,8 +184,10 @@ struct TabSpec: Codable, Equatable {
     var enabled: Bool?
     var color: String?
     var placeholder: String?
-    /// pipeline：可选绑定的 Markdown 文件路径（支持 /、~，或相对于 Obsidian Vault / 配置目录）
+    /// pipeline：可选绑定的 Markdown 文件路径（支持 /、~，或相对于 Obsidian Vault / 配置目录，支持 {{YYYY}}/{{MM}}/{{M}}）
     var file: String?
+    /// pipeline：绑定文件不存在时自动写入的初始内容模板（支持 {{YYYY}}/{{MM}}/{{M}}）
+    var newFileTemplate: String?
     /// pipeline
     var pipelineMode: PipelineMode?
     var stageTagPrefix: String?
@@ -237,8 +239,20 @@ struct TabSpec: Codable, Equatable {
         return raw
     }
 
-    func resolvedPipelineFilePath(obsidian: ObsidianSpec?) -> String? {
-        guard let raw = boundFile else { return nil }
+    var isMonthlyTemplate: Bool {
+        boundFile.map(PipelineFilePathTemplate.isMonthlyTemplate) ?? false
+    }
+
+    func resolvedPipelineFilePath(
+        obsidian: ObsidianSpec?,
+        month: PipelineMonthPeriod? = nil,
+        boundary: DayBoundary = .midnight
+    ) -> String? {
+        guard var raw = boundFile else { return nil }
+        if PipelineFilePathTemplate.hasDateTokens(raw) {
+            let period = month ?? PipelineMonthPeriod.current(boundary: boundary)
+            raw = PipelineFilePathTemplate.resolve(raw, month: period)
+        }
         if raw.hasPrefix("/") || raw.hasPrefix("~") {
             return NSString(string: raw).expandingTildeInPath
         }
@@ -246,6 +260,15 @@ struct TabSpec: Codable, Equatable {
             return URL(fileURLWithPath: vault, isDirectory: true).appendingPathComponent(raw).path
         }
         return ConfigStore.dir.appendingPathComponent(raw).path
+    }
+
+    func resolvedNewFileContent(
+        for month: PipelineMonthPeriod? = nil,
+        boundary: DayBoundary = .midnight
+    ) -> String? {
+        guard let raw = newFileTemplate, !raw.isEmpty else { return nil }
+        let period = month ?? PipelineMonthPeriod.current(boundary: boundary)
+        return PipelineFilePathTemplate.resolve(raw, month: period)
     }
 
     var resolvedPipelineMode: PipelineMode { pipelineMode ?? .headings }
@@ -289,6 +312,13 @@ struct TabSpec: Codable, Equatable {
     }
 
     var markdownPipelineConfig: MarkdownPipelineConfig {
+        markdownPipelineConfig(for: nil)
+    }
+
+    func markdownPipelineConfig(
+        for month: PipelineMonthPeriod?,
+        boundary: DayBoundary = .midnight
+    ) -> MarkdownPipelineConfig {
         let prefix = (stageTagPrefix?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "status"
         return MarkdownPipelineConfig(
             mode: resolvedPipelineMode,
@@ -300,7 +330,8 @@ struct TabSpec: Codable, Equatable {
                 excludedStageTags: excludedStageTags ?? [],
                 doneTag: doneTag
             ),
-            defaultCaptureTags: resolvedDefaultCaptureTags
+            defaultCaptureTags: resolvedDefaultCaptureTags,
+            initialFileContent: resolvedNewFileContent(for: month, boundary: boundary)
         )
     }
 

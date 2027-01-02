@@ -28,7 +28,7 @@ struct PipelineView: View {
     private var isSinglePool: Bool { stages.count <= 1 && !showDone }
 
     var body: some View {
-        if let filePath = spec.resolvedPipelineFilePath(obsidian: model.config.obsidian) {
+        if let filePath = model.resolvedPipelineFilePath(for: spec) {
             FilePipelineView(
                 model: model,
                 store: model.pipelineFiles,

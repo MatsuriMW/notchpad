@@ -118,6 +118,26 @@ enum Snapshot {
                         try? await Task.sleep(for: .milliseconds(300))
                         let tagsURL = dir.appendingPathComponent("\(lang)-\(i + 1)-pipeline-tags.png")
                         await capture(model: model, geometry: g, canvas: canvas, transparent: transparent, to: tagsURL)
+
+                        tempConfig.tabs[rawIdx].file = "Plans/{{YYYY}}___{{MM}}.md"
+                        tempConfig.tabs[rawIdx].pipelineMode = .checklist
+                        tempConfig.tabs[rawIdx].filterTags = nil
+                        tempConfig.tabs[rawIdx].showDone = true
+                        tempConfig.tabs[rawIdx].doneTitle = L.s("已完成", "Done")
+                        tempConfig.tabs[rawIdx].stages = [ListSpec(title: L.s("本月", "This Month"))]
+                        model.setConfig(tempConfig)
+                        if let resolved = model.resolvedPipelineFilePath(for: tempConfig.tabs[rawIdx]) {
+                            model.pipelineFiles.refresh(
+                                filePath: resolved,
+                                spec: tempConfig.tabs[rawIdx],
+                                month: model.resolvedPipelineMonth(for: tempConfig.tabs[rawIdx]),
+                                boundary: model.diaryDayBoundary,
+                                force: true
+                            )
+                        }
+                        try? await Task.sleep(for: .milliseconds(300))
+                        let monthlyURL = dir.appendingPathComponent("\(lang)-\(i + 1)-pipeline-monthly.png")
+                        await capture(model: model, geometry: g, canvas: canvas, transparent: transparent, to: monthlyURL)
                         model.setConfig(originalConfig)
                     }
                 }

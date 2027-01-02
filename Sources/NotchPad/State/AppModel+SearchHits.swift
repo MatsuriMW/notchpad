@@ -104,17 +104,22 @@ extension AppModel {
                 ))
             }
         case .pipeline:
-            if let path = spec.resolvedPipelineFilePath(obsidian: config.obsidian) {
+            if let path = resolvedPipelineFilePath(for: spec) {
                 let showDone = spec.showDone ?? true
                 let doneTitle = spec.resolvedDoneTitle
+                let isChecklist = spec.resolvedPipelineMode == .checklist
+                let month = resolvedPipelineMonth(for: spec)
                 let sourceKind = MissingFileSourceKind.pipeline(
                     mode: spec.resolvedPipelineMode,
                     stages: (spec.stages ?? []).map(\.title),
                     doneTitle: doneTitle,
-                    showDone: showDone
+                    showDone: showDone,
+                    initialContent: spec.resolvedNewFileContent(for: month, boundary: diaryDayBoundary)
                 )
                 for item in pipelineFiles.items(for: path) where !item.isExcluded && (!item.isDone || showDone) {
-                    let stageTitle = item.isDone ? doneTitle : item.stageIndex.flatMap { spec.stages?.indices.contains($0) == true ? spec.stages?[$0].title : nil }
+                    let stageTitle: String? = item.isDone
+                        ? doneTitle
+                        : (isChecklist ? nil : item.stageIndex.flatMap { spec.stages?.indices.contains($0) == true ? spec.stages?[$0].title : nil })
                     guard let s = SearchMatcher.score(pipelineFileItem: item, stageTitle: stageTitle, query: query) else { continue }
                     let displayTitle = spec.resolvedPipelineMode == .tags ? item.displayTitleWithoutTags : item.rawTitle
                     push(GlobalSearchHit(

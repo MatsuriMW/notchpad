@@ -148,7 +148,13 @@ struct SettingsModulesCard: View {
         case .pipeline:
             let n = tab.stages?.count ?? 0
             if let bound = tab.boundFile {
-                let name = (bound as NSString).lastPathComponent
+                let name = (model.resolvedPipelineFilePath(for: tab) as NSString?)?.lastPathComponent
+                    ?? (bound as NSString).lastPathComponent
+                if tab.resolvedPipelineMode == .checklist {
+                    return tab.isMonthlyTemplate
+                        ? L.s("\(name) · 月度清单", "\(name) · Monthly")
+                        : L.s("\(name) · 清单", "\(name) · Checklist")
+                }
                 return L.s("\(name) · \(n) 个阶段", "\(name) · \(n) stages")
             }
             return L.s("\(n) 个阶段", "\(n) stages")

@@ -59,7 +59,7 @@ struct PinnedState: Equatable {
 enum MissingFileSourceKind: Equatable {
     case generic
     case pinned(heading: String)
-    case pipeline(mode: PipelineMode, stages: [String], doneTitle: String, showDone: Bool)
+    case pipeline(mode: PipelineMode, stages: [String], doneTitle: String, showDone: Bool, initialContent: String? = nil)
 }
 
 struct MissingFilePrompt: Identifiable, Equatable {

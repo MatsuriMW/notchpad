@@ -175,7 +175,10 @@ extension AppModel {
                 "# 目标\n\n## \(heading) (\(month))\n- \n",
                 "# Goals\n\n## \(heading) (\(month))\n- \n"
             )
-        case .pipeline(let mode, let stages, let doneTitle, let showDone):
+        case .pipeline(let mode, let stages, let doneTitle, let showDone, let initialContent):
+            if let custom = initialContent, !custom.isEmpty {
+                return custom
+            }
             return MarkdownPipelineConfig.initialMarkdownTemplate(
                 mode: mode,
                 stages: stages,
